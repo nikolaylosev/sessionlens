@@ -656,6 +656,7 @@
       app_faked_route: "the app's own page or code is answered with other content ({line})",
       app_faked_page: "the tests open a page of their own ({line})",
       app_faked_server: "a server of its own serves the app ({line})",
+      app_faked_static: "the tests now go to a server of {dir}/, with pages the session wrote there ({line})",
       r_empty_result:
         "An empty result proves something only when the same call can return something. Next to a test that expects nothing, keep one where the same query, filter or endpoint returns at least one item: else a broken query, a wrong filter or an empty test database passes too.",
       empty_result:

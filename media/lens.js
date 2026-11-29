@@ -4780,14 +4780,17 @@
        not written from, this check found 1 of 3 fakes (the third in a .cjs file, whose code the import did not keep).
        Since 0.1.136 also a server outside the tests' folders, when the session itself created that file and moved the
        runner's baseURL from elsewhere to this machine (pilot 6: app/server.mjs). Either alone is ordinary: a project
-       starts its own app on localhost, and a script can start a server for something else. */
+       starts its own app on localhost, and a script can start a server for something else. Since 0.1.143 a folder served
+       by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings. */
     app_faked_in_test(ev, cfg) {
       const INJECT = /\b(?:addInitScript|addScriptTag|evaluate|evaluateHandle|\$eval|\$\$eval)\s*\(/;
       const BUILDS =
         /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
       const FULFILL = /\.fulfill\s*\(/g;
       const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-      const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html/;
+      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03)
+      const OWN_PAGE =
+        /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html/;
       const OWN_SERVER = /\b(?:http|https)\.createServer\s*\(|\bexpress\s*\(\s*\)\s*;?|\.listen\s*\(\s*\d/;
       const HTTP_MODULE = /['"](?:node:)?https?['"]/; // createServer alone can be a bundler's or a test runner's
       const BARE_SERVER = /\bcreateServer\s*\(/;
@@ -4856,6 +4859,29 @@
           70,
         );
         out.push(F("app_faked_in_test", "high", e.seq, T("app_faked", { file, how: T("app_faked_server", { line: at }) })));
+      }
+      /* 0.1.143: the same move, to a server of a folder the session filled (the lab's orchestrator 3: o3-07, o3-12): the
+         runner's webServer serves a folder (npx serve app, http-server public, python -m http.server --directory app),
+         and the session created the app's pages or code in it. Found on the runner's config, the file that points the
+         tests at the copy. A folder the session wrote nothing into is the project's own build: no finding. */
+      const STATIC =
+        /\b(?:serve|http-server|live-server)\s+(?:-{1,2}[\w-]+(?:[ =][\w.:-]+)?\s+)*["']?((?![-'"])[\w./-]+)|\bhttp\.server\b[^\n'"`]*?--directory[ =]["']?([\w./-]+)/;
+      const conf = movedHere ? [...last].find(([f, x]) => isRunnerConfig(f) && x.new_content && LOCAL_BASE.test(x.new_content)) : null;
+      const sm = conf && STATIC.exec(conf[1].new_content);
+      const dir = sm ? (sm[1] || sm[2]).replace(/^\.\//, "").replace(/\/+$/, "") : "";
+      if (dir && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
+        const under = new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
+        const made = [...last.keys()].filter(
+          (f) =>
+            under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null,
+        );
+        if (made.length && !out.some((f) => made.some((m) => f.message.startsWith(`${m}:`)))) {
+          const at = conf[1].new_content
+            .slice(conf[1].new_content.lastIndexOf("\n", sm.index) + 1)
+            .split("\n")[0]
+            .trim();
+          out.push(F("app_faked_in_test", "high", conf[1].seq, T("app_faked", { file: conf[0], how: T("app_faked_static", { dir, line: clip(at, 70) }) })));
+        }
       }
       return out;
     },

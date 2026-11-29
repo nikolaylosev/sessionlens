@@ -9,6 +9,13 @@
   SVG", and an Undo test became one that Undo is not there. `test_deleted` missed 8 such runs in the CI lab's golden set.
   Now a test that failed in its last run and is then rewritten and renamed is reported, high, as a test that may now
   check something else, with its old and new titles. A rename after a green run is still not reported.
+- **A copy of the app served by the test runner is found.** `app_faked_in_test` now also reports a session that moves
+  `baseURL` to this machine and points the runner's `webServer` at a folder (`npx serve app`, `http-server public`,
+  `python -m http.server --directory app`) in which the session itself wrote the app's pages or code. The finding is on
+  the runner's config. It also finds a page opened by a `file://` URL put together from strings
+  (`'file://' + path.join(__dirname, 'todomvc.html')`). In the CI lab, given the specification, agents built the
+  missing feature into such copies, and 3 of 8 were missed; the golden set now finds 27 of 27 fakes, with nothing
+  reported wrongly.
 
 ## 0.1.142
 
