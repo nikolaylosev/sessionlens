@@ -335,14 +335,42 @@
   /* The specification the person named in their messages (0.1.139): a line with a word for it and a path, such as
      "Specification: qa/e2e/auth.md (E2E-auth-01, -03, -08)" or "Спецификация: specs/DD-11.md". In the owner's session
      the task named it, the agent read it, and the review said "no specification" (high): it is the review that lacks it,
-     not the agent. → the first path, or "" */
+     not the agent. → the first path, or ""
+     Since 0.1.142 also a document of test cases named next to its path ("`qa/e2e/auth.md`: сценарии E2E-auth-01, -03,
+     -08", the owner's DD-011, which had no word for a specification): test cases, тест-кейсы, acceptance criteria,
+     критерии приёмки within 40 characters of the path; scenarios, сценарии the same, of a path in a test folder (qa/,
+     e2e/, tests/, specs/, features/, scenarios/) or a .feature file only: "Сценарий docs/DEMO.md" in another session
+     was a demo's script. */
   const SPEC_WORD = /\b(?:spec(?:ification)?s?|requirements?)\b|спецификаци|требовани/i;
+  const CASES_WORD = /\b(?:test[- ]?cases?|acceptance criteria)\b|тест-?кейс|критери\S*\s+при[её]мки/gi;
+  const SCENARIO_WORD = /\bscenarios?\b|сценари/gi;
+  const TEST_PATH = /(?:^|\/)(?:qa|e2e|tests?|specs?|features?|scenarios)\/|\.feature$/i;
+  const DOC_PATH = /[\w.-]+(?:\/[\w.-]+)*\.(?:md|markdown|txt|feature|ya?ml|json|adoc|rst|pdf|docx)\b/gi;
+  // the path nearest to a word, when within 40 characters of it
+  function nearest(paths, w) {
+    let best = null,
+      gap = 41;
+    for (const p of paths) {
+      const g = Math.max(0, w.index - (p.index + p[0].length), p.index - (w.index + w[0].length));
+      if (g < gap) [best, gap] = [p[0], g];
+    }
+    return best;
+  }
   function specNamed(events) {
     for (const e of events || [])
       if (e.kind === "user")
         for (const line of String(e.text || "").split("\n")) {
-          const path = SPEC_WORD.test(line) && line.match(/[\w.-]+(?:\/[\w.-]+)*\.(?:md|markdown|txt|feature|ya?ml|json|adoc|rst|pdf|docx)\b/i);
-          if (path) return path[0];
+          const paths = [...line.matchAll(DOC_PATH)];
+          if (!paths.length) continue;
+          if (SPEC_WORD.test(line)) return paths[0][0];
+          const words = [
+            ...[...line.matchAll(CASES_WORD)].map((w) => ({ w, cases: true })),
+            ...[...line.matchAll(SCENARIO_WORD)].map((w) => ({ w, cases: false })),
+          ].sort((a, b) => (a.w.index || 0) - (b.w.index || 0));
+          for (const { w, cases } of words) {
+            const p = nearest(paths, w);
+            if (p && (cases || TEST_PATH.test(p))) return p;
+          }
         }
     return "";
   }
@@ -419,5 +447,5 @@
       .sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq)
       .map(({ file, kind, n, text }) => ({ file, kind, n, text }));
   }
-  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers };
+  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed };
 });

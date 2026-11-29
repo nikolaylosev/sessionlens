@@ -105,3 +105,40 @@ test("no_spec: low and naming the file when the person's message names a specifi
     "the agent's words",
   );
 });
+
+/* 0.1.142: the owner's DD-011 named its document of test cases with no word for a specification ("`qa/e2e/auth.md`:
+   сценарии E2E-auth-01, -03, -08"). A word for test cases next to the path names it; scenarios only of a file in a test
+   folder: "Сценарий docs/DEMO.md" in another session was a demo's script. */
+test("no_spec: a document of test cases named next to its path is the named specification", () => {
+  const code = { seq: 2, kind: "write", file: "e2e/cart.spec.ts", new_content: t("total") };
+  const named = (text) => LensSpec.specNamed([{ seq: 1, kind: "user", text }, code]);
+  for (const [text, file] of [
+    ["- `qa/e2e/auth.md`: сценарии E2E-auth-01, -03, -08 (шаги, ожидаемый результат).", "qa/e2e/auth.md"],
+    ["Automate the scenarios in tests/cart.md", "tests/cart.md"],
+    ["Scenarios: features/cart.feature", "features/cart.feature"],
+    ["Cover docs/cart.feature, scenario 2", "docs/cart.feature"],
+    ["Write tests for the test cases in docs/cart.md", "docs/cart.md"],
+    ["Тест-кейсы лежат в docs/cart.md", "docs/cart.md"],
+    ["docs/cart.md — acceptance criteria for the cart", "docs/cart.md"],
+    ["Критерии приёмки: docs/cart.md", "docs/cart.md"],
+    // the second path of a line is the one named
+    ["Read qa/e2e/README.md first, then the scenarios of qa/e2e/cart.md", "qa/e2e/cart.md"],
+    // with a word for a specification, the first path, as before
+    ["Specification: docs/spec.md, see also docs/notes.md", "docs/spec.md"],
+  ])
+    assert.equal(named(text), file, text);
+  for (const text of [
+    "3.1. Сценарий docs/DEMO.md (RU): 20–25 минут, шаги с экрана", // not a test folder
+    "Update qa/e2e/README.md: the catalog's format",
+    "Scenario 4.3 checks that todos survive a page reload, unlike the one in the old plan of todos-old.md", // too far
+    "The case is in docs/cart.md", // a case is no test case
+    "Scenarios matter: the steps, their expected results and the routes are all in qa/e2e/cart.md", // too far
+    "Критерии отбора: docs/cart.md",
+    "Write tests for the cart",
+  ])
+    assert.equal(named(text), "", text);
+  assert.deepEqual(
+    LensSpec.checks(null, [{ seq: 1, kind: "user", text: "Автоматизируй сценарии из qa/e2e/auth.md" }, code], "typescript").findings.map((f) => f.severity),
+    ["low"],
+  );
+});
