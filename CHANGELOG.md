@@ -18,6 +18,14 @@
   reports them. The request and the answer are not kept. This is for the token statistics in ⚙ Settings, which come
   next. The lines are in the extension's storage folder, `usage/<month>.jsonl`, kept 13 months.
 
+### Changed
+- **A formatter's changes are no fix.** In a Claude Code session, the files that a command which only formats code
+  changed (`ruff format`, `black`, `isort`, `prettier --write`, `eslint --fix`, `gofmt -w`, `cargo fmt`,
+  `dotnet format`, a package script named `format` or `*:fix`, alone or with a test run, `cd`, `echo`, `git diff`…)
+  are the formatter's. After a red run such a file was "edited right after a failure with no triage"; now the agent's
+  next real edit is, if there is one. `--check` and `--diff` change nothing and do not count. Import again marks them
+  in a session imported before.
+
 ## 0.1.141
 
 ### Changed
