@@ -120,4 +120,36 @@ function createUsageLog(opts) {
   return { dir, record, entries, flush: () => chain, clean };
 }
 
-module.exports = { createUsageLog, entry, KEEP_MONTHS };
+/* The lines added up by what they were for and who answered: [{ task, provider, model, requests, counted (the ones
+   whose answer reported tokens), errors, input, cached, cacheWrite, output, ms }], the most tokens first. */
+function summarize(list) {
+  const rows = new Map();
+  for (const e of list || []) {
+    const key = [e.task || "", e.provider || "", e.model || ""].join("\n");
+    let r = rows.get(key);
+    if (!r)
+      rows.set(
+        key,
+        (r = {
+          task: e.task || "",
+          provider: e.provider || "",
+          model: e.model || "",
+          requests: 0,
+          counted: 0,
+          errors: 0,
+          input: 0,
+          cached: 0,
+          cacheWrite: 0,
+          output: 0,
+          ms: 0,
+        }),
+      );
+    r.requests++;
+    if (e.counted) r.counted++;
+    if (!e.ok) r.errors++;
+    for (const k of ["input", "cached", "cacheWrite", "output", "ms"]) r[k] += num(e[k]);
+  }
+  return [...rows.values()].sort((a, b) => b.input + b.output - (a.input + a.output) || b.requests - a.requests);
+}
+
+module.exports = { createUsageLog, entry, summarize, KEEP_MONTHS };

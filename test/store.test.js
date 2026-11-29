@@ -103,7 +103,7 @@ test("the summary splits the stats by source; a regex finding of an older sessio
     verdicts: { [Lens.fkey(old)]: { v: "ok" }, [Lens.fkey(formal)]: { v: "ok" }, [Lens.fkey(lint)]: { v: "fp" }, [Lens.fkey(hidden)]: { v: "fp" } },
   });
   const m = (await st.put(s)).meta;
-  assert.equal(m.schema, 4);
+  assert.equal(m.schema, 5);
   assert.deepEqual(m.checkStats, { weak_assert: { total: 4, ok: 2, fp: 2 } }, "unchanged: every source together");
   assert.deepEqual(m.sourceStats, {
     weak_assert: { formal: { total: 2, ok: 2, fp: 0 }, lint: { total: 2, ok: 0, fp: 2 } },
@@ -124,7 +124,7 @@ test("open(): a summary of schema 1 is rebuilt from its session once, keeping it
   fs.writeFileSync(mp, JSON.stringify(old));
   const r = await open(dir);
   const m = r.st.meta("a");
-  assert.equal(m.schema, 4);
+  assert.equal(m.schema, 5);
   assert.deepEqual(m.sourceStats, { weak_assert: { formal: { total: 1, ok: 0, fp: 0 } } });
   assert.deepEqual([m.order, m.analyzedGen, m.rev], [order, "0000abcd", 1]);
   assert.deepEqual(
@@ -155,7 +155,7 @@ test("open(): a summary of schema 2 is rebuilt once and gets started, the time o
   fs.writeFileSync(mp, JSON.stringify(old));
   const r = await open(dir);
   const m = r.st.meta("a");
-  assert.deepEqual([m.schema, m.started, m.created], [4, "2026-05-30T10:00:00.000Z", "2026-06-01T00:00:00.000Z"]);
+  assert.deepEqual([m.schema, m.started, m.created], [5, "2026-05-30T10:00:00.000Z", "2026-06-01T00:00:00.000Z"]);
   assert.deepEqual([m.order, m.analyzedGen, m.rev], [old.order, "0000abcd", 1]);
   assert.deepEqual(
     r.logs.filter((l) => /rebuilt/.test(l)),
@@ -186,7 +186,7 @@ test("open(): a summary of schema 3 is rebuilt once and gets the agent, the proj
   fs.writeFileSync(mp, JSON.stringify(old));
   const r = await open(dir);
   const m = r.st.meta("a");
-  assert.deepEqual([m.schema, m.agent, m.project, m.openCount], [4, "claude-code", "/w/shop", 1]);
+  assert.deepEqual([m.schema, m.agent, m.project, m.openCount], [5, "claude-code", "/w/shop", 1]);
   assert.deepEqual([m.order, m.analyzedGen, m.rev], [old.order, "0000abcd", 1]);
   assert.deepEqual(
     r.logs.filter((l) => /rebuilt/.test(l)),
@@ -368,4 +368,42 @@ test("writes of one id do not interleave; refreshIfChanged() sees another window
     st.list().map((m) => m.id),
     ["n"],
   );
+});
+
+test("open(): a summary of schema 4 is rebuilt once and gets the session's tokens by model (0.1.142)", async () => {
+  const dir = tmp();
+  const { st } = await open(dir);
+  const s = sess("a", {
+    usage: {
+      input: 1200,
+      cached: 1000,
+      cacheWrite: 50,
+      output: 30,
+      requests: 2,
+      models: ["m1"],
+      byModel: { m1: { input: 1200, cached: 1000, cacheWrite: 50, output: 30 } },
+    },
+  });
+  await st.put(s, { analyzedGen: "0000abcd" });
+  assert.deepEqual(st.meta("a").usage, {
+    input: 1200,
+    cached: 1000,
+    cacheWrite: 50,
+    output: 30,
+    byModel: { m1: { input: 1200, cached: 1000, cacheWrite: 50, output: 30 } },
+  });
+  // as 0.1.124-0.1.141 wrote it: schema 4, no usage
+  const mp = path.join(dir, "a.meta.json");
+  const old = JSON.parse(fs.readFileSync(mp, "utf8"));
+  old.schema = 4;
+  delete old.usage;
+  fs.writeFileSync(mp, JSON.stringify(old));
+  const r = await open(dir);
+  const m = r.st.meta("a");
+  assert.equal(m.schema, 5);
+  assert.equal(m.usage.byModel.m1.cached, 1000);
+  assert.deepEqual([m.order, m.analyzedGen, m.rev], [old.order, "0000abcd", 1]);
+  // a session with no tokens: none in its summary
+  await r.st.put(sess("b"), {});
+  assert.equal(r.st.meta("b").usage, null);
 });

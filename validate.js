@@ -247,6 +247,8 @@ const VALIDATORS = {
   "tab:active": (p) => (TABS.includes(p.tab) ? null : "unknown tab"),
   // phase 6: the page finished starting (the host waits for it before sending a palette command to the sidebar)
   "page:ready": none,
+  // 0.1.142: the token counts of the requests since a time (ms), for Settings → Statistics
+  "usage:summary": (p) => (p.since == null || (Number.isInteger(p.since) && p.since >= 0) ? null : "since must be a time in ms"),
   /* 0.1.141: one event for the developer's log, a local file only the person reads. Its data may hold a session's text
      (a finding's message, a file name): it is written as JSON, masked and cut by devlog.js, never run or shown. */
   "dev:event": (p) => {
