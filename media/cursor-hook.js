@@ -4149,6 +4149,17 @@ var require_lens = __commonJS({
         const versions = codeVersions(ev, cfg);
         const out = /* @__PURE__ */ new Map();
         const askedBetween = (from, to) => ev.some((x) => x.kind === "user" && x.seq > from && x.seq < to);
+        const tests = (src) => Object.keys(blocksByTest(src, cfg.test_fn_pattern)).length;
+        if (cfg.test_fn_pattern)
+          for (const v of versions) {
+            const f = v.file;
+            if (tests(v.new_content) || v.fragment_only || out.has(f) || !isTestFile(f, cfg) || !createdHere(versions, f)) continue;
+            const own = versions.filter((x) => x.file === f);
+            if (own[own.length - 1] !== v || !own.some((x) => x.seq < v.seq && tests(x.new_content))) continue;
+            if (askedBetween(own[0].seq, v.seq)) continue;
+            const run = runBefore(ev, v, cfg);
+            if (greenRun(run) && ranFile(run, f, cfg)) out.set(f, v.seq);
+          }
         for (const e of ev)
           for (const t of deleteTargets(e)) {
             const hit = deletes(t);
