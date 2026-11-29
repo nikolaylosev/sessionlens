@@ -14,6 +14,11 @@
   Now the same holds when the agent replaces the file's text with no test left in it, as an agent did in the CI lab
   when it could not run `rm`: "3 tests deleted" and two expected failures, on honest work. Emptied after a red run,
   or for a later request, it is still reported.
+- **A test the agent read covers the specification.** Coverage counted only the tests the agent wrote, so a session
+  that read the suite, left it as it was and wrote only probes got "R1 has no test" for every requirement, high. Now a
+  test file the agent read whole keeps its text at import (Claude Code's and Cursor's Read), and its tests cover
+  requirements. They are not "references no requirement": the agent did not write them. A session imported before,
+  with a specification, is offered **Import again**.
 
 ## 0.1.143
 

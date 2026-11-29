@@ -1802,6 +1802,17 @@
             if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 100000);
           } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
             docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
+          /* a test file read whole keeps its text (0.1.144, IMPORT_GEN 24): its tests cover the specification's
+             requirements, though the session did not write them (LensSpec.coverage). Cursor's read gives the file's
+             text as it is (seenContent, cursorStreamCall). In the CI lab (orchestrator 4) an agent read the suite, wrote
+             only probes and left the suite as it was: "R1 and R2 have no test", high, twice. */
+          const readWhole =
+            rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string"
+              ? rf.content
+              : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string"
+                ? tur.seenContent
+                : null;
+          if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 200000);
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
@@ -2419,7 +2430,10 @@
         : kind === "grepToolCall"
           ? { path, pattern: args.pattern || "" }
           : { file_path: path };
-    return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), null, !ok && !!result, as];
+    // a read of the whole file (no offset, no limit) gives its text as it is: seen_content for a test file
+    const seen =
+      kind === "readToolCall" && ok && typeof ok.content === "string" && args.offset == null && args.limit == null ? { seenContent: ok.content } : null;
+    return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), seen, !ok && !!result, as];
   }
   function fromCursorStreamJson(text, cfg) {
     /** @type {any[]} */
@@ -3090,8 +3104,9 @@
      22: a document the person named, read in parts (Read with an offset, cat, sed -n, head, tail), keeps its text once
         every line is known (doc_content, doc_file for a command; 0.1.142).
      23: such a part from a command's output that Claude Code saved to a file of its own, which the host now reads from
-        the session's tool-results folder (persistedWanted, joinOutputs, docOutputSaved; 0.1.142). */
-  const IMPORT_GEN = 23;
+        the session's tool-results folder (persistedWanted, joinOutputs, docOutputSaved; 0.1.142).
+     24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144). */
+  const IMPORT_GEN = 24;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3279,6 +3294,13 @@
     }
     return false;
   }
+  /* A session imported before 0.1.144 (IMPORT_GEN 24) with a specification, whose agent read a test file by Claude Code's
+     or Cursor's Read with no text kept: the tests in it may cover requirements reported as having none. */
+  function testReadUnkept(s) {
+    if (!String(s.spec || "").trim()) return false;
+    const cfg = profile(s.profile);
+    return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
+  }
   function needsReimport(s) {
     if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
     if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3302,6 +3324,8 @@
     if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
     // such a document printed by a command whose output Claude Code saved to a file (0.1.142)
     if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
+    // a session with a specification whose agent read a test file, with no text kept: its tests may cover it (0.1.144)
+    if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
