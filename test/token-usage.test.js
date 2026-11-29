@@ -218,7 +218,13 @@ function boot(opts = {}) {
   };
   return { ext, context, wv, calls, dir, lines };
 }
-const settle = () => new Promise((r) => setTimeout(r, 30));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the host writes its lines after the reply: wait for n of them (a slow disk, as on Windows CI), then a little more, so
+// that a line that should not be there has had its chance to appear
+async function written(h, n) {
+  for (const t = Date.now(); h.lines().length < n && Date.now() - t < 5000;) await sleep(10);
+  await sleep(30);
+}
 
 test("the host counts each ai:call: the task, the model, the tokens; a failure counts as a request", async () => {
   let reply = {
@@ -242,7 +248,7 @@ test("the host counts each ai:call: the task, the model, the tokens; a failure c
     reply = null;
     await h.wv.send("ai:call", { provider: "local", system: "s", user: "u", task: "verify" });
     await h.wv.send("ai:call", { provider: "local", model: "qwen", system: "s", user: "u", task: "steal" }); // refused: not counted
-    await settle();
+    await written(h, 2);
     const got = h.lines();
     assert.deepEqual(
       got.map((l) => [l.task, l.provider, l.model, l.ok, l.input, l.cached, l.output, l.counted, l.error]),
@@ -273,7 +279,7 @@ test(
     const r = await h.wv.send("claude:run", { user: "u", model: "sonnet", task: "skill" });
     assert.equal(r.text, "ok");
     assert.deepEqual(r.usage, { input_tokens: 5, cache_read_input_tokens: 300, output_tokens: 9 }, "only the counts travel");
-    await settle();
+    await written(h, 1);
     const [l] = h.lines();
     assert.deepEqual([l.task, l.provider, l.model, l.ok, l.input, l.cached, l.output], ["skill", "claudecli", "sonnet", true, 305, 300, 9]);
     // Codex reports each turn on its own (they add up), the Cursor CLI in its own names
@@ -300,7 +306,7 @@ test(
     const h3 = boot({ config: { global: { "sessionlens.codexCliPath": codex, "sessionlens.cursorCliPath": cursor } } });
     assert.equal((await h3.wv.send("codex:run", { user: "u", task: "review" })).text, "done");
     assert.equal((await h3.wv.send("cursor:run", { user: "u", task: "segment" })).text, "fine");
-    await settle();
+    await written(h3, 2);
     assert.deepEqual(
       h3.lines().map((x) => [x.task, x.provider, x.input, x.cached, x.cacheWrite, x.output]),
       [
@@ -311,7 +317,7 @@ test(
     // not found: a request that failed
     const h2 = boot({ config: { global: { "sessionlens.claudeCliPath": path.join(os.tmpdir(), "sl-no-such", "claude") } } });
     await h2.wv.send("claude:run", { user: "u", task: "compress" });
-    await settle();
+    await written(h2, 1);
     assert.deepEqual(
       h2.lines().map((x) => [x.task, x.provider, x.ok, x.error]),
       [["compress", "claudecli", false, "notfound"]],
