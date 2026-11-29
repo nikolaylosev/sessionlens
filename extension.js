@@ -10,6 +10,7 @@ const Lens = require("./media/lens.js"); // shared with the webview: verdict(), 
 const LensAI = require("./media/ai.js"); // shared too: the provider table and each provider's request shape
 const I18N = require("./media/i18n.js");
 const { claudeSubagents } = require("./media/claude-subagents.js"); // shared with the CLI
+const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
@@ -873,7 +874,11 @@ function wireMessages(
           // a Claude Code session's subagents are in <session>/subagents/ next to its file (0.1.127)
           const subs = uri.scheme === "file" ? claudeSubagents(uri.fsPath) : [];
           if (subs.length) host.log(`claude: ${subs.length} subagent transcript(s) added to ${path.basename(uri.fsPath)}`);
-          reply({ name: path.basename(uri.fsPath), text: subs.length ? Lens.joinSubagents(text, subs) : text });
+          const joined = subs.length ? Lens.joinSubagents(text, subs) : text;
+          // the whole of a document's output that Claude Code saved to <session>/tool-results/ (0.1.142)
+          const outs = uri.scheme === "file" ? claudeOutputs(uri.fsPath, Lens.persistedWanted(joined)) : [];
+          if (outs.length) host.log(`claude: ${outs.length} saved command output(s) added to ${path.basename(uri.fsPath)}`);
+          reply({ name: path.basename(uri.fsPath), text: outs.length ? Lens.joinOutputs(joined, outs) : joined });
         }
       } else if (/^(?:claude|codex|cursor):run$/.test(msg.type)) {
         // the user's own CLI (Claude Code, Codex, Cursor Agent), see cli.js; the path is the machine setting, never the payload's

@@ -23,6 +23,7 @@ const LensRules = require(path.join(MEDIA, "rules.js"));
 const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
 const { claudeSubagents } = require(path.join(MEDIA, "claude-subagents.js"));
+const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
 
 /* In CI nobody can approve a plan, and nobody can be asked for a specification: these describe where the session ran,
    not how the agent worked. With --spec, no_spec is a finding again: it then says the file has no requirements. */
@@ -187,7 +188,10 @@ async function run(argv, io) {
     if (Lens.transcriptOrigin(raw).agent === "text") return { reason: `${log} is not a session log of Claude Code, Codex or Cursor: it holds no JSON records` };
     // a Claude Code session's subagents lie next to its file: their steps are part of the session, as in the panel
     const subagents = claudeSubagents(path.resolve(cwd, log));
-    const text = subagents.length ? Lens.joinSubagents(raw, subagents) : raw;
+    const joined = subagents.length ? Lens.joinSubagents(raw, subagents) : raw;
+    // and the whole of a document's output Claude Code saved to <session>/tool-results/ (0.1.142)
+    const outputs = claudeOutputs(path.resolve(cwd, log), Lens.persistedWanted(joined));
+    const text = outputs.length ? Lens.joinOutputs(joined, outputs) : joined;
     const res = Lens.importAny(text, cfg, {});
     const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ events: res }];
     if (convs.length > 1) return { reason: `${log} holds ${convs.length} conversations; give the CLI one session per file` };
