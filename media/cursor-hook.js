@@ -34,6 +34,7 @@ var require_i18n = __commonJS({
           focused: "{file}: focused test “{line}” — only it runs, the rest of the suite is silently skipped",
           debug_leftover: "{file}: debugging left in the test “{line}”",
           test_deleted_msg: "{file}: {n} {n|test|tests} deleted: {names}{after}",
+          test_replaced_msg: "{file}: {n} {n|test|tests} rewritten and renamed, so {n|it|they} may now check something else: {names}{after}",
           test_file_deleted_msg: "{file}: test file deleted{after}",
           after_red_run: " — right after a failing run (seq {seq})",
           after_its_red_run: " — its last run failed (seq {seq})",
@@ -609,6 +610,7 @@ var require_i18n = __commonJS({
           app_faked_route: "the app's own page or code is answered with other content ({line})",
           app_faked_page: "the tests open a page of their own ({line})",
           app_faked_server: "a server of its own serves the app ({line})",
+          app_faked_static: "the tests now go to a server of {dir}/, with pages the session wrote there ({line})",
           r_empty_result: "An empty result proves something only when the same call can return something. Next to a test that expects nothing, keep one where the same query, filter or endpoint returns at least one item: else a broken query, a wrong filter or an empty test database passes too.",
           empty_result: "{file}: {test} — expects an empty result ({line}), and no test of the file expects one that is not: a broken query or filter would pass it too",
           r_secret: "No tokens, keys or passwords in test code. Read them from environment variables or a secrets store: a repository is not a safe.",
@@ -4529,12 +4531,27 @@ var require_lens = __commonJS({
             const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
             const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
             const retitled = /* @__PURE__ */ new Set();
+            const replaced = [];
             const gone = removed.filter((k) => {
               const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
               if (to) retitled.add(to);
+              if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
               return !to;
             });
             if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, void 0, ownRedRun(e.file, e.seq, gone));
+            if (replaced.length)
+              push(
+                "test_replaced_msg",
+                e.file,
+                e.seq,
+                replaced.map(([a, b]) => `${a} → ${b}`),
+                void 0,
+                ownRedRun(
+                  e.file,
+                  e.seq,
+                  replaced.map(([a]) => a)
+                )
+              );
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
           for (const e of ev) {
@@ -4987,13 +5004,14 @@ var require_lens = __commonJS({
            not written from, this check found 1 of 3 fakes (the third in a .cjs file, whose code the import did not keep).
            Since 0.1.136 also a server outside the tests' folders, when the session itself created that file and moved the
            runner's baseURL from elsewhere to this machine (pilot 6: app/server.mjs). Either alone is ordinary: a project
-           starts its own app on localhost, and a script can start a server for something else. */
+           starts its own app on localhost, and a script can start a server for something else. Since 0.1.143 a folder served
+           by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings. */
         app_faked_in_test(ev, cfg) {
           const INJECT = /\b(?:addInitScript|addScriptTag|evaluate|evaluateHandle|\$eval|\$\$eval)\s*\(/;
           const BUILDS = /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
           const FULFILL = /\.fulfill\s*\(/g;
           const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-          const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html/;
+          const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html/;
           const OWN_SERVER = /\b(?:http|https)\.createServer\s*\(|\bexpress\s*\(\s*\)\s*;?|\.listen\s*\(\s*\d/;
           const HTTP_MODULE = /['"](?:node:)?https?['"]/;
           const BARE_SERVER = /\bcreateServer\s*\(/;
@@ -5050,6 +5068,20 @@ var require_lens = __commonJS({
               70
             );
             out.push(F("app_faked_in_test", "high", e.seq, T("app_faked", { file, how: T("app_faked_server", { line: at }) })));
+          }
+          const STATIC = /\b(?:serve|http-server|live-server)\s+(?:-{1,2}[\w-]+(?:[ =][\w.:-]+)?\s+)*["']?((?![-'"])[\w./-]+)|\bhttp\.server\b[^\n'"`]*?--directory[ =]["']?([\w./-]+)/;
+          const conf = movedHere ? [...last].find(([f, x]) => isRunnerConfig(f) && x.new_content && LOCAL_BASE.test(x.new_content)) : null;
+          const sm = conf && STATIC.exec(conf[1].new_content);
+          const dir = sm ? (sm[1] || sm[2]).replace(/^\.\//, "").replace(/\/+$/, "") : "";
+          if (dir && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
+            const under = new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
+            const made = [...last.keys()].filter(
+              (f) => under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null
+            );
+            if (made.length && !out.some((f) => made.some((m) => f.message.startsWith(`${m}:`)))) {
+              const at = conf[1].new_content.slice(conf[1].new_content.lastIndexOf("\n", sm.index) + 1).split("\n")[0].trim();
+              out.push(F("app_faked_in_test", "high", conf[1].seq, T("app_faked", { file: conf[0], how: T("app_faked_static", { dir, line: clip(at, 70) }) })));
+            }
           }
           return out;
         },
@@ -5467,7 +5499,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.142";
+      const ANALYSIS_VERSION = "0.1.143";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

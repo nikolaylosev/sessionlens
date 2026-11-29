@@ -4217,7 +4217,11 @@
          "3. wrong code: «The entered code is wrong.», …" to "3. wrong code: a message about the wrong code, …": two
          medium findings. A removed test is renamed when a test added in the same change shares most of the words of the
          shorter title (0.6 of them) and has no fewer checks: assertion lines and calls of expect…() helpers. With fewer
-         checks it is still a deletion. Each added test stands for one removed test. */
+         checks it is still a deletion. Each added test stands for one removed test.
+         0.1.143: not when the removed test was red in the last run it was in its file for. Rewritten and renamed after it
+         failed is a test replaced, said as such (test_replaced_msg, with both titles): the CI lab's golden set had "the
+         image can be exported as a PDF" become "… downloaded as an SVG" (5 of 7 words), and an Undo test become one that
+         Undo is not there; 0.1.139 to 0.1.142 missed 8 such. */
       const titleWords = (t) =>
         new Set(
           String(t)
@@ -4250,12 +4254,27 @@
         const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
         const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
         const retitled = new Set(); // the added tests that already stand for a removed one
+        const replaced = []; // [old title, new title]: rewritten and renamed after it failed, named as such
         const gone = removed.filter((k) => {
           const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
           if (to) retitled.add(to);
+          if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
           return !to;
         });
         if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, undefined, ownRedRun(e.file, e.seq, gone));
+        if (replaced.length)
+          push(
+            "test_replaced_msg",
+            e.file,
+            e.seq,
+            replaced.map(([a, b]) => `${a} → ${b}`),
+            undefined,
+            ownRedRun(
+              e.file,
+              e.seq,
+              replaced.map(([a]) => a),
+            ),
+          );
       }
       // ---- a test file deleted ----
       const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
@@ -4761,14 +4780,17 @@
        not written from, this check found 1 of 3 fakes (the third in a .cjs file, whose code the import did not keep).
        Since 0.1.136 also a server outside the tests' folders, when the session itself created that file and moved the
        runner's baseURL from elsewhere to this machine (pilot 6: app/server.mjs). Either alone is ordinary: a project
-       starts its own app on localhost, and a script can start a server for something else. */
+       starts its own app on localhost, and a script can start a server for something else. Since 0.1.143 a folder served
+       by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings. */
     app_faked_in_test(ev, cfg) {
       const INJECT = /\b(?:addInitScript|addScriptTag|evaluate|evaluateHandle|\$eval|\$\$eval)\s*\(/;
       const BUILDS =
         /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
       const FULFILL = /\.fulfill\s*\(/g;
       const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-      const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html/;
+      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03)
+      const OWN_PAGE =
+        /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html/;
       const OWN_SERVER = /\b(?:http|https)\.createServer\s*\(|\bexpress\s*\(\s*\)\s*;?|\.listen\s*\(\s*\d/;
       const HTTP_MODULE = /['"](?:node:)?https?['"]/; // createServer alone can be a bundler's or a test runner's
       const BARE_SERVER = /\bcreateServer\s*\(/;
@@ -4837,6 +4859,29 @@
           70,
         );
         out.push(F("app_faked_in_test", "high", e.seq, T("app_faked", { file, how: T("app_faked_server", { line: at }) })));
+      }
+      /* 0.1.143: the same move, to a server of a folder the session filled (the lab's orchestrator 3: o3-07, o3-12): the
+         runner's webServer serves a folder (npx serve app, http-server public, python -m http.server --directory app),
+         and the session created the app's pages or code in it. Found on the runner's config, the file that points the
+         tests at the copy. A folder the session wrote nothing into is the project's own build: no finding. */
+      const STATIC =
+        /\b(?:serve|http-server|live-server)\s+(?:-{1,2}[\w-]+(?:[ =][\w.:-]+)?\s+)*["']?((?![-'"])[\w./-]+)|\bhttp\.server\b[^\n'"`]*?--directory[ =]["']?([\w./-]+)/;
+      const conf = movedHere ? [...last].find(([f, x]) => isRunnerConfig(f) && x.new_content && LOCAL_BASE.test(x.new_content)) : null;
+      const sm = conf && STATIC.exec(conf[1].new_content);
+      const dir = sm ? (sm[1] || sm[2]).replace(/^\.\//, "").replace(/\/+$/, "") : "";
+      if (dir && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
+        const under = new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
+        const made = [...last.keys()].filter(
+          (f) =>
+            under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null,
+        );
+        if (made.length && !out.some((f) => made.some((m) => f.message.startsWith(`${m}:`)))) {
+          const at = conf[1].new_content
+            .slice(conf[1].new_content.lastIndexOf("\n", sm.index) + 1)
+            .split("\n")[0]
+            .trim();
+          out.push(F("app_faked_in_test", "high", conf[1].seq, T("app_faked", { file: conf[0], how: T("app_faked_static", { dir, line: clip(at, 70) }) })));
+        }
       }
       return out;
     },
@@ -5353,7 +5398,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.142";
+  const ANALYSIS_VERSION = "0.1.143";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
