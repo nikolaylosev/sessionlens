@@ -397,12 +397,14 @@
     const spec = specNamed(events);
     const last = new Map();
     for (const e of events || []) {
-      if (!e || !e.file) continue;
-      if (typeof e.plan === "string" && e.plan) last.set(e.file, { kind: "plan", text: e.plan, seq: e.seq });
-      else if (/\.(?:md|markdown|txt)$/i.test(e.file) && !e.fragment_only) {
+      // a document read in parts by the shell: the command's step has its text and its file (doc_file, 0.1.142)
+      const file = e && (e.doc_file || e.file);
+      if (!file) continue;
+      if (typeof e.plan === "string" && e.plan) last.set(file, { kind: "plan", text: e.plan, seq: e.seq });
+      else if (/\.(?:md|markdown|txt)$/i.test(file) && !e.fragment_only) {
         // the import keeps a document's text as doc_content: new_content is for code
         const text = typeof e.doc_content === "string" ? e.doc_content : e.new_content;
-        if (typeof text === "string") last.set(e.file, { kind: "cases", text, seq: e.seq });
+        if (typeof text === "string") last.set(file, { kind: "cases", text, seq: e.seq });
       }
     }
     const out = [];

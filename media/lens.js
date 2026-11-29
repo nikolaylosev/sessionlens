@@ -1153,6 +1153,41 @@
     }
     return out;
   }
+  /* A command that only prints a part of one file (0.1.142): cat FILE, sed -n 'A,Bp' FILE (B may be $), head -n N FILE,
+     tail -n +K FILE, after a cd. → { file, start, end (0: not given), toEnd, cd (the folder it went to, or "") } or null. */
+  /* A path a command names, from the folder it runs in: `..` and `.` resolved, `~/` from the home folder that folder is
+     under. "" when it cannot be told (a relative path with no folder, `~` with no home). */
+  function shellPath(p, from) {
+    const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(from || "") || [])[1] || "";
+    const abs = p.startsWith("/") ? p : p.startsWith("~/") ? (home ? home + p.slice(1) : "") : from ? from + "/" + p : "";
+    if (!abs) return "";
+    const parts = [];
+    for (const x of abs.split("/")) {
+      if (x === "..") parts.pop();
+      else if (x && x !== ".") parts.push(x);
+    }
+    return "/" + parts.join("/");
+  }
+  function shellDocRead(cmd) {
+    const f = (x) => x.replace(/^(['"])(.*)\1$/, "$2");
+    let c = String(cmd || "").trim();
+    const cd = /^cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)\s*/.exec(c);
+    if (cd) c = c.slice(cd[0].length);
+    const r = readOf(c.replace(/\s+2>\s*\/dev\/null\s*$/, ""), f);
+    return r && Object.assign(r, { cd: cd ? f(cd[1]) : "" });
+  }
+  function readOf(c, f) {
+    const FILE = `("[^"]+"|'[^']+'|[^\\s;&|<>]+)`;
+    let m = new RegExp(`^cat\\s+${FILE}$`).exec(c);
+    if (m) return { file: f(m[1]), start: 1, end: 0, toEnd: true };
+    m = new RegExp(`^sed\\s+-n\\s+(['"]?)(\\d+),(\\d+|\\$)p\\1\\s+${FILE}$`).exec(c);
+    if (m) return { file: f(m[4]), start: +m[2], end: m[3] === "$" ? 0 : +m[3], toEnd: m[3] === "$" };
+    m = new RegExp(`^head\\s+(?:-n\\s*(\\d+)|-(\\d+))\\s+${FILE}$`).exec(c);
+    if (m) return { file: f(m[3]), start: 1, end: +(m[1] || m[2]), toEnd: false };
+    m = new RegExp(`^tail\\s+-n\\s*\\+(\\d+)\\s+${FILE}$`).exec(c);
+    if (m) return { file: f(m[2]), start: +m[1], end: 0, toEnd: true };
+    return null;
+  }
   const runsScript = (cmd) =>
     shellText(cmd)
       .split(/&&|\|\|?|;|\n/)
@@ -1534,6 +1569,33 @@
       const tail = rel.split("/").slice(-2).join("/");
       return named.some((t) => t.includes(rel) || (tail.includes("/") && t.includes(tail)));
     };
+    /* A document the person named, read in parts (0.1.142): by Read with an offset and a limit, or by cat, sed -n 'a,bp',
+       head or tail in the shell (shellDocRead). Its lines are kept by number, with its last line once a part says
+       where it is (Read's totalLines; the end of a cat, a tail +K or a sed …,$p). When every line from the first to the
+       last is known, its text goes to the step that read the last part (doc_content, and doc_file for a command), as for
+       a document read whole. In the owner's sessions the agent read the to-do list it was pointed to with
+       `cd …; cat SessionLens-TODO.md`, and its text was not kept.
+       Claude Code drops the blank lines at both ends of a command's output (none of 26 786 outputs in the owner's
+       sessions has one): the lines a command was asked for and did not print count as blank, and a part shorter than
+       asked tells nothing of where the document ends. `to` is the line after the last one asked for (Infinity: to the
+       end); `end` is the last line, from a command that printed to the end, when no Read said it. */
+    const docLines = {};
+    const docPart = (full, start, text, r, total, to, end) => {
+      if (!DOC_RX.test(full) || !namedBefore(full) || !(start >= 1)) return;
+      const d = docLines[full] || (docLines[full] = { lines: [], total: 0, blank: [] });
+      const ls = String(text).replace(/\n$/, "").split("\n");
+      ls.forEach((l, i) => (d.lines[start - 1 + i] = l));
+      if (to > start - 1 + ls.length) d.blank.push([start - 1 + ls.length, to - 1]);
+      if (total) d.total = total;
+      else if (end && !d.total) d.total = end;
+      if (!d.total) return;
+      const known = (i) => d.lines[i] !== undefined || d.blank.some(([a, b]) => i >= a && i < b);
+      for (let i = 0; i < d.total; i++) if (!known(i)) return;
+      r.doc_content = Array.from({ length: d.total }, (_, i) => d.lines[i])
+        .join("\n")
+        .slice(0, 100000);
+      if (r.file !== short(full)) r.doc_file = short(full);
+    };
     const { recs, types, main } = claudeRecords(text);
     for (const rec of recs) {
       if (!rec || typeof rec !== "object") continue;
@@ -1699,12 +1761,27 @@
                specification (LensSpec.offers). Only one they named: the agent reads many documents (a skill's, a
                README) and their texts would only take room */
             if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 100000);
-          }
+          } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
+            docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
           r.text = t.slice(0, 3000);
           testResult(r, t, cfg);
+          /* a part of a named document printed by the shell (0.1.142). Not an output Claude Code cut: a long one it saves
+             to a file of its own and leaves only its first 2 KB in the conversation (<persisted-output>), and only its
+             first 30 000 bytes in the record (toolUseResult.stdout; in the owner's DD-011 the cat of qa/e2e/auth.md) */
+          const persisted = (tur && typeof tur === "object" && tur.persistedOutputPath) || /^\s*<persisted-output>/.test(t);
+          if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && !persisted) {
+            const sh = shellOf[b.tool_use_id || ""] || {};
+            const d = shellDocRead(sh.cmd);
+            if (d && t.length < 30000 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(t)) {
+              const here = sh.dir || cwd;
+              const full = shellPath(d.file, d.cd ? shellPath(d.cd, here) : here);
+              const n = t.replace(/\n$/, "").split("\n").length;
+              docPart(full, d.start, t, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
+            }
+          }
           if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
             const heredocs = heredocsOf[b.tool_use_id || ""] || [];
             const sh = shellOf[b.tool_use_id || ""] || {};
@@ -2965,11 +3042,13 @@
      18: a package script's command whose output reads as a test result is a test run (`npm run -s unit`, testResult,
         0.1.140).
      19: a document the person named, read whole by Claude Code's Read, keeps its text (doc_content), so the review can
-        offer it as the specification (0.1.140).
+        offer it as the specification (0.1.140). Since 0.1.142 (22) also one read in parts, by Read or the shell.
      20: the files a Claude Code command that only formats changed are the formatter's (formatter), no fix (0.1.142).
      21: a command that runs a runner the profile does not list, whose output reads as a test result, is a test run
-        (`npx vitest` under qa-python, `node --test`, `make test`; runsOther, 0.1.142). */
-  const IMPORT_GEN = 21;
+        (`npx vitest` under qa-python, `node --test`, `make test`; runsOther, 0.1.142).
+     22: a document the person named, read in parts (Read with an offset, cat, sed -n, head, tail), keeps its text once
+        every line is known (doc_content, doc_file for a command; 0.1.142). */
+  const IMPORT_GEN = 22;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3122,15 +3201,19 @@
         !ev[i + 1].formatter,
     );
   }
-  /* A Claude Code session imported before 0.1.140 (IMPORT_GEN 19) whose agent read a document the person's messages
-     before it name, with no text kept: it may have been read whole. */
+  /* A Claude Code session imported before 0.1.142 (IMPORT_GEN 22) whose agent read a document the person's messages
+     before it name, by Read or by a command that prints it (shellDocRead), with no text kept: it may have been read
+     whole (0.1.140) or in parts (0.1.142). */
   function namedDocRead(s) {
     const said = [];
     for (const e of s.events) {
       if (e.kind === "user") said.push(String(e.text || ""));
-      else if (e.kind === "read" && e.tool === "Read" && DOC_RX.test(e.file || "") && e.doc_content == null) {
-        const tail = String(e.file).split("/").slice(-2).join("/");
-        if (said.some((t) => t.includes(e.file) || (tail.includes("/") && t.includes(tail)))) return true;
+      else if (e.doc_content == null) {
+        const sr = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
+        const file = e.kind === "read" && e.tool === "Read" ? e.file || "" : sr ? sr.file : "";
+        if (!DOC_RX.test(file)) continue;
+        const tail = String(file).split("/").slice(-2).join("/");
+        if (said.some((t) => t.includes(file) || (tail.includes("/") && t.includes(tail)))) return true;
       }
     }
     return false;
@@ -3154,7 +3237,8 @@
       s.events.some((e) => e.kind === "run_other" && runsScript(e.cmd) && (parseTests(e.text || "", profile(s.profile)) || (e.text || "").length >= 3000))
     )
       return true;
-    if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
+    // a named document read, whole or in parts (0.1.142: by the shell too), with no text kept
+    if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -5498,6 +5582,7 @@
     ALIAS,
     redactSecrets,
     formatterOnly,
+    shellDocRead,
     joinSubagents,
     heredocWrites,
     personText,
