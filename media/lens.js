@@ -1520,10 +1520,45 @@
     }
     return parts.join("\n") + "\n";
   }
+  /* A command's output that Claude Code saved to a file of its own (persistedOutputPath: the conversation keeps a 2 KB
+     preview, the record the first 30 000 bytes). The host reads the ones a document part needs (0.1.142): those of a
+     command that prints a document (shellDocRead), by the file's name (media/claude-outputs.js), and appends each to
+     the session's text as a line {"type":"sessionlens-output",toolUseId,text}. → [{ toolUseId, name }] */
+  const OUTPUT_LINE = "sessionlens-output";
+  function persistedWanted(text) {
+    const cmds = {},
+      out = [];
+    for (const line of String(text || "").split("\n")) {
+      if (!line.includes('"tool_use') && !line.includes("persistedOutputPath")) continue;
+      let rec;
+      try {
+        rec = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const content = rec && rec.message && Array.isArray(rec.message.content) ? rec.message.content : [];
+      for (const b of content)
+        if (b && b.type === "tool_use" && b.name === "Bash" && b.input && typeof b.input.command === "string") cmds[b.id || ""] = b.input.command;
+      const tur = rec && rec.toolUseResult;
+      if (!tur || typeof tur !== "object" || typeof tur.persistedOutputPath !== "string") continue;
+      const res = content.find((b) => b && b.type === "tool_result");
+      const d = res && shellDocRead(cmds[res.tool_use_id || ""]);
+      const name = tur.persistedOutputPath.split(/[\\/]/).pop();
+      if (d && DOC_RX.test(d.file) && name && !out.some((o) => o.toolUseId === res.tool_use_id)) out.push({ toolUseId: res.tool_use_id, name });
+    }
+    return out;
+  }
+  function joinOutputs(text, outs) {
+    const parts = [String(text || "").replace(/\n+$/, "")];
+    for (const o of outs || [])
+      if (o && o.toolUseId && typeof o.text === "string") parts.push(JSON.stringify({ type: OUTPUT_LINE, toolUseId: o.toolUseId, text: o.text }));
+    return parts.join("\n") + "\n";
+  }
   // the records of a Claude Code transcript; with a subagent's records in it, in the order of their time (0.1.127)
   function claudeRecords(text) {
     const recs = [],
-      types = {};
+      types = {},
+      outputs = {};
     let side = false,
       main = false;
     for (const line of text.split("\n")) {
@@ -1538,6 +1573,10 @@
         if (rec.agentId) types[rec.agentId] = rec.agentType || "";
         continue;
       }
+      if (rec && rec.type === OUTPUT_LINE) {
+        if (rec.toolUseId && typeof rec.text === "string") outputs[rec.toolUseId] = rec.text;
+        continue;
+      }
       if (rec && rec.isSidechain === true) side = true;
       else if (rec && ["user", "assistant"].includes(rec.type)) main = true;
       recs.push(rec);
@@ -1547,9 +1586,9 @@
       let last = "";
       const at = recs.map((r) => (last = (r && typeof r.timestamp === "string" && r.timestamp) || last));
       const idx = recs.map((_, i) => i).sort((a, b) => (at[a] < at[b] ? -1 : at[a] > at[b] ? 1 : a - b));
-      return { recs: idx.map((i) => recs[i]), types, main };
+      return { recs: idx.map((i) => recs[i]), types, main, outputs };
     }
-    return { recs, types, main };
+    return { recs, types, main, outputs };
   }
   function fromClaudeJsonl(text, cfg) {
     const files = {},
@@ -1596,7 +1635,7 @@
         .slice(0, 100000);
       if (r.file !== short(full)) r.doc_file = short(full);
     };
-    const { recs, types, main } = claudeRecords(text);
+    const { recs, types, main, outputs } = claudeRecords(text);
     for (const rec of recs) {
       if (!rec || typeof rec !== "object") continue;
       if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -1772,14 +1811,16 @@
              to a file of its own and leaves only its first 2 KB in the conversation (<persisted-output>), and only its
              first 30 000 bytes in the record (toolUseResult.stdout; in the owner's DD-011 the cat of qa/e2e/auth.md) */
           const persisted = (tur && typeof tur === "object" && tur.persistedOutputPath) || /^\s*<persisted-output>/.test(t);
-          if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && !persisted) {
+          // …unless the host found the whole of it in the session's tool-results folder (joinOutputs)
+          const whole = persisted ? outputs[b.tool_use_id || ""] : t;
+          if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
             const sh = shellOf[b.tool_use_id || ""] || {};
             const d = shellDocRead(sh.cmd);
-            if (d && t.length < 30000 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(t)) {
+            if (d && t.length < 30000 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole)) {
               const here = sh.dir || cwd;
               const full = shellPath(d.file, d.cd ? shellPath(d.cd, here) : here);
-              const n = t.replace(/\n$/, "").split("\n").length;
-              docPart(full, d.start, t, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
+              const n = whole.replace(/\n$/, "").split("\n").length;
+              docPart(full, d.start, whole, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
             }
           }
           if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
@@ -3047,8 +3088,10 @@
      21: a command that runs a runner the profile does not list, whose output reads as a test result, is a test run
         (`npx vitest` under qa-python, `node --test`, `make test`; runsOther, 0.1.142).
      22: a document the person named, read in parts (Read with an offset, cat, sed -n, head, tail), keeps its text once
-        every line is known (doc_content, doc_file for a command; 0.1.142). */
-  const IMPORT_GEN = 22;
+        every line is known (doc_content, doc_file for a command; 0.1.142).
+     23: such a part from a command's output that Claude Code saved to a file of its own, which the host now reads from
+        the session's tool-results folder (persistedWanted, joinOutputs, docOutputSaved; 0.1.142). */
+  const IMPORT_GEN = 23;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3218,6 +3261,24 @@
     }
     return false;
   }
+  /* A Claude Code session imported before 0.1.142 (IMPORT_GEN 23) whose agent printed a document the person's messages
+     name with a command whose output Claude Code saved to a file (its kept text is the <persisted-output> preview), with
+     no text kept: the host reads that file now when the transcript is picked (claude-outputs.js), and the kept text
+     has none of it, so Import again asks for the file. */
+  function docOutputSaved(s) {
+    const said = [];
+    for (const e of s.events) {
+      if (e.kind === "user") said.push(String(e.text || ""));
+      else if (e.kind === "run_other" && e.tool === "Bash" && e.doc_content == null && /^\s*<persisted-output>/.test(e.text || "")) {
+        const d = shellDocRead(e.cmd);
+        const file = d ? d.file : "";
+        if (!DOC_RX.test(file)) continue;
+        const tail = file.split("/").slice(-2).join("/");
+        if (said.some((t) => t.includes(file) || (tail.includes("/") && t.includes(tail)))) return true;
+      }
+    }
+    return false;
+  }
   function needsReimport(s) {
     if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
     if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3239,6 +3300,8 @@
       return true;
     // a named document read, whole or in parts (0.1.142: by the shell too), with no text kept
     if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
+    // such a document printed by a command whose output Claude Code saved to a file (0.1.142)
+    if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -5584,6 +5647,9 @@
     formatterOnly,
     shellDocRead,
     joinSubagents,
+    persistedWanted,
+    joinOutputs,
+    docOutputSaved,
     heredocWrites,
     personText,
     browserTool,

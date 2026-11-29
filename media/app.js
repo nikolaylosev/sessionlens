@@ -2098,7 +2098,8 @@ ${en.raw}`).join("\n\n\n");
   async function reimport() {
     const sid = state.current, s = curS();
     if (!s) return;
-    const fromFile = (s.importGen || 0) < 9 && Lens.subagentsMissing(s) || (s.importGen || 0) < 10 && Lens.cursorEditsMissing(s) || (s.importGen || 0) < 14 && Lens.cursorRunsUnknown(s) && !(s.source_outputs || []).length;
+    const fromFile = (s.importGen || 0) < 9 && Lens.subagentsMissing(s) || (s.importGen || 0) < 10 && Lens.cursorEditsMissing(s) || (s.importGen || 0) < 14 && Lens.cursorRunsUnknown(s) && !(s.source_outputs || []).length || // (a Claude Code session with a named document in an output Claude Code saved to a file: the host reads it, 0.1.142)
+    (s.importGen || 0) < 23 && Lens.docOutputSaved(s);
     let text = fromFile ? null : s.source_text, cursorOutputs = s.source_outputs, cursorEdits = s.source_edits, cursorProject = s.source_project, cursorId = s.source_cursor_id, cursorUsage = null, fromLog = false;
     if (!text) {
       const r = await pickTranscript(AGENT_SOURCE[s.agent] || transcriptSource());

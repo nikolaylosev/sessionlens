@@ -36,6 +36,11 @@
   with an offset), printed it with `cat`, or printed parts with `sed -n '1,80p'`, `head -n` and `tail -n +81`, also
   after a `cd`: its text is kept once every line is known. An output Claude Code cut because it was too long is not
   the document and is left out. Import again keeps it in a session imported before.
+- **A long output is read whole for the document you named.** Claude Code saves an output too long for the conversation
+  to a file next to the session (`tool-results/`) and keeps only its start. When you choose the session's file, and in
+  `sessionlens analyze`, SessionLens now reads that file for a command that printed a document, so a `cat` of a long
+  document of test cases keeps its text too. Only that folder is read, and only by the file's name. Import again asks
+  for the file of a session imported before.
 
 ## 0.1.141
 

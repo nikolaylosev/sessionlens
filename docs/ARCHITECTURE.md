@@ -151,6 +151,7 @@ media/                everything the webview loads (also required by Node tests)
                       panel and the CLI (RA §3)
   report.js           the Report .json (sessionlens/finding@1), shared by the panel's export and the CLI's --json
   claude-subagents.js a Claude Code session's subagent files; Node only, shared by the host and the CLI
+  claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
   ai.js               model review: providers table, prompts, tasks, verify, queue
   segment.js          model-based segmentation of a session
   dialogs.js          in-page dialogs (the webview has no modal dialogs)
@@ -508,6 +509,11 @@ flowchart TD
   `agent: <agentType>` ("subagent" without a meta file), and skips the main agent's prompt to a subagent (a sidechain
   `user` text), which is not the person's message; a subagent's file imported alone keeps it as the task. A file dropped
   onto the panel or pasted has no subagents.
+  **Saved outputs** (since 0.1.142): Claude Code saves a command's output that is too long for the conversation to
+  `<session>/tool-results/<name>.txt` and keeps only a preview of it. For a command that prints a document
+  (`Lens.persistedWanted`), the host and the CLI read that file by its name (`claudeOutputs()` in
+  `media/claude-outputs.js`) and add it as a line `{"type":"sessionlens-output",toolUseId,text}` (`Lens.joinOutputs`),
+  so the import keeps a named document printed whole (RA, `doc_content`).
   **Playwright's test agents** (`npx playwright init-agents`, since 0.1.127) work through Playwright's MCP server
   (`playwright-test`): `generator_write_test {fileName, code}` is read as a `write` of that test, `planner_save_plan` as
   a `write` of the plan's file (no code; since 0.1.130 the step keeps the plan as Playwright writes it, `plan`, from

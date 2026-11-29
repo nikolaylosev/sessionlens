@@ -2531,8 +2531,37 @@ var require_lens = __commonJS({
         }
         return parts.join("\n") + "\n";
       }
+      const OUTPUT_LINE = "sessionlens-output";
+      function persistedWanted(text) {
+        const cmds = {}, out = [];
+        for (const line of String(text || "").split("\n")) {
+          if (!line.includes('"tool_use') && !line.includes("persistedOutputPath")) continue;
+          let rec;
+          try {
+            rec = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          const content = rec && rec.message && Array.isArray(rec.message.content) ? rec.message.content : [];
+          for (const b of content)
+            if (b && b.type === "tool_use" && b.name === "Bash" && b.input && typeof b.input.command === "string") cmds[b.id || ""] = b.input.command;
+          const tur = rec && rec.toolUseResult;
+          if (!tur || typeof tur !== "object" || typeof tur.persistedOutputPath !== "string") continue;
+          const res = content.find((b) => b && b.type === "tool_result");
+          const d = res && shellDocRead(cmds[res.tool_use_id || ""]);
+          const name = tur.persistedOutputPath.split(/[\\/]/).pop();
+          if (d && DOC_RX.test(d.file) && name && !out.some((o) => o.toolUseId === res.tool_use_id)) out.push({ toolUseId: res.tool_use_id, name });
+        }
+        return out;
+      }
+      function joinOutputs(text, outs) {
+        const parts = [String(text || "").replace(/\n+$/, "")];
+        for (const o of outs || [])
+          if (o && o.toolUseId && typeof o.text === "string") parts.push(JSON.stringify({ type: OUTPUT_LINE, toolUseId: o.toolUseId, text: o.text }));
+        return parts.join("\n") + "\n";
+      }
       function claudeRecords(text) {
-        const recs = [], types = {};
+        const recs = [], types = {}, outputs = {};
         let side = false, main2 = false;
         for (const line of text.split("\n")) {
           if (!line.trim()) continue;
@@ -2546,6 +2575,10 @@ var require_lens = __commonJS({
             if (rec.agentId) types[rec.agentId] = rec.agentType || "";
             continue;
           }
+          if (rec && rec.type === OUTPUT_LINE) {
+            if (rec.toolUseId && typeof rec.text === "string") outputs[rec.toolUseId] = rec.text;
+            continue;
+          }
           if (rec && rec.isSidechain === true) side = true;
           else if (rec && ["user", "assistant"].includes(rec.type)) main2 = true;
           recs.push(rec);
@@ -2554,9 +2587,9 @@ var require_lens = __commonJS({
           let last = "";
           const at = recs.map((r) => last = r && typeof r.timestamp === "string" && r.timestamp || last);
           const idx = recs.map((_, i) => i).sort((a, b) => at[a] < at[b] ? -1 : at[a] > at[b] ? 1 : a - b);
-          return { recs: idx.map((i) => recs[i]), types, main: main2 };
+          return { recs: idx.map((i) => recs[i]), types, main: main2, outputs };
         }
-        return { recs, types, main: main2 };
+        return { recs, types, main: main2, outputs };
       }
       function fromClaudeJsonl(text, cfg) {
         const files = {}, out = [], pending = {}, heredocsOf = {}, shellOf = {}, thoughts = {};
@@ -2584,7 +2617,7 @@ var require_lens = __commonJS({
           r.doc_content = Array.from({ length: d.total }, (_, i) => d.lines[i]).join("\n").slice(0, 1e5);
           if (r.file !== short(full)) r.doc_file = short(full);
         };
-        const { recs, types, main: main2 } = claudeRecords(text);
+        const { recs, types, main: main2, outputs } = claudeRecords(text);
         for (const rec of recs) {
           if (!rec || typeof rec !== "object") continue;
           if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -2711,14 +2744,15 @@ var require_lens = __commonJS({
               r.text = t.slice(0, 3e3);
               testResult(r, t, cfg);
               const persisted = tur && typeof tur === "object" && tur.persistedOutputPath || /^\s*<persisted-output>/.test(t);
-              if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && !persisted) {
+              const whole = persisted ? outputs[b.tool_use_id || ""] : t;
+              if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
                 const sh = shellOf[b.tool_use_id || ""] || {};
                 const d = shellDocRead(sh.cmd);
-                if (d && t.length < 3e4 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(t)) {
+                if (d && t.length < 3e4 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole)) {
                   const here2 = sh.dir || cwd;
                   const full = shellPath(d.file, d.cd ? shellPath(d.cd, here2) : here2);
-                  const n = t.replace(/\n$/, "").split("\n").length;
-                  docPart(full, d.start, t, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
+                  const n = whole.replace(/\n$/, "").split("\n").length;
+                  docPart(full, d.start, whole, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
                 }
               }
               if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
@@ -3682,7 +3716,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 22;
+      const IMPORT_GEN = 23;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3778,6 +3812,20 @@ var require_lens = __commonJS({
         }
         return false;
       }
+      function docOutputSaved(s) {
+        const said = [];
+        for (const e of s.events) {
+          if (e.kind === "user") said.push(String(e.text || ""));
+          else if (e.kind === "run_other" && e.tool === "Bash" && e.doc_content == null && /^\s*<persisted-output>/.test(e.text || "")) {
+            const d = shellDocRead(e.cmd);
+            const file = d ? d.file : "";
+            if (!DOC_RX.test(file)) continue;
+            const tail2 = file.split("/").slice(-2).join("/");
+            if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
+          }
+        }
+        return false;
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3793,6 +3841,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 18 && s.events.some((e) => e.kind === "run_other" && runsScript(e.cmd) && (parseTests(e.text || "", profile(s.profile)) || (e.text || "").length >= 3e3)))
           return true;
         if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
+        if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -5613,6 +5662,9 @@ var require_lens = __commonJS({
         formatterOnly,
         shellDocRead,
         joinSubagents,
+        persistedWanted,
+        joinOutputs,
+        docOutputSaved,
         heredocWrites,
         personText,
         browserTool,
