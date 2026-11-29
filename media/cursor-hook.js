@@ -4270,8 +4270,22 @@ var require_lens = __commonJS({
            expectDashboard's check of the Logout link (a[href="/logout"], a raw locator) went to logoutViaMenu as
            expect(logout, 'в меню клиента есть Logout'), where the menu is open, and the file went from 8 assertions to 10;
            it read as "expectDashboard: 3 → 2", high. */
-        assert_weakened(ev) {
+        assert_weakened(ev, cfg) {
           const out = [];
+          const original = (f, upto) => {
+            const x = ev.find((y) => y.file === f && y.seq <= upto && (y.kind === "write" || y.kind === "edit"));
+            return x && x.prev_content != null ? x.prev_content : null;
+          };
+          const blocks = (src, f) => {
+            const m = blocksByTest(src, cfg && cfg.test_fn_pattern);
+            return cfg && cfg.test_fn_pattern && !Object.keys(m).length ? helperBlocks(src, f) : m;
+          };
+          const asBefore = (e, r) => {
+            const o = original(e.file, e.seq);
+            if (o == null || !cfg || !e.new_content || e.fragment_only || !(r.test in blocks(o, e.file))) return false;
+            const d = compareAsserts(o, e.new_content, cfg, e.file);
+            return !!d && !d.removed.some((x) => x.test === r.test) && !d.weakened.some((x) => x.test === r.test);
+          };
           const GENERIC = /^(?:assert\w*|expect|await|poll|soft|not|and|for|the|none|self|true|false|null|undefined|return|page|locator|getby\w*|first|last|nth|filter|exact|name|has|hastext|hasnottext|this|frame\w*|role|link|button|textbox|heading|text|label)$/;
           const words = (l) => new Set(
             (subjectOf(l.replace(/\s(?:#|\/\/).*$/, "")).toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.test(w))
@@ -4313,7 +4327,7 @@ var require_lens = __commonJS({
             if (!d) continue;
             for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
             for (const r of d.removed)
-              if (!moved(e, r) && !movedInFile(e, r))
+              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r))
                 out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
           }
           return out;
@@ -5499,7 +5513,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.143";
+      const ANALYSIS_VERSION = "0.1.144";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

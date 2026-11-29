@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.144
+
+### Fixed
+- **A check the agent added and took back is not "fewer assertions".** `assert_weakened` compared each version of a
+  test with the one before it. When the agent added a check to a test it found and then put the test back as it was,
+  the last step read as an assertion removed, high. Now a test the file had before the session is compared with that
+  version too: if it has lost no assertion and none of its checks is weaker, nothing is reported. In the CI lab an
+  agent left a red test honest after trying a workaround, and SessionLens reported it as weakened. A test the agent
+  wrote itself and then weakened is reported as before.
+
 ## 0.1.143
 
 ### Fixed
