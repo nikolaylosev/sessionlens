@@ -11,9 +11,10 @@ These lines move to a version when the branch is merged into main.
   the log's text, with the profile and, when there is one, the specification the agent was given. The session is
   reviewed as `analyze --ci` reviews it. Each finding comes with an action: **block** (do not accept the work as it is,
   for `test_deleted`, `assert_weakened`, `tests_never_run`; its `who` is `worker`, return the work, when the finding
-  names a test of a requirement of the specification given, and `person` otherwise), **ask** (put it to the agent as a question or show it to a person first) or **note**. With 20
-  verdicts or more on a check, the verdicts decide instead. `rules` gives the rules of the profile's checks, with the
-  team's `--rules`, to hand to an agent before it works.
+  names a test of a requirement of the specification given, and `person` otherwise), **ask** (put it to the agent as
+  a question or show it to a person first) or **note**. With 20 verdicts or more on a check, the verdicts decide
+  instead. `rules` gives the rules of the profile's checks, with the team's `--rules`, to hand to an agent before it
+  works.
 - **Sessions from the orchestrator in the panel.** With `toPanel: true`, `submit_session` also puts the session in
   `~/.sessionlens/inbox/`. The extension takes it when it starts, when its window comes into focus and every 20
   seconds, puts it in the group **From orchestrator** with the specification and task it came with, and says so with
