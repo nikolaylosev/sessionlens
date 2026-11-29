@@ -31,6 +31,11 @@
   result, as a package script's has been since 0.1.140, and `node --test`'s own summary (`ℹ pass 3`, `# fail 1`) is
   read too. On the sessions we tried this shows hundreds of runs that were missed, and with their failures more
   "edited right after a failure" findings. Import again reads them in a session imported before.
+- **The document you named is kept when read in parts too.** Since 0.1.140 the Specification section offers a
+  document your messages name when Claude Code's Read gave it whole. Now also when the agent read it in parts (Read
+  with an offset), printed it with `cat`, or printed parts with `sed -n '1,80p'`, `head -n` and `tail -n +81`, also
+  after a `cd`: its text is kept once every line is known. An output Claude Code cut because it was too long is not
+  the document and is left out. Import again keeps it in a session imported before.
 
 ## 0.1.141
 

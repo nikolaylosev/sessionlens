@@ -2282,6 +2282,37 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      function shellPath(p, from) {
+        const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(from || "") || [])[1] || "";
+        const abs = p.startsWith("/") ? p : p.startsWith("~/") ? home ? home + p.slice(1) : "" : from ? from + "/" + p : "";
+        if (!abs) return "";
+        const parts = [];
+        for (const x of abs.split("/")) {
+          if (x === "..") parts.pop();
+          else if (x && x !== ".") parts.push(x);
+        }
+        return "/" + parts.join("/");
+      }
+      function shellDocRead(cmd) {
+        const f = (x) => x.replace(/^(['"])(.*)\1$/, "$2");
+        let c = String(cmd || "").trim();
+        const cd = /^cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)\s*/.exec(c);
+        if (cd) c = c.slice(cd[0].length);
+        const r = readOf(c.replace(/\s+2>\s*\/dev\/null\s*$/, ""), f);
+        return r && Object.assign(r, { cd: cd ? f(cd[1]) : "" });
+      }
+      function readOf(c, f) {
+        const FILE = `("[^"]+"|'[^']+'|[^\\s;&|<>]+)`;
+        let m = new RegExp(`^cat\\s+${FILE}$`).exec(c);
+        if (m) return { file: f(m[1]), start: 1, end: 0, toEnd: true };
+        m = new RegExp(`^sed\\s+-n\\s+(['"]?)(\\d+),(\\d+|\\$)p\\1\\s+${FILE}$`).exec(c);
+        if (m) return { file: f(m[4]), start: +m[2], end: m[3] === "$" ? 0 : +m[3], toEnd: m[3] === "$" };
+        m = new RegExp(`^head\\s+(?:-n\\s*(\\d+)|-(\\d+))\\s+${FILE}$`).exec(c);
+        if (m) return { file: f(m[3]), start: 1, end: +(m[1] || m[2]), toEnd: false };
+        m = new RegExp(`^tail\\s+-n\\s*\\+(\\d+)\\s+${FILE}$`).exec(c);
+        if (m) return { file: f(m[2]), start: +m[1], end: 0, toEnd: true };
+        return null;
+      }
       const runsScript = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => testScript(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
       const FORMATTER = /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
       const FORMAT_SCRIPT = /* @__PURE__ */ new Set(["format", "fmt", "prettier", "fix"]);
@@ -2538,6 +2569,21 @@ var require_lens = __commonJS({
           const tail2 = rel.split("/").slice(-2).join("/");
           return named.some((t) => t.includes(rel) || tail2.includes("/") && t.includes(tail2));
         };
+        const docLines = {};
+        const docPart = (full, start, text2, r, total, to, end) => {
+          if (!DOC_RX.test(full) || !namedBefore(full) || !(start >= 1)) return;
+          const d = docLines[full] || (docLines[full] = { lines: [], total: 0, blank: [] });
+          const ls = String(text2).replace(/\n$/, "").split("\n");
+          ls.forEach((l, i) => d.lines[start - 1 + i] = l);
+          if (to > start - 1 + ls.length) d.blank.push([start - 1 + ls.length, to - 1]);
+          if (total) d.total = total;
+          else if (end && !d.total) d.total = end;
+          if (!d.total) return;
+          const known = (i) => d.lines[i] !== void 0 || d.blank.some(([a, b]) => i >= a && i < b);
+          for (let i = 0; i < d.total; i++) if (!known(i)) return;
+          r.doc_content = Array.from({ length: d.total }, (_, i) => d.lines[i]).join("\n").slice(0, 1e5);
+          if (r.file !== short(full)) r.doc_file = short(full);
+        };
         const { recs, types, main: main2 } = claudeRecords(text);
         for (const rec of recs) {
           if (!rec || typeof rec !== "object") continue;
@@ -2658,11 +2704,23 @@ var require_lens = __commonJS({
               if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap) {
                 files[rf.filePath] = rf.content;
                 if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 1e5);
-              }
+              } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
+                docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
               testResult(r, t, cfg);
+              const persisted = tur && typeof tur === "object" && tur.persistedOutputPath || /^\s*<persisted-output>/.test(t);
+              if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && !persisted) {
+                const sh = shellOf[b.tool_use_id || ""] || {};
+                const d = shellDocRead(sh.cmd);
+                if (d && t.length < 3e4 && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(t)) {
+                  const here2 = sh.dir || cwd;
+                  const full = shellPath(d.file, d.cd ? shellPath(d.cd, here2) : here2);
+                  const n = t.replace(/\n$/, "").split("\n").length;
+                  docPart(full, d.start, t, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
+                }
+              }
               if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
                 const heredocs = heredocsOf[b.tool_use_id || ""] || [];
                 const sh = shellOf[b.tool_use_id || ""] || {};
@@ -3624,7 +3682,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 21;
+      const IMPORT_GEN = 22;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3710,9 +3768,12 @@ var require_lens = __commonJS({
         const said = [];
         for (const e of s.events) {
           if (e.kind === "user") said.push(String(e.text || ""));
-          else if (e.kind === "read" && e.tool === "Read" && DOC_RX.test(e.file || "") && e.doc_content == null) {
-            const tail2 = String(e.file).split("/").slice(-2).join("/");
-            if (said.some((t) => t.includes(e.file) || tail2.includes("/") && t.includes(tail2))) return true;
+          else if (e.doc_content == null) {
+            const sr = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
+            const file = e.kind === "read" && e.tool === "Read" ? e.file || "" : sr ? sr.file : "";
+            if (!DOC_RX.test(file)) continue;
+            const tail2 = String(file).split("/").slice(-2).join("/");
+            if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
           }
         }
         return false;
@@ -3731,7 +3792,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 15 && (requestCopiesBefore139(s) || shellMovedBefore139(s) || shellEditsBefore139(s) || thinkingBefore139(s))) return true;
         if ((s.importGen || 0) < 18 && s.events.some((e) => e.kind === "run_other" && runsScript(e.cmd) && (parseTests(e.text || "", profile(s.profile)) || (e.text || "").length >= 3e3)))
           return true;
-        if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
+        if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -5550,6 +5611,7 @@ var require_lens = __commonJS({
         ALIAS,
         redactSecrets,
         formatterOnly,
+        shellDocRead,
         joinSubagents,
         heredocWrites,
         personText,
