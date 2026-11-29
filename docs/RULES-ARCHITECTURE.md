@@ -1523,6 +1523,11 @@ A test covers a requirement (`coverage()`):
   `TASK-1/R1` by its `R1` part;
 - a key by `namesKey()`: as written or as a name writes it (`nav_01`, `NAV01`), in any case, never inside a word or a
   longer number;
+- since 0.1.142, in a TypeScript or JavaScript file, either of these in the title of a `describe`, `test.describe`
+  (`.only`, `.skip`, `.fixme`, `.serial`, `.parallel`) or `context` block the test is in, or in the comment right above
+  that block (a `/* */` or `/** */` block, or `//` lines, with nothing but blank space after it), `describes()`. The
+  block runs to its closing parenthesis (`closeParen()`, which skips strings and comments). DD-011's tests named their
+  `E2E-auth-NN` only there;
 - a test made in a loop over the cases (`for (const item of links) test(\`${item.id}: …\`)`, `links.forEach(…)`, an
   array written in the loop): `loopSource()` finds the loop right above the test and, when the title names its
   variable, the array; the IDs written as strings in it are covered;
