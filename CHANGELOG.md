@@ -47,6 +47,10 @@
   the path counts too: test cases, acceptance criteria, scenarios (of a file in a test folder such as `qa/`, `e2e/`,
   `tests/`, or a `.feature` file), and the same words in Russian. The finding is then low and names the file, and the
   Specification section offers it when the session has its text.
+- **Test case IDs with a part in the middle.** A document of test cases that numbers them as `E2E-auth-01` or
+  `PROJ-API-12` was read as lines with no ID, so its coverage could not be checked. Now such an ID is a requirement's
+  ID like `NAV-01`, in a heading (`### E2E-auth-01. Login and logout`) or on a line, and a test names it as written or
+  as a name has to write it (`e2e_auth_01`).
 
 ## 0.1.141
 

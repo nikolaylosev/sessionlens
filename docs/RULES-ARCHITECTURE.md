@@ -1510,7 +1510,8 @@ Python needs none of this: its body is the indented lines only.
 ### 17.1 Requirement IDs and how a test names them (0.1.130)
 
 `parse(text)` reads a requirement from a line that starts with an ID (`ID_RE`): `R1` / `S1`, with a ticket's prefix
-(`AUTH-142/R3`), or a key of a test management tool (`KEY`: `NAV-01`, `REQ-12`, `CIP-T123`). A key needs a mark after
+(`AUTH-142/R3`), or a key of a test management tool (`KEY`: `NAV-01`, `REQ-12`, `CIP-T123`; since 0.1.142 with a part in
+the middle that starts with a letter, `E2E-auth-01`, `PROJ-API-12`, which a test names as written or as `e2e_auth_01`). A key needs a mark after
 it (`.`, `:`, `)` or a dash), so `UTF-8 encoding is used` stays text; under a heading such as "Requirements" a space is
 enough (`KEY_IN_REQ`). A heading that starts with an ID (`### NAV-01. …`) is the requirement itself, under "Out of
 scope" an out-of-scope item; a heading without one is a section. Lines without an ID are numbered `R1…` by the parser
