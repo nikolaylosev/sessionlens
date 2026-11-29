@@ -41,6 +41,12 @@
   `sessionlens analyze`, SessionLens now reads that file for a command that printed a document, so a `cat` of a long
   document of test cases keeps its text too. Only that folder is read, and only by the file's name. Import again asks
   for the file of a session imported before.
+- **A document of test cases you name is your specification.** Until now SessionLens saw that the task names its
+  specification only by a word for it ("specification", "requirements") on the same line as the path. A task that says
+  "`qa/e2e/auth.md`: scenarios E2E-auth-01, -03, -08" got "No specification" (high). Now a word for test cases next to
+  the path counts too: test cases, acceptance criteria, scenarios (of a file in a test folder such as `qa/`, `e2e/`,
+  `tests/`, or a `.feature` file), and the same words in Russian. The finding is then low and names the file, and the
+  Specification section offers it when the session has its text.
 
 ## 0.1.141
 
