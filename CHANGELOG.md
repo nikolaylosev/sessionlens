@@ -25,6 +25,12 @@
   are the formatter's. After a red run such a file was "edited right after a failure with no triage"; now the agent's
   next real edit is, if there is one. `--check` and `--diff` change nothing and do not count. Import again marks them
   in a session imported before.
+- **A test runner your profile does not list is a test run.** `npx vitest run` in a Python project's front end,
+  `node --test`, `make test`, `go test`, `cargo test`, `dotnet test`, `mvn test`, `jest`, `mocha`… were "another
+  command", so no check saw their runs or their failures. Now such a command is a test run when its output reads as a
+  result, as a package script's has been since 0.1.140, and `node --test`'s own summary (`ℹ pass 3`, `# fail 1`) is
+  read too. On the sessions we tried this shows hundreds of runs that were missed, and with their failures more
+  "edited right after a failure" findings. Import again reads them in a session imported before.
 
 ## 0.1.141
 

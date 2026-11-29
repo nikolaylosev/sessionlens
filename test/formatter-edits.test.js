@@ -105,7 +105,7 @@ test("a command that also writes in another way is not a formatter's: its file c
 });
 
 test("Import again: a session of IMPORT_GEN 19 with a formatter's file not marked", () => {
-  assert.equal(Lens.IMPORT_GEN, 20);
+  assert.ok(Lens.IMPORT_GEN >= 20);
   const ev = (marked) => [
     { seq: 1, kind: "user", text: "go" },
     { seq: 2, kind: "run_other", tool: "Bash", cmd: "ruff format ." },

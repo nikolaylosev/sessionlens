@@ -1902,8 +1902,20 @@ var require_lens = __commonJS({
             failed_names: [...out.matchAll(/^\s*(?:scenario|feature):?\s+(.+?)\s+FAILED/gim)].map((x) => x[1]).slice(0, 20)
           };
         },
+        /* node --test (0.1.142): its summary, TAP ("# pass 5") or the spec reporter ("ℹ pass 5"); "not ok N - name" or
+           "✖ name" for each failure */
+        node(out) {
+          const n = (k) => {
+            const m = new RegExp(`^[#ℹ]\\s*${k}\\s+(\\d+)\\s*$`, "m").exec(out);
+            return m ? +m[1] : null;
+          };
+          const pass = n("pass"), fail = n("fail");
+          if (pass === null || fail === null) return null;
+          const names = [...out.matchAll(/^\s*(?:not ok \d+ - |✖ )(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm)].map((m) => m[1].trim());
+          return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
+        },
         auto(out) {
-          for (const k of ["pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+          for (const k of ["node", "pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
             const r = runners[k](out);
             if (r) return r;
           }
@@ -2290,9 +2302,11 @@ var require_lens = __commonJS({
         }
         return formats;
       }
+      const runsOther = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => otherRunner(part));
       function testResult(r, out, cfg) {
-        if (r.kind !== "run_tests" && !(r.kind === "run_other" && runsScript(r.cmd))) return null;
-        const tr = parseTests(out, cfg);
+        const other = r.kind === "run_other" && !runsScript(r.cmd) && runsOther(r.cmd);
+        if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other))) return null;
+        const tr = other ? parseTests(out, { test_runner: "auto" }) : parseTests(out, cfg);
         if (!tr) return null;
         r.kind = "run_tests";
         r.tests = tr;
@@ -2465,7 +2479,7 @@ var require_lens = __commonJS({
       }
       function changedBeforeRun(cmd, file, cfg, scripts) {
         const text = String(cmd || "");
-        const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || scripts && runsScript(m[0]));
+        const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || scripts && (runsScript(m[0]) || otherRunner(m[0])));
         if (!run) return false;
         const path2 = String(file || "");
         const name = path2.split("/").pop();
@@ -3610,7 +3624,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 20;
+      const IMPORT_GEN = 21;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3719,6 +3733,8 @@ var require_lens = __commonJS({
           return true;
         if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
+        if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
+          return true;
         if ((s.importGen || 0) < 17 && editsAfterOwnRun(s)) return true;
         if ((s.importGen || 0) < 16 && s.events.some((e) => e.assert_delta && (e.assert_delta.removed || []).some((r) => !Array.isArray(r.added)))) return true;
         if ((s.importGen || 0) < 9 && s.events.some((e) => e.kind === "tool" && playwrightTestTool(e.tool))) return true;
