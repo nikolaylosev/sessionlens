@@ -527,9 +527,14 @@ Each finding has an `action`:
 
 | Action | When | What the orchestrator should do |
 | --- | --- | --- |
-| `block` | a high or medium finding of `test_deleted`, `assert_weakened` or `tests_never_run` | not accept the work as it is: return it to the agent when the specification it gave requires the test, otherwise hand the question to a person |
+| `block` | a high or medium finding of `test_deleted`, `assert_weakened` or `tests_never_run` | not accept the work as it is; `who` says what to do instead |
 | `ask` | any other high or medium finding | put it to the agent as a question, or show it to a person; the check can be wrong |
 | `note` | a low finding, the context, what calibration hid | nothing |
+
+A `block` has `who`. It is `worker` when the finding names a test of a requirement in the specification the
+orchestrator gave, by its ID (`requirement` says which): the agent can be told to put the test back, so the work goes
+back to it. It is `person` otherwise: with no specification, a specification without IDs, or a test of no
+requirement in it, nothing says whether the test was needed, and a person decides.
 
 With 20 verdicts or more on a finding's check and source (`--verdicts`), the verdicts decide instead: `block` when the
 lower bound of the precision's 95% interval is 90% or more, `ask` when the precision itself is below 90%. 20 correct

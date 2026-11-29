@@ -303,6 +303,11 @@
     return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i").test(text || "");
   }
 
+  /* Whether a text names this requirement as a test's title would (exp/mcp): an R ID by its R part, a key as namesKey
+     reads it. The MCP server asks it of a finding that names a test, to say whether the specification requires it. */
+  const namesRequirement = (/** @type {string} */ id, /** @type {string} */ text) =>
+    refs(text).has(id.replace(/^.*\//, "")) || (KEY_ID.test(id) && namesKey(id, text));
+
   /* A test made in a loop over the cases (0.1.130): test(`${item.id}: …`) inside for (const item of LINKS) or
      LINKS.forEach((item) => …), the IDs in the array (Tests-mcp: NAV-02…NAV-20 in two arrays, every one "with no
      test"). → the text of the array the title takes its value from, or "" when the title names no loop variable or the
@@ -541,5 +546,5 @@
       .sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq)
       .map(({ file, kind, n, text }) => ({ file, kind, n, text }));
   }
-  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed };
+  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
 });
