@@ -659,8 +659,21 @@
         failed_names: [...out.matchAll(/^\s*(?:scenario|feature):?\s+(.+?)\s+FAILED/gim)].map((x) => x[1]).slice(0, 20),
       };
     },
+    /* node --test (0.1.142): its summary, TAP ("# pass 5") or the spec reporter ("ℹ pass 5"); "not ok N - name" or
+       "✖ name" for each failure */
+    node(out) {
+      const n = (k) => {
+        const m = new RegExp(`^[#ℹ]\\s*${k}\\s+(\\d+)\\s*$`, "m").exec(out);
+        return m ? +m[1] : null;
+      };
+      const pass = n("pass"),
+        fail = n("fail");
+      if (pass === null || fail === null) return null;
+      const names = [...out.matchAll(/^\s*(?:not ok \d+ - |✖ )(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm)].map((m) => m[1].trim());
+      return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
+    },
     auto(out) {
-      for (const k of ["pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+      for (const k of ["node", "pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
         const r = runners[k](out);
         if (r) return r;
       }
@@ -1182,10 +1195,19 @@
     }
     return formats;
   }
+  /* A command with a part that runs a runner the profile does not list (0.1.142, OTHER_RUNNER): `npx vitest run` in a
+     Python project's front end, `node --test`, `make test`. Like a package script's, such a step is a test run when its
+     output reads as one, whatever the runner (runners.auto): until then `pnpm vitest` under qa-python was a run, and
+     `npx vitest` was not, so no check saw its failures. */
+  const runsOther = (cmd) =>
+    shellText(cmd)
+      .split(/&&|\|\|?|;|\n/)
+      .some((part) => otherRunner(part));
   // a step's kind and test result from its command and output: a script's run becomes run_tests when its output has one
   function testResult(r, out, cfg) {
-    if (r.kind !== "run_tests" && !(r.kind === "run_other" && runsScript(r.cmd))) return null;
-    const tr = parseTests(out, cfg);
+    const other = r.kind === "run_other" && !runsScript(r.cmd) && runsOther(r.cmd);
+    if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other))) return null;
+    const tr = other ? parseTests(out, { test_runner: "auto" }) : parseTests(out, cfg);
     if (!tr) return null;
     r.kind = "run_tests";
     r.tests = tr;
@@ -1437,7 +1459,7 @@
   function changedBeforeRun(cmd, file, cfg, scripts) {
     const text = String(cmd || "");
     // scripts: the step is a test run by its output (testResult), so a package script's part may be the run
-    const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || (scripts && runsScript(m[0])));
+    const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || (scripts && (runsScript(m[0]) || otherRunner(m[0]))));
     if (!run) return false;
     const path = String(file || "");
     const name = path.split("/").pop();
@@ -2944,8 +2966,10 @@
         0.1.140).
      19: a document the person named, read whole by Claude Code's Read, keeps its text (doc_content), so the review can
         offer it as the specification (0.1.140).
-     20: the files a Claude Code command that only formats changed are the formatter's (formatter), no fix (0.1.142). */
-  const IMPORT_GEN = 20;
+     20: the files a Claude Code command that only formats changed are the formatter's (formatter), no fix (0.1.142).
+     21: a command that runs a runner the profile does not list, whose output reads as a test result, is a test run
+        (`npx vitest` under qa-python, `node --test`, `make test`; runsOther, 0.1.142). */
+  const IMPORT_GEN = 21;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3133,6 +3157,12 @@
     if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
+    // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
+    if (
+      (s.importGen || 0) < 21 &&
+      s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3000))
+    )
+      return true;
     // a run followed by a file its own command changed before it (0.1.140)
     if ((s.importGen || 0) < 17 && editsAfterOwnRun(s)) return true;
     // fewer assertions in an edit, without what the file's other blocks gained in it (0.1.140)
