@@ -1,5 +1,20 @@
 # Changelog
 
+## Experimental (exp/mcp)
+
+These lines move to a version when the branch is merged into main.
+
+### Added
+- **`sessionlens mcp`, an MCP server for an orchestrating agent.** An agent that gives tasks to other agents (Claude
+  Code with subagents, the Agent SDK, Codex) hands it the finished session of one of them and gets the review back. It
+  runs on stdin and stdout and sends nothing to the network. `submit_session` takes a log's path, a folder of logs or
+  the log's text, with the profile and, when there is one, the specification the agent was given. The session is
+  reviewed as `analyze --ci` reviews it. Each finding comes with an action: **block** (the orchestrator may act on it
+  by itself: `test_deleted`, `assert_weakened`, `tests_never_run`), **ask** (put it to the agent as a question or
+  show it to a person first) or **note**. With 20 verdicts or more on a check (`--verdicts`), the verdicts decide
+  instead. `rules` gives the rules of the profile's checks, with the team's `--rules`, to hand to an agent before it
+  works.
+
 ## 0.1.142
 
 ### Added
