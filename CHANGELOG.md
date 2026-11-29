@@ -8,7 +8,9 @@
   segmentation, Compress rules.md, Generate skill, Update a skill) by the model that answered, with the requests, input,
   the part from the cache, output and failures. **Agent sessions:** the tokens of your imported sessions by model, from
   their transcripts, by when the agent ran them, without the demo. A session that used two models is in both rows and
-  once in the total. Hover a number for the exact count. The section is read only while it is open.
+  once in the total. Hover a number for the exact count. The section is read only while it is open. With your prices
+  in `sessionlens.tokenPrices`, both tables get a **Cost** column, priced by model as in a session's header; a model
+  with no price shows a dash, and so does the total.
 - **SessionLens counts the tokens of its own requests.** Each request to a model (semantic review, verification,
   segmentation, Compress rules.md, Generate skill, Update a skill) now keeps one line: when, what it was for, the
   provider and model, whether it answered, how long it took, and the tokens the answer reported (input, the part read

@@ -1510,6 +1510,36 @@ ${en.raw}`).join("\n\n\n");
   };
   var num = (n) => `<td class="n" title="${esc(T("st_full", { n: (n || 0).toLocaleString("en-US") }))}">${compact(n)}</td>`;
   var tokenCells = (r) => num(r.input) + num(r.cached) + num(r.output);
+  var prices = () => state.settings && state.settings.tokenPrices || {};
+  var hasPrices = () => Object.keys(prices()).length > 0;
+  function costOf(rows) {
+    let cost = 0, priced = true, counted = false;
+    const labels = [], missing = [];
+    for (const r of rows) {
+      const c = Lens.usageCost({ byModel: { [r.model || ""]: r } }, prices());
+      if (!c) continue;
+      counted = true;
+      for (const l of c.labels) if (!labels.includes(l)) labels.push(l);
+      if (c.cost === null) {
+        priced = false;
+        if (!missing.includes(r.model || "")) missing.push(r.model || "");
+      } else cost += c.cost;
+    }
+    return { cost: priced ? cost : null, labels, missing, counted };
+  }
+  function costCell(rows) {
+    if (!hasPrices()) return "";
+    const c = costOf(rows);
+    if (!c.counted) return `<td class="n"></td>`;
+    if (c.cost === null) return `<td class="n" title="${esc(T("st_cost_missing", { m: c.missing.map((m) => m || T("st_no_model")).join(", ") }))}">—</td>`;
+    return `<td class="n">${money(c.cost)}</td>`;
+  }
+  function costNote(rows) {
+    if (!hasPrices()) return `<p class="muted">${esc(T("st_cost_hint"))}</p>`;
+    const l = costOf(rows).labels;
+    return `<p class="muted">${esc(T("st_cost_note", { l: l.length ? " (" + l.join(", ") + ")" : "" }))}</p>`;
+  }
+  var costHead = () => hasPrices() ? ["st_cost"] : [];
   function statsTable(head, numbers, rows, total) {
     const th = head.map((h, i) => `<th${i >= numbers ? ' class="n"' : ""}>${esc(T(h))}</th>`).join("");
     return `<div class="stats-wrap"><table class="stats"><tr>${th}</tr>${rows.join("")}${total}</table></div>`;
@@ -1520,13 +1550,13 @@ ${en.raw}`).join("\n\n\n");
     const sum = { requests: 0, counted: 0, errors: 0, input: 0, cached: 0, output: 0 };
     for (const r of rows) for (const k of Object.keys(sum)) sum[k] += r[k] || 0;
     const model = (r) => esc(((LensAI.PROVIDERS[r.provider] || {}).label || r.provider) + (r.model ? " · " + r.model : ""));
-    const line = (r) => `<tr><td>${esc(T(TASK_LABEL[r.task] || "st_task_other"))}</td><td>${model(r)}</td><td class="n">${r.requests}</td>${tokenCells(r)}<td class="n">${r.errors || ""}</td></tr>`;
-    const total = `<tr class="total"><td>${T("st_total")}</td><td></td><td class="n">${sum.requests}</td>${tokenCells(sum)}<td class="n">${sum.errors || ""}</td></tr>`;
+    const line = (r) => `<tr><td>${esc(T(TASK_LABEL[r.task] || "st_task_other"))}</td><td>${model(r)}</td><td class="n">${r.requests}</td>${tokenCells(r)}<td class="n">${r.errors || ""}</td>${costCell([r])}</tr>`;
+    const total = `<tr class="total"><td>${T("st_total")}</td><td></td><td class="n">${sum.requests}</td>${tokenCells(sum)}<td class="n">${sum.errors || ""}</td>${costCell(rows)}</tr>`;
     const notes = [
       res.first ? T("st_own_since", { d: String(res.first).slice(0, 10) }) : "",
       sum.requests - sum.counted - sum.errors > 0 ? T("st_own_uncounted", { n: sum.requests - sum.counted - sum.errors }) : ""
     ].filter(Boolean);
-    return statsTable(["st_task", "st_model", "st_requests", "st_input", "st_cached", "st_output", "st_errors"], 2, rows.map(line), total) + (notes.length ? `<p class="muted">${esc(notes.join(" "))}</p>` : "");
+    return statsTable(["st_task", "st_model", "st_requests", "st_input", "st_cached", "st_output", "st_errors", ...costHead()], 2, rows.map(line), total) + (notes.length ? `<p class="muted">${esc(notes.join(" "))}</p>` : "") + costNote(rows);
   }
   function sessionStats(list, since) {
     const by = /* @__PURE__ */ new Map();
@@ -1545,9 +1575,9 @@ ${en.raw}`).join("\n\n\n");
       for (const k of ["input", "cached", "output"]) total[k] += u[k] || 0;
       const models = Object.entries(u.byModel || {});
       for (const [model, b] of models.length ? models : [["", u]]) {
-        const r = by.get(model) || { model, sessions: 0, input: 0, cached: 0, output: 0 };
+        const r = by.get(model) || { model, sessions: 0, input: 0, cached: 0, cacheWrite: 0, output: 0 };
         r.sessions++;
-        for (const k of ["input", "cached", "output"]) r[k] += b[k] || 0;
+        for (const k of ["input", "cached", "cacheWrite", "output"]) r[k] += b[k] || 0;
         by.set(model, r);
       }
     }
@@ -1556,9 +1586,9 @@ ${en.raw}`).join("\n\n\n");
   function sessionStatsHtml(st) {
     const notes = st.without ? `<p class="muted">${T("st_sessions_without", { n: st.without })}</p>` : "";
     if (!st.rows.length) return `<p class="muted">${T("st_sessions_none")}</p>` + notes;
-    const line = (r) => `<tr><td>${esc(r.model || T("st_no_model"))}</td><td class="n">${r.sessions}</td>${tokenCells(r)}</tr>`;
-    const total = `<tr class="total"><td>${T("st_total")}</td><td class="n">${st.total.sessions}</td>${tokenCells(st.total)}</tr>`;
-    return statsTable(["st_model", "st_sessions", "st_input", "st_cached", "st_output"], 1, st.rows.map(line), total) + notes;
+    const line = (r) => `<tr><td>${esc(r.model || T("st_no_model"))}</td><td class="n">${r.sessions}</td>${tokenCells(r)}${costCell([r])}</tr>`;
+    const total = `<tr class="total"><td>${T("st_total")}</td><td class="n">${st.total.sessions}</td>${tokenCells(st.total)}${costCell(st.rows)}</tr>`;
+    return statsTable(["st_model", "st_sessions", "st_input", "st_cached", "st_output", ...costHead()], 1, st.rows.map(line), total) + notes + costNote(st.rows);
   }
   var statsTicket = 0;
   async function renderStats() {
@@ -2156,17 +2186,17 @@ ${en.raw}`).join("\n\n\n");
       Number.isInteger(u.requests) ? T("m_tokens_req", { n: u.requests }) : "",
       u.models && u.models.length ? T("m_tokens_models", { m: u.models.join(", ") }) : "",
       // no prices yet: where to put them (0.1.130)
-      Object.keys(prices()).length ? "" : T("m_cost_hint")
+      Object.keys(prices2()).length ? "" : T("m_cost_hint")
     ].filter(Boolean).join("\n");
   }
-  var prices = () => state.settings && state.settings.tokenPrices || {};
+  var prices2 = () => state.settings && state.settings.tokenPrices || {};
   function money(v) {
     if (v < 0.01) return "<0.01";
     return v >= 1e3 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2);
   }
   function sessionCost(s) {
-    if (!s.usage || !Object.keys(prices()).length) return null;
-    const c = Lens.usageCost(s.usage, prices());
+    if (!s.usage || !Object.keys(prices2()).length) return null;
+    const c = Lens.usageCost(s.usage, prices2());
     if (!c) return null;
     if (c.cost === null) return { text: "—", tip: T("m_cost_missing", { m: c.missing.map((m) => m || T("m_cost_nomodel")).join(", ") }), cost: null };
     const label = (c.labels || []).join(", ");
