@@ -136,7 +136,9 @@ function redact(message, key) {
    - remoteName  vscode.env.remoteName: set in an SSH/WSL/container window, where the request leaves from the
                  remote side and "localhost" means that machine;
    - cloudTimeoutMs / localTimeoutMs  0 = no limit.
-   → async call(payload, signal) → { text } | { error: { message, code? } } — never throws, never returns a key. */
+   → async call(payload, signal) → { text, usage? } | { error: { message, code? } } — never throws, never returns a key.
+   usage (0.1.142): the tokens the answer reported (LensAI.replyUsage), left out when it said none. The last body read
+   is the answer's: a server that refuses json_schema answers with an error first and is asked again. */
 function createProviderCall(deps) {
   const { LensAI, i18n, getKey } = deps;
   const fetchImpl = deps.fetchImpl || nodeFetch;
@@ -197,10 +199,23 @@ function createProviderCall(deps) {
           ctl.abort("timeout");
         }, limit)
       : null;
-    const f = (url, opts) => fetchImpl(url, Object.assign({}, opts, { signal: ctl.signal }));
+    let usage = null;
+    // the body the provider function reads is also where the answer's tokens are
+    const f = async (url, opts) => {
+      const res = await fetchImpl(url, Object.assign({}, opts, { signal: ctl.signal }));
+      if (res && typeof res.json === "function" && LensAI.replyUsage) {
+        const json = res.json.bind(res);
+        res.json = async () => {
+          const body = await json();
+          usage = LensAI.replyUsage(body);
+          return body;
+        };
+      }
+      return res;
+    };
     try {
       const text = await p.call(args, f);
-      return { text: String(text == null ? "" : text) };
+      return Object.assign({ text: String(text == null ? "" : text) }, usage ? { usage } : {});
     } catch (e) {
       let message = String((e && e.message) || e);
       let code = e && e.code ? String(e.code) : undefined;

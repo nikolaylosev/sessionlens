@@ -125,6 +125,9 @@ cursor-db.js          host: the command output of a Cursor Agent chat, read-only
 cursor-hooks.js       host: Record / Stop recording Cursor agent runs: the hook in ~/.cursor/hooks.json and
                       ~/.cursor/sessionlens/ (0.1.130), the person's own hooks kept, logs removed after 30 days;
                       readLog: a chat's log as the import's command output and file versions
+usage.js              host: one line per request to a model in <global storage>/usage/<YYYY-MM>.jsonl (0.1.142):
+                      task, provider, model, ok, ms and the answer's tokens (LensAI.replyUsage; providers.js reads
+                      them from the provider's body, cli.js passes each CLI's counts); 13 months kept
 devlog.js             host: the developer's log (0.1.141), ~/.sessionlens/dev/<day>-<editor>.jsonl while the setting
                       sessionlens.devLog is on: one JSON line per event, strings masked and cut, key fields dropped,
                       50 MB a day, 14 days kept. extension.js writes the host's events (start/stop, model and CLI

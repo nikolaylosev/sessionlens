@@ -185,7 +185,24 @@ const clean = (s) =>
     .trim()
     .slice(0, 240);
 
-/* One request: prompt in on stdin, answer out. Resolves {text, costUsd, ms} or {error: {code, message}}; never throws. */
+/* 0.1.142: the tokens a CLI reports with its answer, as it gives them (the host reads them with LensAI.replyUsage): only
+   the counts, at most 20 of them, so nothing else of the answer travels with it. */
+function rawUsage(u) {
+  if (!u || typeof u !== "object" || Array.isArray(u)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(u).slice(0, 20)) if (typeof v === "number" && isFinite(v) && v >= 0) out[k] = v;
+  return Object.keys(out).length ? out : null;
+}
+// two raw counts added up field by field (Codex reports each turn on its own)
+function sumUsage(a, b) {
+  if (!a || !b) return a || b || null;
+  const out = Object.assign({}, a);
+  for (const [k, v] of Object.entries(b)) out[k] = (out[k] || 0) + v;
+  return out;
+}
+
+/* One request: prompt in on stdin, answer out. Resolves {text, costUsd, ms, usage} or {error: {code, message}}; never
+   throws. */
 /** @param {{ system?: string, user?: string, model?: string, cliPath?: string, timeoutMs?: number }} [opts] */
 async function runClaude({ system, user, model, cliPath, timeoutMs } = {}) {
   const started = Date.now();
@@ -252,7 +269,7 @@ async function runClaude({ system, user, model, cliPath, timeoutMs } = {}) {
             const m = text || err || out;
             return finish({ error: { code: classify(m), message: clean(m) } });
           }
-          return finish({ text, costUsd: typeof j.total_cost_usd === "number" ? j.total_cost_usd : null, ms: Date.now() - started });
+          return finish({ text, costUsd: typeof j.total_cost_usd === "number" ? j.total_cost_usd : null, ms: Date.now() - started, usage: rawUsage(j.usage) });
         }
         if (code === 0 && out.trim()) return finish({ text: out.trim(), costUsd: null, ms: Date.now() - started }); // an older CLI that printed plain text
         const m = err || out || `exit ${code}`;
@@ -403,7 +420,8 @@ async function runCodex({ system, user, model, cliPath, timeoutMs } = {}) {
       child.on("close", (code) => {
         if (timedOut) return finish({ error: { code: "timeout", message: String(Math.round(limit / 1000)) } });
         const parts = [];
-        let failMsg = null;
+        let failMsg = null,
+          usage = null;
         for (const line of out.split("\n")) {
           if (!line.trim()) continue;
           let ev;
@@ -414,6 +432,7 @@ async function runCodex({ system, user, model, cliPath, timeoutMs } = {}) {
           }
           if (ev.type === "item.completed" && ev.item && ev.item.type === "agent_message" && typeof ev.item.text === "string") parts.push(ev.item.text);
           else if (ev.type === "turn.failed") failMsg = (ev.error && (ev.error.message || ev.error.code)) || ev.message || "turn failed";
+          else if (ev.type === "turn.completed") usage = sumUsage(usage, rawUsage(ev.usage)); // each turn's own tokens
         }
         const text = parts.join("\n\n").trim();
         if (failMsg && !text) return finish({ error: { code: classify(failMsg), message: clean(failMsg) } });
@@ -421,7 +440,7 @@ async function runCodex({ system, user, model, cliPath, timeoutMs } = {}) {
           const m = err || out || `exit ${code}`;
           return finish({ error: { code: classify(m), message: clean(m) } });
         }
-        return finish({ text, costUsd: null, ms: Date.now() - started });
+        return finish({ text, costUsd: null, ms: Date.now() - started, usage });
       });
       child.stdin.on("error", () => {
         /* the process may exit before reading; close handles it */
@@ -619,7 +638,7 @@ async function runCursor({ system, user, model, cliPath, timeoutMs, home } = {})
             const m = text || err || out;
             return finish({ error: { code: classify(m), message: clean(m) } });
           }
-          return finish({ text, costUsd: null, ms: Date.now() - started });
+          return finish({ text, costUsd: null, ms: Date.now() - started, usage: rawUsage(j.usage) });
         }
         const m = err || out || `exit ${code}`;
         return finish({ error: { code: classify(m), message: clean(m) } });

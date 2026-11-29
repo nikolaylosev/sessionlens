@@ -30,6 +30,9 @@ const ARRAY_KEYS = new Set(["external", "calibLog", "compressResults", "skillRes
 const TABS = ["sessions", "review", "calib", "rules", "prompts", "settings"];
 // log:timing (phase 6): where app.js ran analyze()
 const TIMING_EVENTS = ["import", "reanalyze", "background"];
+// what a request to a model is for (0.1.142, the host counts its tokens): = LensAI.USAGE_TASKS (a test compares)
+const USAGE_TASKS = ["segment", "review", "verify", "compress", "skill", "skill-update"];
+const checkTask = (t) => (t == null || USAGE_TASKS.includes(t) ? null : "unknown task");
 // dev:event (0.1.141): what a page tells the developer's log (devlog.js); kept only while the log is on
 const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "error"];
 const MAX_DEV_EVENT = 2 * 1024 * 1024;
@@ -164,7 +167,7 @@ function checkCliRun(p) {
   if (e) return e;
   for (const k of ["system", "user"]) if (p[k] != null && (typeof p[k] !== "string" || bytes(p[k]) > MAX_STDIN)) return `${k} must be a string up to 9.5 MB`;
   if (p.timeoutMs != null && !(Number.isInteger(p.timeoutMs) && p.timeoutMs >= 1 && p.timeoutMs <= MAX_CLI_TIMEOUT)) return "timeoutMs is out of range";
-  return null;
+  return checkTask(p.task);
 }
 
 const none = () => null;
@@ -208,7 +211,7 @@ const VALIDATORS = {
     for (const k of ["system", "user"]) if (p[k] != null && typeof p[k] !== "string") return `${k} must be a string`;
     if (p.maxTokens != null && !(Number.isInteger(p.maxTokens) && p.maxTokens > 0 && p.maxTokens <= 1e6)) return "maxTokens is out of range";
     if (p.schema != null && !isObj(p.schema)) return "schema must be an object";
-    return null; // p.baseUrl is ignored by the host
+    return checkTask(p.task); // p.baseUrl is ignored by the host
   },
   "baseurl:set": (p, ctx) => {
     if (!ctx.baseUrlProviders.includes(p.provider)) return "unknown provider";
@@ -272,4 +275,17 @@ function validate(type, payload, ctx) {
   return VALIDATORS[type](p, ctx || {});
 }
 
-module.exports = { validate, VALIDATORS, STORAGE_KEYS, TABS, TIMING_EVENTS, DEV_KINDS, checkSkillFiles, isInside, safeBasename, MAX_PAYLOAD, MAX_SESSION };
+module.exports = {
+  validate,
+  VALIDATORS,
+  STORAGE_KEYS,
+  TABS,
+  TIMING_EVENTS,
+  DEV_KINDS,
+  USAGE_TASKS,
+  checkSkillFiles,
+  isInside,
+  safeBasename,
+  MAX_PAYLOAD,
+  MAX_SESSION,
+};
