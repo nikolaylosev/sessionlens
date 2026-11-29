@@ -29,6 +29,7 @@
       focused: "{file}: focused test “{line}” — only it runs, the rest of the suite is silently skipped",
       debug_leftover: "{file}: debugging left in the test “{line}”",
       test_deleted_msg: "{file}: {n} {n|test|tests} deleted: {names}{after}",
+      test_replaced_msg: "{file}: {n} {n|test|tests} rewritten and renamed, so {n|it|they} may now check something else: {names}{after}",
       test_file_deleted_msg: "{file}: test file deleted{after}",
       after_red_run: " — right after a failing run (seq {seq})",
       after_its_red_run: " — its last run failed (seq {seq})",
@@ -655,6 +656,7 @@
       app_faked_route: "the app's own page or code is answered with other content ({line})",
       app_faked_page: "the tests open a page of their own ({line})",
       app_faked_server: "a server of its own serves the app ({line})",
+      app_faked_static: "the tests now go to a server of {dir}/, with pages the session wrote there ({line})",
       r_empty_result:
         "An empty result proves something only when the same call can return something. Next to a test that expects nothing, keep one where the same query, filter or endpoint returns at least one item: else a broken query, a wrong filter or an empty test database passes too.",
       empty_result:
