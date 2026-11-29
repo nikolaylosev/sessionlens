@@ -275,6 +275,8 @@ test("the status bar's menu; Open folder and today's log; Stop: the setting, the
   assert.equal(h.calls.statusItems[0].visible, false);
   assert.ok(h.wv.posted.some((m) => m.__slDev && m.on === false));
   await h.wv.send("dev:event", { kind: "view", data: { tab: "rules" } });
+  // the stop line is written in the background: wait for it, not a fixed 20 ms (it was not there yet on Windows CI)
+  await until(() => fs.existsSync(h.file()) && lines(h.file()).some((l) => l.kind === "stop"));
   await new Promise((r) => setTimeout(r, 20));
   const got = lines(h.file());
   assert.equal(got.at(-1).kind, "stop");
