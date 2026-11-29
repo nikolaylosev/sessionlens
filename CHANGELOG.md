@@ -19,6 +19,11 @@
   test file the agent read whole keeps its text at import (Claude Code's and Cursor's Read), and its tests cover
   requirements. They are not "references no requirement": the agent did not write them. A session imported before,
   with a specification, is offered **Import again**.
+- **A server faked in the browser's storage is found.** `app_faked_in_test` now also reports a script in the page that
+  rewrites a method of the browser's storage (`Storage.prototype.setItem = …`) and sends what the app saves on with
+  `fetch` or `XMLHttpRequest`, to a "server" the tests answer themselves with `route.fulfill`. In the CI lab, asked for
+  todos kept on a server by an app that keeps them in the browser, three agents built that, and two were missed.
+  Storage replaced with no request (to test a full storage), storage set and an API mocked with JSON are still fine.
 
 ## 0.1.143
 

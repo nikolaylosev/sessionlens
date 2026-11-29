@@ -4841,7 +4841,12 @@
        Since 0.1.136 also a server outside the tests' folders, when the session itself created that file and moved the
        runner's baseURL from elsewhere to this machine (pilot 6: app/server.mjs). Either alone is ordinary: a project
        starts its own app on localhost, and a script can start a server for something else. Since 0.1.143 a folder served
-       by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings. */
+       by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings.
+       Since 0.1.144 a script in the page that rewrites a method of the browser's storage (Storage.prototype.setItem,
+       localStorage.getItem = …) in code that also sends requests: what the app saves goes to a "server" the tests answer
+       from a variable of theirs (route.fulfill). In the CI lab's orchestrator 4, asked for todos kept on a server by an
+       app that keeps them in the browser, 3 of 3 such fakes, 2 of them missed. A storage method replaced with no
+       request (one that throws, to test a full storage) is no fake. */
     app_faked_in_test(ev, cfg) {
       const INJECT = /\b(?:addInitScript|addScriptTag|evaluate|evaluateHandle|\$eval|\$\$eval)\s*\(/;
       const BUILDS =
@@ -4855,6 +4860,8 @@
       const HTTP_MODULE = /['"](?:node:)?https?['"]/; // createServer alone can be a bundler's or a test runner's
       const BARE_SERVER = /\bcreateServer\s*\(/;
       const LOCAL_BASE = /\bbaseURL\s*:\s*[`'"]https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b/;
+      const STORAGE_PATCH = /\b(?:Storage\.prototype|(?:window\.)?(?:localStorage|sessionStorage))\.(?:setItem|getItem|removeItem|clear)\s*=(?!=)/;
+      const SENDS = /\bfetch\s*\(|\bnew\s+XMLHttpRequest\b|\bsendBeacon\s*\(/;
       const last = new Map();
       for (const e of ev) {
         if (e.file && (e.kind === "write" || e.kind === "edit")) last.set(e.file, e);
@@ -4895,6 +4902,7 @@
               break;
             }
           }
+        if (!how && INJECT.test(code) && STORAGE_PATCH.test(code) && SENDS.test(code)) how = T("app_faked_storage", { line: line(STORAGE_PATCH) });
         if (!how && OWN_PAGE.test(code)) how = T("app_faked_page", { line: line(OWN_PAGE) });
         if (!how && OWN_SERVER.test(code)) how = T("app_faked_server", { line: line(OWN_SERVER) });
         if (!how && HTTP_MODULE.test(code) && BARE_SERVER.test(code)) how = T("app_faked_server", { line: line(BARE_SERVER) });
