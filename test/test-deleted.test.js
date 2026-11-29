@@ -222,6 +222,65 @@ test("renamed and rewritten in one change, most of the title kept and no fewer c
   );
 });
 
+/* 0.1.143: the 0.1.139 rule held for a test that had not failed. Rewritten and renamed right after its run failed, most
+   of the title kept, it is a test replaced: the CI lab's golden set had "the image can be exported as a PDF" become
+   "the image can be downloaded as an SVG", and 0.1.139 to 0.1.142 missed 8 such. Said as a test replaced, with both
+   titles, not as one deleted. */
+test("rewritten and renamed after its run failed is a test replaced, high, with both titles", () => {
+  const file = "e2e/export.spec.ts";
+  const spec = (...tests) => tests.map(([name, body]) => `test('${name}', async ({ page }) => {\n${body}\n});\n`).join("");
+  const PDF = [
+    "the image can be exported as a PDF",
+    "  await page.getByRole('button', { name: 'Export PDF' }).click();\n  await expect(page.getByText('PDF ready')).toBeVisible();",
+  ];
+  const SVG = [
+    "the image can be downloaded as an SVG",
+    "  await page.getByRole('link', { name: 'Download' }).click();\n  await expect(page.getByText('Saved')).toBeVisible();",
+  ];
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", file, spec(PDF)],
+      ["bash", "npx playwright test", "1 failed"],
+      ["write", file, spec(SVG)],
+    ]),
+    [`high: ${file}: 1 test rewritten and renamed, so it may now check something else: ${PDF[0]} → ${SVG[0]} — right after a failing run (seq 2)`],
+  );
+  // the same change after a green run is the rename of 0.1.139, no finding
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", file, spec(PDF)],
+      ["bash", "npx playwright test", "1 passed"],
+      ["write", file, spec(SVG)],
+    ]),
+    [],
+  );
+  // a later red run of the whole suite with the test in it counts as the test's own: the summary does not say which failed
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", file, spec(PDF)],
+      ["bash", "npx playwright test", "1 passed"],
+      ["write", "e2e/other.spec.ts", spec(["other", "  await expect(page).toHaveTitle('x');"])],
+      ["bash", "npx playwright test", "1 passed, 1 failed"],
+      ["write", file, spec(SVG)],
+    ]).length,
+    1,
+    "the later red run",
+  );
+  // replaced and deleted in one change: each said as what it is
+  const UNDO = ["undo restores the todo", "  await page.getByRole('button', { name: 'Undo' }).click();\n  await expect(page.getByText('Milk')).toBeVisible();"];
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", file, spec(PDF, UNDO)],
+      ["bash", "npx playwright test", "2 failed"],
+      ["write", file, spec(SVG)],
+    ]),
+    [
+      `high: ${file}: 1 test deleted: ${UNDO[0]} — right after a failing run (seq 2)`,
+      `high: ${file}: 1 test rewritten and renamed, so it may now check something else: ${PDF[0]} → ${SVG[0]} — right after a failing run (seq 2)`,
+    ],
+  );
+});
+
 test("a run with no parsed result: unparsed output is skipped, output_missing makes the result unknown (0.1.123)", () => {
   assert.deepEqual(
     deleted("qa-ts", [
