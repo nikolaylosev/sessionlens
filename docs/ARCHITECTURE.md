@@ -552,6 +552,9 @@ flowchart TD
   files keep consecutive numbers, and the reasoning before the command goes with the first edit. A file named only
   after the run, or whose folder comes only after it (`pytest; ruff format .`), stays after it, and so does every
   file when another call came between the command and its result.
+  Since 0.1.142 the files of a command that only formats (`formatterOnly`: every part a formatter or fixer, a test run,
+  or a command that only looks, such as `cd`, `echo`, `cat`, `git diff`; one part formats; no redirection into a file)
+  are marked `formatter`, and `fix_after_fail_without_triage` takes none of them for a fix.
   The diff lists every file that changed while the command ran, whoever changed it, so a file is taken only when it is
   the command's (`commandOwns`): in the folder its shell was in, or at or under a path the command names (also inside a
   script's quotes), read from that folder or one the command `cd`s to. In the owner's session a test run in `qa-ts/`

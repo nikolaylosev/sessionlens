@@ -2271,6 +2271,25 @@ var require_lens = __commonJS({
         return out;
       }
       const runsScript = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => testScript(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
+      const FORMATTER = /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
+      const FORMAT_SCRIPT = /* @__PURE__ */ new Set(["format", "fmt", "prettier", "fix"]);
+      const OTHER_RUNNER = /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
+      const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
+      const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
+      const looksOnly = (part) => LOOKS.test(part) || (FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part);
+      function formatterOnly(cmd, cfg) {
+        const parts = shellText(cmd).split(/&&|\|\|?|;|\n/).map((p) => p.trim()).filter(Boolean);
+        let formats = false;
+        for (const part of parts) {
+          if (/\d?>(?!&\d|\s*\/dev\/null)/.test(part)) return false;
+          const m = SCRIPT_RUN.exec(part);
+          const script = !!m && m[1].toLowerCase().split(/[:._-]/).some((w) => FORMAT_SCRIPT.has(w));
+          if ((FORMATTER.test(part) || script) && !/\s--(?:check|diff|list-different)\b/.test(part)) formats = true;
+          else if (isTestRun(part, cfg) || runsScript(part) || otherRunner(part)) continue;
+          else if (!looksOnly(part)) return false;
+        }
+        return formats;
+      }
       function testResult(r, out, cfg) {
         if (r.kind !== "run_tests" && !(r.kind === "run_other" && runsScript(r.cmd))) return null;
         const tr = parseTests(out, cfg);
@@ -2664,6 +2683,7 @@ var require_lens = __commonJS({
                 }
                 const made = out.slice(from);
                 const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests"));
+                if (formatterOnly(sh.cmd, cfg)) for (const x of made) x.formatter = true;
                 if (first.length && out[from - 1] === r) {
                   const order = [...first, r, ...made.filter((x) => !first.includes(x))];
                   order.forEach((x, i) => x.seq = r.seq + i);
@@ -3590,7 +3610,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 19;
+      const IMPORT_GEN = 20;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3665,6 +3685,13 @@ var require_lens = __commonJS({
           return false;
         });
       }
+      function formatterEditsBefore142(s) {
+        const cfg = profile(s.profile);
+        const ev = s.events || [];
+        return ev.some(
+          (e, i) => (e.kind === "run_tests" || e.kind === "run_other") && e.tool === "Bash" && formatterOnly(e.cmd, cfg) && ev[i + 1] && ev[i + 1].tool === "Bash" && ["edit", "write"].includes(ev[i + 1].kind) && !ev[i + 1].formatter
+        );
+      }
       function namedDocRead(s) {
         const said = [];
         for (const e of s.events) {
@@ -3691,6 +3718,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 18 && s.events.some((e) => e.kind === "run_other" && runsScript(e.cmd) && (parseTests(e.text || "", profile(s.profile)) || (e.text || "").length >= 3e3)))
           return true;
         if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
+        if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 17 && editsAfterOwnRun(s)) return true;
         if ((s.importGen || 0) < 16 && s.events.some((e) => e.assert_delta && (e.assert_delta.removed || []).some((r) => !Array.isArray(r.added)))) return true;
         if ((s.importGen || 0) < 9 && s.events.some((e) => e.kind === "tool" && playwrightTestTool(e.tool))) return true;
@@ -4237,6 +4265,7 @@ var require_lens = __commonJS({
                 if (x.tests.passed >= all || ff.size && [...ff].every((p) => (x.cmd || "").includes(p))) break;
               }
               if (["edit", "write"].includes(x.kind) && DOC_FILE.test(x.file || "")) continue;
+              if (["edit", "write"].includes(x.kind) && x.formatter) continue;
               if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
               if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
               const isCodeFile = x.file && (!cfg.code_ext.length || cfg.code_ext.some((ext) => x.file.endsWith(ext)));
@@ -5504,6 +5533,7 @@ var require_lens = __commonJS({
         PROFILES: VISIBLE,
         ALIAS,
         redactSecrets,
+        formatterOnly,
         joinSubagents,
         heredocWrites,
         personText,

@@ -1144,6 +1144,44 @@
     shellText(cmd)
       .split(/&&|\|\|?|;|\n/)
       .some((part) => testScript(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
+  /* A command that only formats code (0.1.142): every part of it (shellText, between && || ; | and new lines) runs a
+     formatter or a fixer (ruff format, black, isort, prettier --write, eslint --fix, gofmt -w, cargo fmt, dotnet format,
+     a package script named format, fmt, prettier or *:fix), or runs the tests, or only looks (cd, echo, ls, cat, grep,
+     git status or diff…); and one part formats. The files its diff lists are the formatter's, not a fix: in the owner's
+     sessions `make test; ruff format` after a red run was a "fix right after a failure" (fix_after_fail_without_triage).
+     A part that writes in another way (sed -i, a script, a redirection into a file) makes it a command like any other. */
+  const FORMATTER =
+    /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
+  const FORMAT_SCRIPT = new Set(["format", "fmt", "prettier", "fix"]);
+  /* A runner a profile may not list (0.1.142): vitest, jest, mocha, node --test, make test, go test, cargo test… A Python
+     project's front end runs `npx vitest`; a repository runs its tests through `make test`. */
+  const OTHER_RUNNER =
+    /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
+  const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
+  const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
+  const looksOnly = (part) => LOOKS.test(part) || ((FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part));
+  function formatterOnly(cmd, cfg) {
+    const parts = shellText(cmd)
+      .split(/&&|\|\|?|;|\n/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    let formats = false;
+    for (const part of parts) {
+      if (/\d?>(?!&\d|\s*\/dev\/null)/.test(part)) return false; // into a file
+      const m = SCRIPT_RUN.exec(part);
+      const script =
+        !!m &&
+        m[1]
+          .toLowerCase()
+          .split(/[:._-]/)
+          .some((w) => FORMAT_SCRIPT.has(w));
+      // --check and --diff only say what would change (black --check, prettier --check, ruff format --diff)
+      if ((FORMATTER.test(part) || script) && !/\s--(?:check|diff|list-different)\b/.test(part)) formats = true;
+      else if (isTestRun(part, cfg) || runsScript(part) || otherRunner(part)) continue;
+      else if (!looksOnly(part)) return false;
+    }
+    return formats;
+  }
   // a step's kind and test result from its command and output: a script's run becomes run_tests when its output has one
   function testResult(r, out, cfg) {
     if (r.kind !== "run_tests" && !(r.kind === "run_other" && runsScript(r.cmd))) return null;
@@ -1683,6 +1721,8 @@
                the command; only when nothing came between the command and its result (a call made along with it) */
             const made = out.slice(from);
             const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests"));
+            // a command that only formats: its files are the formatter's (0.1.142)
+            if (formatterOnly(sh.cmd, cfg)) for (const x of made) x.formatter = true;
             if (first.length && out[from - 1] === r) {
               const order = [...first, r, ...made.filter((x) => !first.includes(x))];
               order.forEach((x, i) => (x.seq = r.seq + i));
@@ -2903,8 +2943,9 @@
      18: a package script's command whose output reads as a test result is a test run (`npm run -s unit`, testResult,
         0.1.140).
      19: a document the person named, read whole by Claude Code's Read, keeps its text (doc_content), so the review can
-        offer it as the specification (0.1.140). */
-  const IMPORT_GEN = 19;
+        offer it as the specification (0.1.140).
+     20: the files a Claude Code command that only formats changed are the formatter's (formatter), no fix (0.1.142). */
+  const IMPORT_GEN = 20;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3041,6 +3082,22 @@
       return false;
     });
   }
+  /* A Claude Code session imported before 0.1.142 (IMPORT_GEN 20) with a command that only formats and a file its diff
+     listed right after it, not marked as the formatter's. */
+  function formatterEditsBefore142(s) {
+    const cfg = profile(s.profile);
+    const ev = s.events || [];
+    return ev.some(
+      (e, i) =>
+        (e.kind === "run_tests" || e.kind === "run_other") &&
+        e.tool === "Bash" &&
+        formatterOnly(e.cmd, cfg) &&
+        ev[i + 1] &&
+        ev[i + 1].tool === "Bash" &&
+        ["edit", "write"].includes(ev[i + 1].kind) &&
+        !ev[i + 1].formatter,
+    );
+  }
   /* A Claude Code session imported before 0.1.140 (IMPORT_GEN 19) whose agent read a document the person's messages
      before it name, with no text kept: it may have been read whole. */
   function namedDocRead(s) {
@@ -3074,6 +3131,8 @@
     )
       return true;
     if ((s.importGen || 0) < 19 && namedDocRead(s)) return true;
+    // a command that only formats, followed by the files it changed (0.1.142)
+    if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a run followed by a file its own command changed before it (0.1.140)
     if ((s.importGen || 0) < 17 && editsAfterOwnRun(s)) return true;
     // fewer assertions in an edit, without what the file's other blocks gained in it (0.1.140)
@@ -3833,6 +3892,8 @@
             if (x.tests.passed >= all || (ff.size && [...ff].every((p) => (x.cmd || "").includes(p)))) break;
           }
           if (["edit", "write"].includes(x.kind) && DOC_FILE.test(x.file || "")) continue;
+          // a formatter's change is no fix (0.1.142): `make test; ruff format`, then `ruff format .` alone
+          if (["edit", "write"].includes(x.kind) && x.formatter) continue;
           if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
           if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
           const isCodeFile = x.file && (!cfg.code_ext.length || cfg.code_ext.some((ext) => x.file.endsWith(ext)));
@@ -5406,6 +5467,7 @@
     PROFILES: VISIBLE,
     ALIAS,
     redactSecrets,
+    formatterOnly,
     joinSubagents,
     heredocWrites,
     personText,
