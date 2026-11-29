@@ -72,6 +72,7 @@ var require_i18n = __commonJS({
           no_spec_named_here: "The task names a specification ({file}), and the session has its text, but the review does not have it: take it under Specification to check which tests cover the requirements",
           uncovered: "Requirement {id} has no test: “{text}”",
           unlinked: "Test {name} references no requirement — what does it check?",
+          unlinked_file: "{file}: its {n} tests reference no requirement, while the other files' tests do — tests outside the specification, such as a helper's?",
           oos: "There is a test for something explicitly out of scope: “{text}”",
           in_msg: "code in message",
           in_msgs: "code in messages (version {v})",

@@ -62,6 +62,10 @@
 - **A test case's steps are not requirements.** In a document of test cases under a heading such as "Requirements"
   or "Scenarios", the list under `### NAV-01. The menu opens` (its steps, its expected result) was read as
   requirements of their own with no ID. Now it belongs to `NAV-01`, up to the next heading.
+- **One finding for a file of tests outside the specification.** When none of a file's tests names a requirement
+  while the other files' tests do (unit tests of a test helper, say), the review now says so once for the file, low,
+  in place of "references no requirement", medium, for each of its tests. A file with one such test, or with tests
+  that do name requirements beside the ones that do not, gets a finding per test as before.
 
 ## 0.1.141
 

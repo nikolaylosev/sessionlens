@@ -368,6 +368,7 @@
     const asked = reqs.filter((r) => (KEY_ID.test(r.id) ? namesKey(r.id, text) : named.has(r.id.replace(/^.*\//, "")))).map((r) => r.id);
     return asked.length ? asked : null;
   }
+  const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
   function coverage(spec, events, language) {
     const byFile = {};
     for (const e of events) if (e.new_content) byFile[e.file || T("in_msg")] = e.new_content;
@@ -476,7 +477,22 @@
         const r = spec.requirements.find((x) => x.id === id);
         out.push(F("spec_uncovered", "high", lastCode.seq, T("uncovered", { id, text: clip(r.text, 90) })));
       }
-    if (cov.hasIds) for (const t of cov.unlinked) out.push(F("test_without_requirement", "medium", lastCode.seq, T("unlinked", { name: t.name })));
+    /* A file none of whose tests names a requirement, while tests of other files do (0.1.142): one finding, low, for the
+       file. In the owner's DD-011 the unit tests of a helper of the tests (tests/unit/totp.spec.ts) were each "references
+       no requirement", medium, four times: such a file is outside the specification, not a gap in it. A file with some
+       tests that name one and some that do not, or with one test only (Playwright's generator writes a file per
+       scenario: one finding either way, and its test's name says more): each, medium, as before. */
+    if (cov.hasIds) {
+      const linked = (t) => !cov.unlinked.includes(t);
+      const files = [...new Set(cov.unlinked.map((t) => t.file))];
+      for (const file of files) {
+        const own = cov.tests.filter((t) => t.file === file);
+        const left = cov.unlinked.filter((t) => t.file === file);
+        const apart = left.length > 1 && own.every((t) => !linked(t)) && cov.tests.some((t) => linked(t) && !seedOf(spec, t));
+        if (apart) out.push(F("test_without_requirement", "low", lastCode.seq, T("unlinked_file", { file, n: left.length })));
+        else for (const t of left) out.push(F("test_without_requirement", "medium", lastCode.seq, T("unlinked", { name: t.name })));
+      }
+    }
     /* An out-of-scope item's keywords: its first two words longer than four letters that are not common words and that
        no requirement uses ("payment" in "Payment by PayPal" when R1 is about the payment total). A test touches the
        item when one keyword starts a word of its name, or all of them start words of its body; until 0.1.119 any
