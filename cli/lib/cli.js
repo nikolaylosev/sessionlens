@@ -58,10 +58,11 @@ Exit codes: 0 the report is written; 1 --fail-on matched; 2 the CLI could not do
        sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]
 
 An MCP server on stdin and stdout (experimental), for an agent that hands it the finished sessions of the agents it
-gave tasks to. Tools: submit_session (the review, each finding with an action: block, ask or note) and rules.
---profile is the default for a call that names none; --rules and --verdicts as above. Without --verdicts, the counts
-the editor extension writes to ~/.sessionlens/verdicts/ calibrate, read again at each call. With toPanel, a session
-also goes to ~/.sessionlens/inbox/, for the extension's panel. Nothing goes to the network.
+gave tasks to. Tools: submit_session (the review, each finding with an action: block, ask or note), get_report and
+rules. --profile is the default for a call that names none; --rules and --verdicts as above. Without --verdicts, the
+counts the editor extension writes to ~/.sessionlens/verdicts/ calibrate, read again at each call. With toPanel, a
+session also goes to ~/.sessionlens/inbox/, for the extension's panel; get_report gives back what the person made of
+it. Nothing goes to the network.
 `;
 
 const OPTIONS = {

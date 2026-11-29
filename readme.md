@@ -675,7 +675,9 @@ Everything stays on your machine, in VS Code's storage for this extension (ID `n
   extension imports it into the group **From orchestrator** and removes the file, or renames it to `<id>.bad` if it
   cannot be read. While that folder exists, the extension also writes `~/.sessionlens/verdicts/<editor>.json`: how
   many of your verdicts were correct or false, per check and source. Numbers and check names only, no finding's text.
-  Nothing is sent anywhere; the MCP server on the same machine reads the file.
+  For each session from the inbox, it writes `~/.sessionlens/inbox/results/<id>.json`, so the orchestrator can ask
+  what you made of it: whether you marked it reviewed, its findings with your verdicts and notes, and the
+  specification it came with. Nothing is sent anywhere; the MCP server on the same machine reads these files.
 - **Model requests** go from the extension straight to the provider you choose, on your account. With Claude Code,
   Codex or Cursor as the provider they go through the `claude`, `codex` or `agent` command on your machine. Cursor
   keeps a copy of each request in `~/.cursor`, which SessionLens deletes after the answer (see

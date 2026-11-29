@@ -179,8 +179,8 @@ A complete workflow with a Cursor agent, ready to copy into `.github/workflows/`
 
 `sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]` runs the same review as an MCP server on
 stdin and stdout, for an agent that hands it the finished sessions of the agents it gave tasks to. `submit_session`
-returns the verdict and the findings, each with an action: `block`, `ask` or `note`. `rules` returns the rules of a
-profile's checks. It is being tried in the `exp/mcp` branch; the [full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md)
+returns the verdict and the findings, each with an action: `block`, `ask` or `note`. `get_report` gives a person's
+verdicts on a session handed to the editor's panel. `rules` returns the rules of a profile's checks. It is being tried in the `exp/mcp` branch; the [full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md)
 has the details.
 
 ## More

@@ -11,18 +11,27 @@
 
    ~/.sessionlens/verdicts/<editor>.json: the reviewers' verdicts of that editor's sessions, counted per check and
    source as calibration counts them (schema sessionlens/calibration@1). Numbers and check names, no finding's text.
-   The server reads the folder as --verdicts reads one (cli/lib/verdicts.js). */
+   The server reads the folder as --verdicts reads one (cli/lib/verdicts.js).
+
+   ~/.sessionlens/inbox/results/<id>.json (PR 3): what became of an item, for get_report. The editor that took it
+   writes it when it imports the session, after each change to it and when it is deleted: its state (imported, open,
+   reviewed, deleted), whether the person marked it reviewed, the specification it came with and, once analyzed, its
+   report (media/report.js, schema sessionlens/finding@1), each finding with the person's verdict and note. */
 const fs = require("fs");
 const path = require("path");
 
 const ITEM = "sessionlens/inbox@1";
 const COUNTS = "sessionlens/calibration@1";
+const RESULT = "sessionlens/inbox-result@1";
+const STATES = ["imported", "open", "reviewed", "deleted"];
 const MAX_ITEM = 20000000; // 20 MB: a long session with its subagents, not a file of anything else
 const STALE_MS = 60000;
 const ID_RX = /^[a-z0-9][a-z0-9-]{3,63}$/;
 
 const inboxDir = (/** @type {string} */ home) => path.join(home, ".sessionlens", "inbox");
 const verdictsDir = (/** @type {string} */ home) => path.join(home, ".sessionlens", "verdicts");
+const resultsDir = (/** @type {string} */ home) => path.join(inboxDir(home), "results");
+const validId = (/** @type {any} */ id) => typeof id === "string" && ID_RX.test(id);
 const newId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
 
 // written whole or not at all: a reader never sees half a file (a name that does not end in .json until it is done)
@@ -130,4 +139,56 @@ function writeCounts(/** @type {string} */ home, /** @type {string} */ editor, /
   return file;
 }
 
-module.exports = { inboxDir, verdictsDir, put, claim, done, bad, writeCounts, ITEM, COUNTS, STALE_MS };
+/* What became of item id, as the editor saw it last: body { state, editor, name, task, profile, spec, reviewed,
+   report }, report null until the session is analyzed. */
+function writeResult(/** @type {string} */ home, /** @type {string} */ id, /** @type {any} */ body) {
+  if (!validId(id)) throw new Error(`not an inbox id: ${id}`);
+  if (!STATES.includes(body.state)) throw new Error(`not a state: ${body.state}`);
+  const file = path.join(resultsDir(home), id + ".json");
+  writeAtomic(file, JSON.stringify({ schema: RESULT, id, updated: new Date().toISOString(), ...body }));
+  return file;
+}
+
+/* Where item id is: { state: "waiting" } while no editor has taken it, { state: "bad" } when it could not be imported,
+   { state, result } once an editor wrote what became of it, null for an id the inbox never had (or one an editor took
+   and has not written yet: a moment). */
+function stateOf(/** @type {string} */ home, /** @type {string} */ id) {
+  if (!validId(id)) return null;
+  const file = path.join(resultsDir(home), id + ".json");
+  if (fs.existsSync(file)) {
+    let result = null;
+    try {
+      result = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      result = null;
+    }
+    if (result && result.schema === RESULT && STATES.includes(result.state)) return { state: result.state, result };
+  }
+  let names;
+  try {
+    names = fs.readdirSync(inboxDir(home));
+  } catch {
+    return null;
+  }
+  if (names.includes(id + ".bad")) return { state: "bad" };
+  if (names.includes(id + ".json") || names.some((n) => n.startsWith(id + ".") && n.endsWith(".taken"))) return { state: "waiting" };
+  return null;
+}
+
+module.exports = {
+  inboxDir,
+  verdictsDir,
+  resultsDir,
+  put,
+  claim,
+  done,
+  bad,
+  writeCounts,
+  writeResult,
+  stateOf,
+  ITEM,
+  COUNTS,
+  RESULT,
+  STATES,
+  STALE_MS,
+};
