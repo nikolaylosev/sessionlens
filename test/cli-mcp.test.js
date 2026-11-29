@@ -247,6 +247,8 @@ test("rules: the profile's checks with the team's edits; a check switched off in
   assert.equal(by.assert_weakened, undefined);
   assert.ok(by.test_deleted && by.test_deleted.rule && by.spec_uncovered, "regex and specification checks");
   assert.ok(!r.rules.some((x) => x.group === "ai"), "no model check: the server asks no model");
+  // the checks submit_session takes as context: "wait for an ok", "ask for a specification" stop a worker with nobody to ask
+  assert.ok(!by.stop_markers_missing && !by.no_spec, "no rule of a context check");
   // another profile, its own checks: a locator is the browser's, a status code the API's
   const api = (await call(server(), "rules", { profile: "qa-api" })).structuredContent.rules.map((x) => x.check);
   assert.ok(by.raw_locator && !api.includes("raw_locator"));

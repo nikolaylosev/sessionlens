@@ -13,7 +13,8 @@ These lines move to a version when the branch is merged into main.
   return it when the specification requires the test, otherwise ask a person; for `test_deleted`, `assert_weakened`,
   `tests_never_run`), **ask** (put it to the agent as a question or show it to a person first) or **note**. With 20
   verdicts or more on a check, the verdicts decide instead. `rules` gives the rules of the profile's checks, with the
-  team's `--rules`, to hand to an agent before it works.
+  team's `--rules`, to hand to an agent before it works. It leaves out the rules that tell the agent to wait for a
+  person (approve the plan, give a specification): the server takes those checks as context.
 - **Sessions from the orchestrator in the panel.** With `toPanel: true`, `submit_session` also puts the session in
   `~/.sessionlens/inbox/`. The extension takes it when it starts, when its window comes into focus and every 20
   seconds, puts it in the group **From orchestrator** with the specification and task it came with, and says so with

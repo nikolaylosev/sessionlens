@@ -8,7 +8,9 @@
    - submit_session { path | text, profile, spec | specPath, task, name }: the review of one session, or of every
      session in a folder with their totals. The session is reviewed as `analyze --ci` reviews it: nobody approved a
      plan, so stop_markers_missing is context; no_spec too, unless a specification is given.
-   - rules { profile }: the rules of the profile's checks, to give an agent before it works.
+   - rules { profile }: the rules of the profile's checks, to give an agent before it works. Not those of the checks
+     submit_session takes as context: they tell the agent to stop and wait for a person (approve the plan, give the
+     specification), and an orchestrator's worker has nobody to wait for.
    With toPanel, one session also goes to the editor extension's inbox (~/.sessionlens/inbox/, media/inbox.js, PR 2):
    the panel imports it into the group "From orchestrator", for a person to look at and give verdicts. Without
    --verdicts, the counts the editors write to ~/.sessionlens/verdicts/ calibrate the checks, read again at each call.
@@ -108,7 +110,7 @@ const TOOLS = [
     name: "rules",
     title: "The rules of a profile's checks",
     description:
-      "The rules SessionLens checks a session against, for the project's profile, with the team's edits (--rules) and without the checks the team's verdicts switched off. Give them to an agent before it works.",
+      "The rules SessionLens checks a session against, for the project's profile, with the team's edits (--rules), without the checks the team's verdicts switched off and without those submit_session takes as context (approving a plan, giving a specification). Give them to an agent before it works.",
     inputSchema: {
       type: "object",
       properties: { profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" } },
@@ -290,7 +292,8 @@ function createServer(opts) {
       g.checks.map((c) => c.name),
     );
     const spec = Object.keys(LensChecks.CHECKS).filter((c) => LensChecks.CHECKS[c].group === "spec");
-    const shown = new Set([...own, ...spec]);
+    const context = ciContext(false);
+    const shown = new Set([...own, ...spec].filter((c) => !context.has(c)));
     // switched off by the team's verdicts under every source they have, and not ticked on by hand (calibrate())
     const offByVerdicts = (check) => {
       const per = Object.entries((stats && stats[check]) || {}).filter(([src]) => Lens.isCalibrated(check, src));
