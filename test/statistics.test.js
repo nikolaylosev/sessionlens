@@ -81,7 +81,7 @@ test("a session's summary keeps its tokens by model; none for a session without"
   );
 });
 
-async function setup() {
+async function setup(prices) {
   const now = Date.now();
   const dir = tmp("sl-stats-");
   // SessionLens's own requests: two today, one 10 days ago, one 40 days ago
@@ -115,10 +115,10 @@ async function setup() {
     sess("today", now - 2000, {
       input: 3000000,
       cached: 2500000,
-      cacheWrite: 0,
+      cacheWrite: 100000,
       output: 40000,
       byModel: {
-        "claude-opus-x": { input: 2000000, cached: 1800000, cacheWrite: 0, output: 30000 },
+        "claude-opus-x": { input: 2000000, cached: 1800000, cacheWrite: 100000, output: 30000 },
         "claude-haiku-x": { input: 1000000, cached: 700000, cacheWrite: 0, output: 10000 },
       },
     }),
@@ -144,6 +144,7 @@ async function setup() {
   const host = bootHost({
     storageDir: dir,
     globalState: { storageVersion: 2, settings: { profile: "qa-ts", lint: false, rulesTarget: "claude", modelPool: [], defaultModelId: null } },
+    vscode: prices ? { config: { global: { "sessionlens.tokenPrices": prices } } } : {},
   });
   return { host, now };
 }
@@ -170,6 +171,9 @@ test("in the panel: Statistics is read only when opened; both tables for the per
   ]);
   assert.equal(own.querySelector("td.n[title]").title, "30,000 tokens");
   assert.match(own.textContent, /Counted since \d{4}-\d{2}-\d{2}\. 1 request with no token count/);
+  // no prices: no cost column, and how to get one
+  assert.ok(![...own.querySelectorAll("th")].some((th) => th.textContent === "Cost"));
+  assert.match(own.textContent, /Put your prices per million tokens into the setting sessionlens\.tokenPrices/);
   const sessions = p.document.querySelector("#s-stats-sessions");
   assert.deepEqual(rowsOf(sessions), [
     ["claude-opus-x", "2", "2.5M", "1.8M", "35k"],
@@ -203,6 +207,47 @@ test("in the panel: Statistics is read only when opened; both tables for the per
   // the choices are kept
   const saved = host.context.globalState.data.settings;
   assert.deepEqual([saved.statsOpen, saved.statsPeriod], [true, "all"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("in the panel: the cost with the person's prices; a model with no price is a dash, and so is its total", async () => {
+  const { host } = await setup({
+    "claude-x": { input: 3, output: 15, cacheRead: 0.3 },
+    "claude-opus-*": { input: 10, output: 50, cacheRead: 1, cacheWrite: 20, label: "API equivalent" },
+  });
+  const p = await openPage(host);
+  await p.ready();
+  p.document.querySelector('.tab[data-view="settings"]').dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await p.idle();
+  p.document.querySelector("#s-stats-d").open = true;
+  p.document.querySelector("#s-stats-d").dispatchEvent(new p.window.Event("toggle"));
+  await p.idle();
+  const own = p.document.querySelector("#s-stats-own");
+  assert.equal(own.querySelectorAll("th")[7].textContent, "Cost");
+  // skill: (30000 × 3 + 8000 × 15) / 1e6; review: (2000 × 3 + 10000 × 0.3 + 900 × 15) / 1e6; Codex: no tokens, no cost
+  assert.deepEqual(
+    rowsOf(own).map((r) => [r[0], r[7]]),
+    [
+      ["Generate skill", "0.21"],
+      ["Semantic review", "0.02"],
+      ["Verification", ""],
+      ["Total", "0.23"],
+    ],
+  );
+  assert.match(own.textContent, /Cost with your prices per million tokens, from sessionlens\.tokenPrices/);
+  const sessions = p.document.querySelector("#s-stats-sessions");
+  // opus: (600000 × 10 + 1800000 × 1 + 100000 × 20 + 35000 × 50) / 1e6; haiku has no price
+  assert.deepEqual(
+    rowsOf(sessions).map((r) => [r[0], r[5]]),
+    [
+      ["claude-opus-x", "11.55"],
+      ["claude-haiku-x", "—"],
+      ["Total", "—"],
+    ],
+  );
+  assert.equal(sessions.querySelectorAll("tr")[2].children[5].title, "No price for claude-haiku-x in sessionlens.tokenPrices");
+  assert.match(sessions.textContent, /Cost with your prices per million tokens \(API equivalent\)/);
   assert.deepEqual(p.errors, []);
   p.close();
 });

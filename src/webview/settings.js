@@ -4,7 +4,7 @@
 import { $, T, applyTheme, esc, hostTheme, save, state } from "./common.js";
 import { curS, isDemo, metas, onGenChanged, sessionStore } from "./store.js";
 import { renderList } from "./sessions.js";
-import { compact, renderRaw, renderReview } from "./review.js";
+import { compact, money, renderRaw, renderReview } from "./review.js";
 import { renderCalLog } from "./calibration.js";
 
 // set in initSettings(), in the order the single app.js ran its statements
@@ -455,6 +455,43 @@ const TASK_LABEL = {
 };
 const num = (n) => `<td class="n" title="${esc(T("st_full", { n: (n || 0).toLocaleString("en-US") }))}">${compact(n)}</td>`;
 const tokenCells = (r) => num(r.input) + num(r.cached) + num(r.output);
+/* The cost (PR 3 of Statistics): with the person's prices (sessionlens.tokenPrices, as a session's header uses them), a
+   column more. A row is priced by its model (Lens.usageCost); a model with no price is "—", and so is the total then. */
+const prices = () => (state.settings && state.settings.tokenPrices) || {};
+const hasPrices = () => Object.keys(prices()).length > 0;
+// → { cost (null: a model with no price), labels } for rows of { model, input, cached, cacheWrite, output }
+export function costOf(rows) {
+  let cost = 0,
+    priced = true,
+    counted = false;
+  const labels = [],
+    missing = [];
+  for (const r of rows) {
+    const c = Lens.usageCost({ byModel: { [r.model || ""]: r } }, prices());
+    if (!c) continue; // no tokens in it
+    counted = true;
+    for (const l of c.labels) if (!labels.includes(l)) labels.push(l);
+    if (c.cost === null) {
+      priced = false;
+      if (!missing.includes(r.model || "")) missing.push(r.model || "");
+    } else cost += c.cost;
+  }
+  return { cost: priced ? cost : null, labels, missing, counted };
+}
+function costCell(rows) {
+  if (!hasPrices()) return "";
+  const c = costOf(rows);
+  if (!c.counted) return `<td class="n"></td>`; // no tokens: nothing to price
+  if (c.cost === null) return `<td class="n" title="${esc(T("st_cost_missing", { m: c.missing.map((m) => m || T("st_no_model")).join(", ") }))}">—</td>`;
+  return `<td class="n">${money(c.cost)}</td>`;
+}
+// under a table: what the cost is, or how to get one
+function costNote(rows) {
+  if (!hasPrices()) return `<p class="muted">${esc(T("st_cost_hint"))}</p>`;
+  const l = costOf(rows).labels;
+  return `<p class="muted">${esc(T("st_cost_note", { l: l.length ? " (" + l.join(", ") + ")" : "" }))}</p>`;
+}
+const costHead = () => (hasPrices() ? ["st_cost"] : []);
 // head: the columns' strings; the ones from `numbers` on hold counts, right-aligned
 function statsTable(head, numbers, rows, total) {
   const th = head.map((h, i) => `<th${i >= numbers ? ' class="n"' : ""}>${esc(T(h))}</th>`).join("");
@@ -468,15 +505,16 @@ export function ownStatsHtml(res) {
   for (const r of rows) for (const k of Object.keys(sum)) sum[k] += r[k] || 0;
   const model = (r) => esc(((LensAI.PROVIDERS[r.provider] || {}).label || r.provider) + (r.model ? " · " + r.model : ""));
   const line = (r) =>
-    `<tr><td>${esc(T(TASK_LABEL[r.task] || "st_task_other"))}</td><td>${model(r)}</td><td class="n">${r.requests}</td>${tokenCells(r)}<td class="n">${r.errors || ""}</td></tr>`;
-  const total = `<tr class="total"><td>${T("st_total")}</td><td></td><td class="n">${sum.requests}</td>${tokenCells(sum)}<td class="n">${sum.errors || ""}</td></tr>`;
+    `<tr><td>${esc(T(TASK_LABEL[r.task] || "st_task_other"))}</td><td>${model(r)}</td><td class="n">${r.requests}</td>${tokenCells(r)}<td class="n">${r.errors || ""}</td>${costCell([r])}</tr>`;
+  const total = `<tr class="total"><td>${T("st_total")}</td><td></td><td class="n">${sum.requests}</td>${tokenCells(sum)}<td class="n">${sum.errors || ""}</td>${costCell(rows)}</tr>`;
   const notes = [
     res.first ? T("st_own_since", { d: String(res.first).slice(0, 10) }) : "",
     sum.requests - sum.counted - sum.errors > 0 ? T("st_own_uncounted", { n: sum.requests - sum.counted - sum.errors }) : "",
   ].filter(Boolean);
   return (
-    statsTable(["st_task", "st_model", "st_requests", "st_input", "st_cached", "st_output", "st_errors"], 2, rows.map(line), total) +
-    (notes.length ? `<p class="muted">${esc(notes.join(" "))}</p>` : "")
+    statsTable(["st_task", "st_model", "st_requests", "st_input", "st_cached", "st_output", "st_errors", ...costHead()], 2, rows.map(line), total) +
+    (notes.length ? `<p class="muted">${esc(notes.join(" "))}</p>` : "") +
+    costNote(rows)
   );
 }
 /* The agents' sessions by model, from their summaries: a session with two models is in both rows, and once in the
@@ -499,9 +537,9 @@ export function sessionStats(list, since) {
     for (const k of ["input", "cached", "output"]) total[k] += u[k] || 0;
     const models = Object.entries(u.byModel || {});
     for (const [model, b] of models.length ? models : [["", u]]) {
-      const r = by.get(model) || { model, sessions: 0, input: 0, cached: 0, output: 0 };
+      const r = by.get(model) || { model, sessions: 0, input: 0, cached: 0, cacheWrite: 0, output: 0 };
       r.sessions++;
-      for (const k of ["input", "cached", "output"]) r[k] += b[k] || 0;
+      for (const k of ["input", "cached", "cacheWrite", "output"]) r[k] += b[k] || 0;
       by.set(model, r);
     }
   }
@@ -510,9 +548,9 @@ export function sessionStats(list, since) {
 export function sessionStatsHtml(st) {
   const notes = st.without ? `<p class="muted">${T("st_sessions_without", { n: st.without })}</p>` : "";
   if (!st.rows.length) return `<p class="muted">${T("st_sessions_none")}</p>` + notes;
-  const line = (r) => `<tr><td>${esc(r.model || T("st_no_model"))}</td><td class="n">${r.sessions}</td>${tokenCells(r)}</tr>`;
-  const total = `<tr class="total"><td>${T("st_total")}</td><td class="n">${st.total.sessions}</td>${tokenCells(st.total)}</tr>`;
-  return statsTable(["st_model", "st_sessions", "st_input", "st_cached", "st_output"], 1, st.rows.map(line), total) + notes;
+  const line = (r) => `<tr><td>${esc(r.model || T("st_no_model"))}</td><td class="n">${r.sessions}</td>${tokenCells(r)}${costCell([r])}</tr>`;
+  const total = `<tr class="total"><td>${T("st_total")}</td><td class="n">${st.total.sessions}</td>${tokenCells(st.total)}${costCell(st.rows)}</tr>`;
+  return statsTable(["st_model", "st_sessions", "st_input", "st_cached", "st_output", ...costHead()], 1, st.rows.map(line), total) + notes + costNote(st.rows);
 }
 let statsTicket = 0;
 export async function renderStats() {
