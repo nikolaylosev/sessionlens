@@ -167,3 +167,39 @@ test("a key with a middle part: in the spec, and named by a test as written or a
   });
   assert.deepEqual(covered(spec, "tests/test_auth.py", "def test_e2eauth03_code():\n    assert 1\n", "python")["E2E-auth-03"], ["test_e2eauth03_code"]);
 });
+
+/* 0.1.142: under a heading that is a requirement, the list items are its steps. Until then, under "Requirements" or
+   "Сценарии", each step was a requirement R1, R2… that no test could name. */
+test("a requirement's heading: the list under it is its steps, up to the next heading", () => {
+  const doc = [
+    "## Сценарии",
+    "### E2E-auth-01. Вход по паролю и выход",
+    "Шаги:",
+    "- открыть /login",
+    "- ввести пароль",
+    "Ожидаемый результат:",
+    "- дашборд",
+    "- NAV-07: a line with its own ID is still a requirement",
+    "### Notes",
+    "- a note",
+    "## Requirements",
+    "- the cart shows the total",
+    "### NAV-02. The footer",
+    "- has links",
+    "Out of scope:",
+    "- payments",
+  ].join("\n");
+  assert.deepEqual(ids(doc), [
+    "E2E-auth-01 | Вход по паролю и выход",
+    "NAV-07 | a line with its own ID is still a requirement",
+    "R1 | the cart shows the total",
+    "NAV-02 | The footer",
+  ]);
+  assert.deepEqual(LensSpec.parse(doc).outOfScope, ["payments"]);
+  // an out-of-scope heading's items stay out of scope
+  assert.deepEqual(LensSpec.parse("## Out of scope\n### NAV-09. Payments\n- by card\n").outOfScope, ["NAV-09. Payments", "by card"]);
+  // a part of a scenario headed like requirements is still its steps
+  assert.deepEqual(ids("## Requirements\n### NAV-03. Search\nAcceptance criteria:\n- results show\n"), ["NAV-03 | Search"]);
+  // open questions under a scenario
+  assert.deepEqual(LensSpec.parse("## Requirements\n### NAV-01. Menu\nOpen questions:\n- which items?\n").openQuestions, ["which items?"]);
+});

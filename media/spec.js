@@ -42,19 +42,28 @@
     const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
     if (!text || !text.trim()) return spec;
     if (PLAN_HEAD.test(text) && text.split("\n").some((l) => PLAN_ITEM.test(l.trim()))) return parsePlan(text, spec);
+    /* inCase (0.1.142): under a heading that is a requirement ("### NAV-01. The menu opens"), up to the next heading, the
+       list items are that requirement's steps, not requirements of their own; a line "Steps:" or "Ожидаемый результат:"
+       there is part of it. Until then under a heading "Requirements" or "Сценарии" each step was a requirement R1, R2…
+       with no ID, which a test could never name. "Out of scope:" or "Open questions:" still starts its part. */
     let section = "",
-      auto = 0;
+      auto = 0,
+      inCase = false;
     for (const raw of text.split("\n")) {
       const line = raw.replace(/\s+$/, "");
-      if (/^\s*#{1,4}\s/.test(line) || /^[A-ZА-ЯЁ][^:]{2,40}:\s*$/.test(line)) {
+      const pseudo = !/^\s*#{1,4}\s/.test(line) && /^[A-ZА-ЯЁ][^:]{2,40}:\s*$/.test(line);
+      if (pseudo && inCase && !OOS_HEAD.test(line) && !/открыт|open question|вопрос/i.test(line)) continue;
+      if (/^\s*#{1,4}\s/.test(line) || pseudo) {
         /* a heading that starts with an ID is a requirement, not a section (0.1.130: "### NAV-01. The menu opens", the
            way an agent writes a document of test cases, was taken for a heading, and the text under it for requirements) */
         const h = /^\s*#/.test(line) && line.match(ID_RE);
         if (h) {
           if (section === "oos") spec.outOfScope.push(line.replace(/^\s*#+\s*/, ""));
           else spec.requirements.push({ id: h[1] || h[2], text: h[3].trim() });
+          inCase = true;
           continue;
         }
+        inCase = false;
         section = OOS_HEAD.test(line) ? "oos" : /открыт|open question|вопрос/i.test(line) ? "open" : REQ_HEAD.test(line) ? "req" : "";
         continue;
       }
@@ -70,7 +79,7 @@
       }
       if (section === "oos" && /^\s*[-*]\s+/.test(line)) spec.outOfScope.push(line.replace(/^\s*[-*]\s+/, "").trim());
       else if (section === "open" && /^\s*[-*]\s+/.test(line)) spec.openQuestions.push(line.replace(/^\s*[-*]\s+/, "").trim());
-      else if (section === "req" && /^\s*[-*]\s+/.test(line) && !m)
+      else if (section === "req" && !inCase && /^\s*[-*]\s+/.test(line) && !m)
         spec.requirements.push({ id: "R" + ++auto, text: line.replace(/^\s*[-*]\s+/, "").trim(), auto: true });
     }
     // An informal spec — "1. navigation 2. search", or a few lines with no headings — still states requirements.

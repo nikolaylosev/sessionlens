@@ -1514,7 +1514,9 @@ Python needs none of this: its body is the indented lines only.
 the middle that starts with a letter, `E2E-auth-01`, `PROJ-API-12`, which a test names as written or as `e2e_auth_01`). A key needs a mark after
 it (`.`, `:`, `)` or a dash), so `UTF-8 encoding is used` stays text; under a heading such as "Requirements" a space is
 enough (`KEY_IN_REQ`). A heading that starts with an ID (`### NAV-01. …`) is the requirement itself, under "Out of
-scope" an out-of-scope item; a heading without one is a section. Lines without an ID are numbered `R1…` by the parser
+scope" an out-of-scope item; a heading without one is a section. Since 0.1.142 the list under such a requirement's
+heading, up to the next heading, is its steps, not requirements of their own, and a line such as `Steps:` or
+`Acceptance criteria:` there is part of it; `Out of scope:` and `Open questions:` still start their part. Lines without an ID are numbered `R1…` by the parser
 (`auto`): such a specification is shown, but its coverage is not checked (§6.6 of ARCHITECTURE.md).
 
 A test covers a requirement (`coverage()`):

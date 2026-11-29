@@ -59,6 +59,9 @@
   specification's IDs ("scenarios E2E-auth-01, -03, -08", "R1 and R3"), "Requirement … has no test" is reported only
   for those, and the coverage table shows the others as "not asked in the task". Before, a document of fourteen test
   cases taken for a task that asked for three gave eleven high findings for scenarios nobody asked for.
+- **A test case's steps are not requirements.** In a document of test cases under a heading such as "Requirements"
+  or "Scenarios", the list under `### NAV-01. The menu opens` (its steps, its expected result) was read as
+  requirements of their own with no ID. Now it belongs to `NAV-01`, up to the next heading.
 
 ## 0.1.141
 
