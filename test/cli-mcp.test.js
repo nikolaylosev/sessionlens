@@ -66,7 +66,9 @@ async function call(server, name, args) {
   const r = await server.handle({ jsonrpc: "2.0", id: ++ids, method: "tools/call", params: { name, arguments: args } });
   return r.result || r;
 }
-const server = (opts = {}) => createServer({ cwd: dir, version: "0.0.0-test", ...opts });
+// a home of its own: the server reads ~/.sessionlens/verdicts/ when it has no --verdicts
+const HOME = path.join(dir, "home");
+const server = (opts = {}) => createServer({ cwd: dir, home: HOME, version: "0.0.0-test", ...opts });
 
 test("the handshake: the client's protocol version when the server speaks it, else the newest; tools; ping; errors", async () => {
   const s = server();
@@ -256,7 +258,7 @@ test("serve: one answer per line in the order asked, a parse error answered, con
   const stdin = new PassThrough();
   let out = "",
     err = "";
-  const done = serve({ stdin, stdout: { write: (t) => (out += t) }, stderr: { write: (t) => (err += t) }, cwd: dir }, { profile: "qa-ts" });
+  const done = serve({ stdin, stdout: { write: (t) => (out += t) }, stderr: { write: (t) => (err += t) }, cwd: dir, home: HOME }, { profile: "qa-ts" });
   stdin.write(J({ jsonrpc: "2.0", id: "a", method: "tools/call", params: { name: "submit_session", arguments: { path: "honest.jsonl" } } }) + "\r\n");
   // a message split across two chunks
   const ping = J({ jsonrpc: "2.0", id: "b", method: "ping" });
@@ -307,7 +309,11 @@ test("sessionlens mcp: options it does not take, and files it cannot read, stop 
 });
 
 test("the bin: a client's session through a real process, and the server ends with stdin", async () => {
-  const p = spawn(process.execPath, [BIN, "mcp", "--profile", "qa-ts"], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+  const p = spawn(process.execPath, [BIN, "mcp", "--profile", "qa-ts"], {
+    cwd: dir,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, HOME, USERPROFILE: HOME },
+  });
   let out = "",
     err = "";
   p.stdout.on("data", (d) => (out += d));
