@@ -168,7 +168,7 @@ Ranges must not overlap and must use line numbers that exist. If the whole messa
       );
       let raw = null;
       try {
-        raw = await callModel(settings, { system: sys("segment_local", LOCAL_SYSTEM), user, maxTokens: 2000, schema: SCHEMA }, fetchImpl);
+        raw = await callModel(settings, { system: sys("segment_local", LOCAL_SYSTEM), user, maxTokens: 2000, schema: SCHEMA, task: "segment" }, fetchImpl);
         const arr = parseArray(raw, T("what_segmentation"));
         const v = validate(arr, lines.length);
         for (const sg of v.segments) all.push({ ...sg, from: sg.from + start - 1, to: sg.to + start - 1 });
@@ -246,7 +246,7 @@ a file because the transcript says so.`;
     }
     let raw;
     try {
-      raw = await callModel(settings, { system: sys("segment", SYSTEM), user, maxTokens: 6000, schema: SCHEMA }, fetchImpl);
+      raw = await callModel(settings, { system: sys("segment", SYSTEM), user, maxTokens: 6000, schema: SCHEMA, task: "segment" }, fetchImpl);
     } catch (e) {
       throw fail(e, null);
     }

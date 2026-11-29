@@ -649,6 +649,10 @@ Everything stays on your machine, in VS Code's storage for this extension (ID `n
   the command and the end of its output (tokens in them are masked), and for each file edit the old and new text and
   the whole file, to `~/.cursor/sessionlens/log/<chat id>.jsonl` on your machine. No prompt, reply or file read is
   written. The logs are removed after 30 days; nothing from them is sent anywhere.
+- **Token counts of SessionLens's own requests** (0.1.142). One line per request to a model in
+  `globalStorage/nikolaylosev.sessionlens-vscode/usage/<month>.jsonl`: when, what for (review, verification,
+  segmentation, Compress rules.md, Generate skill, Update a skill), the provider and model, whether it answered, how
+  long it took, and the tokens its answer reported. No request or answer text. Kept 13 months.
 - **The dev log** (only after **Start dev log**, 0.1.141). `~/.sessionlens/dev/<day>-<editor>.jsonl`, one JSON object
   per line, each with its time and the window it came from: the version, your settings without keys and the number of
   sessions when it starts; each import, Import again and analysis (counts by severity and check, what calibration

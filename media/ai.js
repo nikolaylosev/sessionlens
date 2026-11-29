@@ -516,11 +516,11 @@ If you find nothing, reply exactly: []`;
      host. Errors come back as {error: {code}} and are worded here, per CLI, in the interface language. */
   const CLI_HOST = { claude: "__slClaudeRun", codex: "__slCodexRun", cursor: "__slCursorRun" };
   const CLI_CMD = { claude: "claude", codex: "codex", cursor: "cursor-agent" };
-  async function callCliProvider(kind, { model, system, user, cliPath }, hostImpl) {
+  async function callCliProvider(kind, { model, system, user, cliPath, task }, hostImpl) {
     const host = hostImpl || (typeof window !== "undefined" && window[CLI_HOST[kind]]);
     const suf = kind === "claude" ? "" : "_" + kind;
     if (!host) throw new Error(T("cli_no_host" + suf));
-    const r = await host({ model, system, user, cliPath, timeoutMs: 300000 });
+    const r = await host(Object.assign({ model, system, user, cliPath, timeoutMs: 300000 }, task ? { task } : {}));
     if (r && r.error) {
       const e = r.error,
         msg = String(e.message || "").replace(/rate.?limit/gi, "limit"); // keep the generic 429 retry loop out of a plan limit
@@ -626,6 +626,53 @@ If you find nothing, reply exactly: []`;
      each {provider, model}; a missing entry, or one without a provider, means the provider chosen at the top of
      Settings. Every public entry point below routes itself, so a caller just passes the settings it has. */
   const TASKS = ["segment", "review", "verify", "compress", "skill"];
+  /* 0.1.142: what each request is for, as the host counts its tokens (Settings → Statistics): the tasks above, and an
+     update of a skill apart from a new one. validate.js keeps the same list. */
+  const USAGE_TASKS = [...TASKS, "skill-update"];
+  /* The tokens of one answer, from what came with it, in the shape of Lens.usageOf: input (all of it, the part read
+     from the cache and the part written to it included), cached, cacheWrite, output (thinking included). Reads the
+     body of an answer or its usage object: Anthropic and the Claude Code CLI (input_tokens without the cache),
+     OpenAI-compatible servers (prompt_tokens with it; DeepSeek's prompt_cache_hit_tokens), Google (usageMetadata),
+     the Cursor CLI (inputTokens…) and Codex (input_tokens with cached_input_tokens). null when it says nothing. */
+  function replyUsage(body) {
+    if (!body || typeof body !== "object") return null;
+    const n = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.round(v) : 0);
+    let input = 0,
+      cached = 0,
+      cacheWrite = 0,
+      output = 0;
+    const g = body.usageMetadata;
+    const u = body.usage && typeof body.usage === "object" ? body.usage : body;
+    if (g && typeof g === "object") {
+      input = n(g.promptTokenCount);
+      cached = n(g.cachedContentTokenCount);
+      output = n(g.candidatesTokenCount) + n(g.thoughtsTokenCount);
+    } else if ("prompt_tokens" in u || "completion_tokens" in u) {
+      input = n(u.prompt_tokens);
+      cached = n((u.prompt_tokens_details || {}).cached_tokens) || n(u.prompt_cache_hit_tokens);
+      output = n(u.completion_tokens);
+    } else if ("inputTokens" in u || "outputTokens" in u) {
+      cached = n(u.cacheReadTokens);
+      cacheWrite = n(u.cacheWriteTokens);
+      input = n(u.inputTokens) + cached + cacheWrite;
+      output = n(u.outputTokens);
+    } else if ("cached_input_tokens" in u) {
+      input = n(u.input_tokens);
+      cached = n(u.cached_input_tokens);
+      output = n(u.output_tokens);
+    } else if ("input_tokens" in u || "output_tokens" in u) {
+      cached = n(u.cache_read_input_tokens);
+      cacheWrite = n(u.cache_creation_input_tokens);
+      input = n(u.input_tokens) + cached + cacheWrite;
+      output = n(u.output_tokens);
+    } else return null;
+    return input || output ? { input, cached, cacheWrite, output } : null;
+  }
+  // two of them added up (a request that was sent again counts both times); either may be null
+  function addUsage(a, b) {
+    if (!a || !b) return a || b || null;
+    return { input: a.input + b.input, cached: a.cached + b.cached, cacheWrite: a.cacheWrite + b.cacheWrite, output: a.output + b.output };
+  }
   function settingsFor(settings, task) {
     const r = ((settings && settings.routes) || {})[task];
     if (!r || !r.provider || !PROVIDERS[r.provider]) return settings;
@@ -665,7 +712,16 @@ If you find nothing, reply exactly: []`;
   }
   // one request through the host; its error text is the provider's own ("HTTP 429: …"), so the retry loop below reads it as before
   async function viaTransport(name, a) {
-    const r = await TRANSPORT({ provider: name, model: a.model, system: a.system, user: a.user, maxTokens: a.maxTokens, schema: a.schema, baseUrl: a.baseUrl });
+    const r = await TRANSPORT({
+      provider: name,
+      model: a.model,
+      system: a.system,
+      user: a.user,
+      maxTokens: a.maxTokens,
+      schema: a.schema,
+      baseUrl: a.baseUrl,
+      task: a.task,
+    });
     if (r && r.error) {
       const e = r.error;
       if (e.code === "no_key") throw Object.assign(new Error(T("err_no_key_for", { p: (PROVIDERS[name] || {}).label || name })), { code: e.code });
@@ -820,7 +876,7 @@ with real newline characters>"}. No prose outside the JSON, no code fences aroun
     const reqText = `${T("req_compress", used(settings))}\n--- system ---\n${system}\n\n--- user ---\n${md}`;
     let text;
     try {
-      text = await callModel(settings, { system, user: maskSecrets(md), maxTokens: 2500, schema: COMPRESS_SCHEMA }, fetchImpl);
+      text = await callModel(settings, { system, user: maskSecrets(md), maxTokens: 2500, schema: COMPRESS_SCHEMA, task: "compress" }, fetchImpl);
     } catch (e) {
       e.raw = reqText + "\n\n" + T("resp") + "\n" + T("call_error", { msg: e.message });
       throw e;
@@ -946,7 +1002,11 @@ in full. Update that skill with the rules above instead of writing a new one:
     const reqText = `${T("req_generate_skill", used(settings))}\n--- system ---\n${system}\n\n--- user ---\n${md}`;
     let text;
     try {
-      text = await callModel(settings, { system, user: maskSecrets(md), maxTokens: update ? 16000 : 8000, schema: GENERATE_SKILL_SCHEMA }, fetchImpl);
+      text = await callModel(
+        settings,
+        { system, user: maskSecrets(md), maxTokens: update ? 16000 : 8000, schema: GENERATE_SKILL_SCHEMA, task: update ? "skill-update" : "skill" },
+        fetchImpl,
+      );
     } catch (e) {
       e.raw = reqText + "\n\n" + T("resp") + "\n" + T("call_error", { msg: e.message });
       throw e;
@@ -990,7 +1050,7 @@ in full. Update that skill with the rules above instead of writing a new one:
     const reqText = `${T("req_verify", used(settings))}\n--- system ---\n${VERIFY_SYSTEM()}\n\n--- user ---\n${user}`;
     let text;
     try {
-      text = await callModel(settings, { system: VERIFY_SYSTEM(), user, maxTokens: 2500, schema: VERIFY_SCHEMA }, fetchImpl);
+      text = await callModel(settings, { system: VERIFY_SYSTEM(), user, maxTokens: 2500, schema: VERIFY_SCHEMA, task: "verify" }, fetchImpl);
     } catch (e) {
       return {
         kept: findings,
@@ -1056,7 +1116,7 @@ in full. Update that skill with the rules above instead of writing a new one:
       try {
         const raw = await callModel(
           settings,
-          { system: guard(pick("review_local", LOCAL_FILE_SYSTEM)), user, maxTokens: 1500, schema: FINDING_SCHEMA },
+          { system: guard(pick("review_local", LOCAL_FILE_SYSTEM)), user, maxTokens: 1500, schema: FINDING_SCHEMA, task: "review" },
           fetchImpl,
         );
         exchanges.push(`--- ${name} ---\n${raw}`);
@@ -1096,7 +1156,7 @@ in full. Update that skill with the rules above instead of writing a new one:
     }
     let text;
     try {
-      text = await callModel(settings, { system: p.system, user: p.user, schema: FINDING_SCHEMA }, fetchImpl);
+      text = await callModel(settings, { system: p.system, user: p.user, schema: FINDING_SCHEMA, task: "review" }, fetchImpl);
     } catch (e) {
       e.raw = reqText + "\n\n" + T("resp") + "\n" + T("call_error", { msg: e.message });
       throw e;
@@ -1135,6 +1195,9 @@ in full. Update that skill with the rules above instead of writing a new one:
     getKeyStatus,
     setTransport,
     TASKS,
+    USAGE_TASKS,
+    replyUsage,
+    addUsage,
     callClaudeCli,
     callCodexCli,
     callCursorCli,

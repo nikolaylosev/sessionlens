@@ -27,7 +27,8 @@ test("with a transport: payload carries no key, the reply text comes back", asyn
   assert.equal(seen.length, 1);
   assert.ok(!("apiKey" in seen[0]));
   assert.ok(!JSON.stringify(seen[0]).includes("should-not-travel"));
-  assert.deepEqual(Object.keys(seen[0]).sort(), ["baseUrl", "maxTokens", "model", "provider", "schema", "system", "user"]);
+  // 0.1.142: and what the request is for (task), for the host's count of tokens
+  assert.deepEqual(Object.keys(seen[0]).sort(), ["baseUrl", "maxTokens", "model", "provider", "schema", "system", "task", "user"]);
   assert.equal(seen[0].provider, "anthropic");
   reset();
 });

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.142
+
+### Added
+- **SessionLens counts the tokens of its own requests.** Each request to a model (semantic review, verification,
+  segmentation, Compress rules.md, Generate skill, Update a skill) now keeps one line: when, what it was for, the
+  provider and model, whether it answered, how long it took, and the tokens the answer reported (input, the part read
+  from the cache and written to it, output). Through the Claude Code, Codex and Cursor CLIs too, as far as each one
+  reports them. The request and the answer are not kept. This is for the token statistics in ⚙ Settings, which come
+  next. The lines are in the extension's storage folder, `usage/<month>.jsonl`, kept 13 months.
+
 ## 0.1.141
 
 ### Changed

@@ -15,6 +15,7 @@ const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
 const { createStore } = require("./store.js");
 const DevLog = require("./devlog.js");
+const { createUsageLog, KEEP_MONTHS } = require("./usage.js");
 
 // The page's own scripts (after vscode-bridge.js, inserted separately below).
 const SCRIPT_FILES = [
@@ -347,6 +348,8 @@ function isDir(p) {
 // API keys (phase 2): SecretStorage + host-side provider calls. Set up in activate(); `ready` is the one-time
 // migration of keys out of globalState, which every storage/secret/AI message waits for, so no webview can
 // read settings before the keys are gone from them. Activation itself does not wait (a keychain can be slow).
+/** @typedef {{ secrets: any, call: any, ready: Promise<any>, store: any, storeOpen: boolean, log: (m: string) => void }} HostBase */
+/** @type {HostBase & { usage?: ReturnType<typeof createUsageLog>, output?: any }} */
 const host = { secrets: null, call: null, ready: Promise.resolve(), store: null, storeOpen: false, log: (m) => console.warn("SessionLens: " + m) };
 
 // Moves keys out of globalState.settings into SecretStorage. Idempotent; on a keychain failure the keys stay
@@ -742,6 +745,7 @@ function wireMessages(
           const t0 = Date.now();
           const r = await host.call(Object.assign({}, msg.payload), ctl.signal);
           reply(r);
+          recordUsage(msg.payload.provider, msg.payload, r, t0);
           devModel("model", where, msg.payload, r, t0);
         } finally {
           inflight.delete(ctl);
@@ -878,6 +882,7 @@ function wireMessages(
         const t0 = Date.now();
         const r = await logCli(kind, "run", () => run(Object.assign({}, msg.payload, { cliPath: cliPathFor(kind) })));
         reply(r);
+        recordUsage(kind + "cli", msg.payload, r && !r.error ? Object.assign({}, r, { usage: LensAI.replyUsage(r.usage) }) : r, t0);
         devModel("cli", where, Object.assign({ cli: kind }, msg.payload), r, t0);
       } else if (msg.type === "claude:check") {
         reply(await logCli("claude", "check", () => checkClaude({ cliPath: cliPathFor("claude") })));
@@ -1880,6 +1885,27 @@ function withHookLog(db, id) {
   return out;
 }
 
+/* 0.1.142: one line per request to a model in <global storage>/usage/ (usage.js), for Settings → Statistics: the task,
+   the provider and model, whether it answered, how long, and the tokens the answer reported (r.usage, already in the
+   shape of LensAI.replyUsage). An aborted request (the view was closed) counts too. Never the request or the answer. */
+function recordUsage(provider, payload, r, t0) {
+  if (!host.usage) return;
+  try {
+    const p = LensAI.PROVIDERS[provider] || {};
+    host.usage.record({
+      task: payload && payload.task,
+      provider,
+      model: (payload && typeof payload.model === "string" && payload.model) || p.defaultModel || "",
+      ok: !!(r && !r.error),
+      ms: Date.now() - t0,
+      usage: r && !r.error ? r.usage || null : null,
+      error: r && r.error ? String(r.error.code || "failed") : undefined,
+    });
+  } catch (e) {
+    host.log("could not count a request's tokens: " + String((e && e.message) || e));
+  }
+}
+
 /* 0.1.141: the developer's log (devlog.js). While the setting sessionlens.devLog is on, what the person does in the
    panel (dev:event from the page: imports, analyses, verdicts, skills, errors) and what the host does in reply (each
    model or CLI request and its answer, the Output channel's lines, changed settings) go to
@@ -1918,7 +1944,14 @@ function devModel(kind, where, payload, r, t0) {
   const p = Object.assign({}, payload);
   delete p.baseUrl; // the host's, not the page's
   if (p.schema) p.schema = true;
-  devWrite(kind, Object.assign({ page: where, ms: Date.now() - t0 }, p, r && r.error ? { error: r.error } : { text: r && r.text, costUsd: r && r.costUsd }));
+  devWrite(
+    kind,
+    Object.assign(
+      { page: where, ms: Date.now() - t0 },
+      p,
+      r && r.error ? { error: r.error } : { text: r && r.text, costUsd: r && r.costUsd, usage: r && r.usage },
+    ),
+  );
 }
 // storage:set: the settings that changed (without keys) and the other keys written; the rules' switches with their values
 function devStorage(context, where, values) {
@@ -2121,6 +2154,16 @@ function activate(context) {
   host.storeOpen = false;
   host.store = createStore({ dir: path.join(context.globalStorageUri.fsPath, "sessions"), log: (m) => host.log("store: " + m) });
   groupsFile = path.join(context.globalStorageUri.fsPath, "groups.json");
+  host.usage = createUsageLog({
+    dir: path.join(context.globalStorageUri.fsPath, "usage"),
+    onError: (e) => host.log("could not write the token count: " + String((e && e.message) || e)),
+  });
+  try {
+    const gone = host.usage.clean();
+    if (gone) host.log(`token counts: ${gone} month(s) older than ${KEEP_MONTHS} removed`);
+  } catch {
+    /* the next start tries again */
+  }
   host.secrets = Secrets.createSecrets(context.secrets, LensAI.PROVIDERS);
   host.call = createProviderCall({
     LensAI,
