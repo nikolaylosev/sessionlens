@@ -542,8 +542,10 @@ tool's description say so.
 ### `rules`
 
 `rules { profile }` gives the rules of the profile's checks, with the edits from `--rules`. It leaves out a check that
-is switched off in `rules.json` or by the team's verdicts. The orchestrator can give these rules to an agent before
-it works.
+is switched off in `rules.json` or by the team's verdicts. It also leaves out the rules of the checks that
+`submit_session` takes as context, "code only after an explicit ok" and "don't start without a specification": they
+tell the agent to stop and wait for a person, and an orchestrator's agent has nobody to wait for. The orchestrator can
+give these rules to an agent before it works.
 
 ### When a call fails
 
