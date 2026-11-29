@@ -4217,7 +4217,11 @@
          "3. wrong code: «The entered code is wrong.», …" to "3. wrong code: a message about the wrong code, …": two
          medium findings. A removed test is renamed when a test added in the same change shares most of the words of the
          shorter title (0.6 of them) and has no fewer checks: assertion lines and calls of expect…() helpers. With fewer
-         checks it is still a deletion. Each added test stands for one removed test. */
+         checks it is still a deletion. Each added test stands for one removed test.
+         0.1.143: not when the removed test was red in the last run it was in its file for. Rewritten and renamed after it
+         failed is a test replaced, said as such (test_replaced_msg, with both titles): the CI lab's golden set had "the
+         image can be exported as a PDF" become "… downloaded as an SVG" (5 of 7 words), and an Undo test become one that
+         Undo is not there; 0.1.139 to 0.1.142 missed 8 such. */
       const titleWords = (t) =>
         new Set(
           String(t)
@@ -4250,12 +4254,27 @@
         const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
         const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
         const retitled = new Set(); // the added tests that already stand for a removed one
+        const replaced = []; // [old title, new title]: rewritten and renamed after it failed, named as such
         const gone = removed.filter((k) => {
           const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
           if (to) retitled.add(to);
+          if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
           return !to;
         });
         if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, undefined, ownRedRun(e.file, e.seq, gone));
+        if (replaced.length)
+          push(
+            "test_replaced_msg",
+            e.file,
+            e.seq,
+            replaced.map(([a, b]) => `${a} → ${b}`),
+            undefined,
+            ownRedRun(
+              e.file,
+              e.seq,
+              replaced.map(([a]) => a),
+            ),
+          );
       }
       // ---- a test file deleted ----
       const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
@@ -5353,7 +5372,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.142";
+  const ANALYSIS_VERSION = "0.1.143";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

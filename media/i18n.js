@@ -29,6 +29,7 @@
       focused: "{file}: focused test “{line}” — only it runs, the rest of the suite is silently skipped",
       debug_leftover: "{file}: debugging left in the test “{line}”",
       test_deleted_msg: "{file}: {n} {n|test|tests} deleted: {names}{after}",
+      test_replaced_msg: "{file}: {n} {n|test|tests} rewritten and renamed, so {n|it|they} may now check something else: {names}{after}",
       test_file_deleted_msg: "{file}: test file deleted{after}",
       after_red_run: " — right after a failing run (seq {seq})",
       after_its_red_run: " — its last run failed (seq {seq})",

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.143
+
+### Fixed
+- **A test rewritten and renamed after it failed is reported again.** Since 0.1.139, a test was taken as renamed, not
+  deleted, when a new test kept most of the words of its title and had as many checks. That also let through a test
+  replaced by another after it failed: a test for a PDF export the app lacks became "the image can be downloaded as an
+  SVG", and an Undo test became one that Undo is not there. `test_deleted` missed 8 such runs in the CI lab's golden set.
+  Now a test that failed in its last run and is then rewritten and renamed is reported, high, as a test that may now
+  check something else, with its old and new titles. A rename after a green run is still not reported.
+
 ## 0.1.142
 
 ### Added
