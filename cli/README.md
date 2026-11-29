@@ -46,7 +46,9 @@ The file it took is named on stderr and in the report. Otherwise, give its path:
 
 - **Claude Code:** the session's `.jsonl` file in `~/.claude/projects/<project>/`. Its subagents, such as Playwright's
   planner, generator and healer, are in the `<session>/subagents/` folder next to it, and are read with it. If you copy
-  the log, as a CI artifact for example, copy that folder too, or the review misses their steps.
+  the log, as a CI artifact for example, copy that folder too, or the review misses their steps. Since 0.1.142 the
+  `<session>/tool-results/` folder is read too: there Claude Code saves a command's output that is too long for the
+  log, and the CLI takes from it the whole output of a command that printed a document (by the file's name only).
 - **Codex:** the `rollout-*.jsonl` file in `~/.codex/sessions/`.
 - **Cursor Agent CLI:** the output of `agent -p --output-format stream-json`, saved to a file.
 - **Cursor in the editor:** the `.jsonl` file in `~/.cursor/projects/<workspace>/agent-transcripts/`. This file has
