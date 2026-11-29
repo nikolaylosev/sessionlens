@@ -335,6 +335,30 @@
       .toLowerCase();
   const sameFile = (a, b) => a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
 
+  /* The requirements of the specification the person's messages name by their IDs (0.1.142), or null when they name
+     none. The owner's DD-011 asked for three scenarios of a document of fourteen ("сценарии E2E-auth-01, -03, -08"),
+     and the eleven others were each "with no test", high. A key as namesKey reads it, an R ID as refs() does, and a
+     list that writes only the number after the first key: "E2E-auth-01, -03 и -08", "NAV-01, -02". Only IDs with a
+     mark of their own count (not the parser's R1…), and only the person's words. */
+  const MORE = /^(?:\s*(?:,|(?<!\p{L})(?:и|and)(?!\p{L})|&|\/)\s*-(\d{1,6}))+/u;
+  function askedIds(spec, events) {
+    const reqs = spec.requirements.filter((r) => !r.auto);
+    if (!reqs.length) return null;
+    let text = (events || [])
+      .filter((e) => e.kind === "user")
+      .map((e) => String(e.text || ""))
+      .join("\n");
+    // "E2E-auth-01, -03, -08" → "E2E-auth-01, E2E-auth-03, E2E-auth-08"
+    text = text.replace(new RegExp(KEY, "g"), (key, at, all) => {
+      const m = MORE.exec(all.slice(at + key.length));
+      if (!m) return key;
+      const base = key.replace(/\d+$/, "");
+      return key + " " + [...m[0].matchAll(/-(\d{1,6})/g)].map((d) => base + d[1]).join(" ");
+    });
+    const named = refs(text);
+    const asked = reqs.filter((r) => (KEY_ID.test(r.id) ? namesKey(r.id, text) : named.has(r.id.replace(/^.*\//, "")))).map((r) => r.id);
+    return asked.length ? asked : null;
+  }
   function coverage(spec, events, language) {
     const byFile = {};
     for (const e of events) if (e.new_content) byFile[e.file || T("in_msg")] = e.new_content;
@@ -365,7 +389,16 @@
       if (!r.length && !seeds.some((f) => sameFile(t.file, f))) unlinked.push(t);
       r.forEach((id) => covered[id].push(t.name));
     }
-    return { tests: all, covered, uncovered: ids.filter((id) => !covered[id].length), unlinked, hasIds: spec.requirements.some((r) => !r.auto) };
+    // the requirements the person asked for, when they named some (0.1.142): only those can be "with no test"
+    const asked = askedIds(spec, events);
+    return {
+      tests: all,
+      covered,
+      uncovered: ids.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
+      unlinked,
+      hasIds: spec.requirements.some((r) => !r.auto),
+      asked,
+    };
   }
 
   /* The specification the person named in their messages (0.1.139): a line with a word for it and a path, such as
