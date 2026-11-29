@@ -3,6 +3,12 @@
 ## 0.1.142
 
 ### Added
+- **Statistics in ⚙ Settings.** A new section shows the tokens for the period you pick (today, the last 7 or 30 days,
+  all time) in two tables. **SessionLens's requests:** each kind of request (semantic review, verification,
+  segmentation, Compress rules.md, Generate skill, Update a skill) by the model that answered, with the requests, input,
+  the part from the cache, output and failures. **Agent sessions:** the tokens of your imported sessions by model, from
+  their transcripts, by when the agent ran them, without the demo. A session that used two models is in both rows and
+  once in the total. Hover a number for the exact count. The section is read only while it is open.
 - **SessionLens counts the tokens of its own requests.** Each request to a model (semantic review, verification,
   segmentation, Compress rules.md, Generate skill, Update a skill) now keeps one line: when, what it was for, the
   provider and model, whether it answered, how long it took, and the tokens the answer reported (input, the part read

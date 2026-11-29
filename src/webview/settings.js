@@ -2,9 +2,9 @@
 /* SessionLens panel — the ⚙ Settings tab. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, T, applyTheme, esc, hostTheme, save, state } from "./common.js";
-import { curS, onGenChanged, sessionStore } from "./store.js";
+import { curS, isDemo, metas, onGenChanged, sessionStore } from "./store.js";
 import { renderList } from "./sessions.js";
-import { renderRaw, renderReview } from "./review.js";
+import { compact, renderRaw, renderReview } from "./review.js";
 import { renderCalLog } from "./calibration.js";
 
 // set in initSettings(), in the order the single app.js ran its statements
@@ -132,6 +132,18 @@ export function initSettings() {
   });
   $("#s-routes-d").addEventListener("toggle", async () => {
     state.settings.routesOpen = $("#s-routes-d").open;
+    await save();
+  });
+  // Statistics (0.1.142): read when it is opened, and again for another period
+  $("#s-stats-d").addEventListener("toggle", async () => {
+    if (state.settings.statsOpen === $("#s-stats-d").open) return;
+    state.settings.statsOpen = $("#s-stats-d").open;
+    renderStats();
+    await save();
+  });
+  $("#s-stats-period").addEventListener("change", async () => {
+    state.settings.statsPeriod = $("#s-stats-period").value;
+    renderStats();
     await save();
   });
   $("#s-hide-demo").addEventListener("change", async () => {
@@ -413,4 +425,105 @@ export function renderSettings() {
   $("#s-debug-model").checked = state.settings.debugModel === true;
   $("#s-addmodel-d").open = state.settings.addModelOpen === true;
   $("#s-routes-d").open = state.settings.routesOpen === true;
+  $("#s-stats-d").open = state.settings.statsOpen === true;
+  renderStats();
+}
+
+/* ---------- settings: Statistics (0.1.142) ----------
+   Two tables for the period picked: SessionLens's own requests to a model (the host's count, usage.js), by what they were
+   for and the model that answered; and the agents' sessions, by model, from each session's summary (Lens.sessionSummary
+   usage), by when the agent ran it. Read only while the section is open. */
+const STAT_PERIODS = ["today", "7", "30", "all"];
+export function statsPeriod() {
+  return STAT_PERIODS.includes(state.settings.statsPeriod) ? state.settings.statsPeriod : "30";
+}
+// the start of the period, in ms (0: all time); today is from the local midnight
+export function periodStart(period, now = Date.now()) {
+  if (period === "all") return 0;
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  if (period !== "today") d.setDate(d.getDate() - (Number(period) - 1));
+  return d.getTime();
+}
+const TASK_LABEL = {
+  review: "st_task_review",
+  verify: "st_task_verify",
+  segment: "st_task_segment",
+  compress: "st_task_compress",
+  skill: "st_task_skill",
+  "skill-update": "st_task_skill_update",
+};
+const num = (n) => `<td class="n" title="${esc(T("st_full", { n: (n || 0).toLocaleString("en-US") }))}">${compact(n)}</td>`;
+const tokenCells = (r) => num(r.input) + num(r.cached) + num(r.output);
+// head: the columns' strings; the ones from `numbers` on hold counts, right-aligned
+function statsTable(head, numbers, rows, total) {
+  const th = head.map((h, i) => `<th${i >= numbers ? ' class="n"' : ""}>${esc(T(h))}</th>`).join("");
+  return `<div class="stats-wrap"><table class="stats"><tr>${th}</tr>${rows.join("")}${total}</table></div>`;
+}
+// SessionLens's own requests: one row per task and model, then the total
+export function ownStatsHtml(res) {
+  const rows = (res && Array.isArray(res.rows) && res.rows) || [];
+  if (!rows.length) return `<p class="muted">${T("st_own_none")}</p>`;
+  const sum = { requests: 0, counted: 0, errors: 0, input: 0, cached: 0, output: 0 };
+  for (const r of rows) for (const k of Object.keys(sum)) sum[k] += r[k] || 0;
+  const model = (r) => esc(((LensAI.PROVIDERS[r.provider] || {}).label || r.provider) + (r.model ? " · " + r.model : ""));
+  const line = (r) =>
+    `<tr><td>${esc(T(TASK_LABEL[r.task] || "st_task_other"))}</td><td>${model(r)}</td><td class="n">${r.requests}</td>${tokenCells(r)}<td class="n">${r.errors || ""}</td></tr>`;
+  const total = `<tr class="total"><td>${T("st_total")}</td><td></td><td class="n">${sum.requests}</td>${tokenCells(sum)}<td class="n">${sum.errors || ""}</td></tr>`;
+  const notes = [
+    res.first ? T("st_own_since", { d: String(res.first).slice(0, 10) }) : "",
+    sum.requests - sum.counted - sum.errors > 0 ? T("st_own_uncounted", { n: sum.requests - sum.counted - sum.errors }) : "",
+  ].filter(Boolean);
+  return (
+    statsTable(["st_task", "st_model", "st_requests", "st_input", "st_cached", "st_output", "st_errors"], 2, rows.map(line), total) +
+    (notes.length ? `<p class="muted">${esc(notes.join(" "))}</p>` : "")
+  );
+}
+/* The agents' sessions by model, from their summaries: a session with two models is in both rows, and once in the
+   total. since: the start of the period (ms), by when the agent ran the session (or its import, for a transcript with
+   no times). */
+export function sessionStats(list, since) {
+  const by = new Map();
+  const total = { sessions: 0, input: 0, cached: 0, output: 0 };
+  let without = 0;
+  for (const m of list) {
+    if (isDemo(m)) continue;
+    const t = Date.parse(m.started || m.created || "");
+    if (since && !(t >= since)) continue;
+    const u = m.usage;
+    if (!u) {
+      without++;
+      continue;
+    }
+    total.sessions++;
+    for (const k of ["input", "cached", "output"]) total[k] += u[k] || 0;
+    const models = Object.entries(u.byModel || {});
+    for (const [model, b] of models.length ? models : [["", u]]) {
+      const r = by.get(model) || { model, sessions: 0, input: 0, cached: 0, output: 0 };
+      r.sessions++;
+      for (const k of ["input", "cached", "output"]) r[k] += b[k] || 0;
+      by.set(model, r);
+    }
+  }
+  return { rows: [...by.values()].sort((a, b) => b.input + b.output - (a.input + a.output)), total, without };
+}
+export function sessionStatsHtml(st) {
+  const notes = st.without ? `<p class="muted">${T("st_sessions_without", { n: st.without })}</p>` : "";
+  if (!st.rows.length) return `<p class="muted">${T("st_sessions_none")}</p>` + notes;
+  const line = (r) => `<tr><td>${esc(r.model || T("st_no_model"))}</td><td class="n">${r.sessions}</td>${tokenCells(r)}</tr>`;
+  const total = `<tr class="total"><td>${T("st_total")}</td><td class="n">${st.total.sessions}</td>${tokenCells(st.total)}</tr>`;
+  return statsTable(["st_model", "st_sessions", "st_input", "st_cached", "st_output"], 1, st.rows.map(line), total) + notes;
+}
+let statsTicket = 0;
+export async function renderStats() {
+  if (!$("#s-stats-d").open) return;
+  const period = statsPeriod();
+  $("#s-stats-period").value = period;
+  const since = periodStart(period);
+  $("#s-stats-sessions").innerHTML = sessionStatsHtml(sessionStats(metas(), since));
+  const ticket = ++statsTicket;
+  $("#s-stats-own").innerHTML = `<p class="muted">${T("st_loading")}</p>`;
+  const res = window.__slUsageSummary ? await window.__slUsageSummary(since) : null;
+  if (ticket !== statsTicket) return; // another period was picked meanwhile
+  $("#s-stats-own").innerHTML = res && res.error ? `<p class="muted">${esc(res.error)}</p>` : ownStatsHtml(res);
 }

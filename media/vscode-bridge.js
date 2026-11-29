@@ -167,6 +167,8 @@
   // line for the host's Output channel (numbers and names only, see validate.js).
   window.__slPageReady = () => call("page:ready", {});
   window.__slLogTiming = (event, profile, ms, events) => call("log:timing", { event, profile, ms, events });
+  // 0.1.142: SessionLens's own requests since `since` (ms), added up by task and model → { rows, first }
+  window.__slUsageSummary = (since) => call("usage:summary", { since });
   /* 0.1.141: one event for the developer's log (kinds: validate.js DEV_KINDS); nothing is sent while it is off. The
      page's own errors go there too, so a failure that showed nothing is in the log. */
   window.__slDevLog = (kind, data) => (window.SL_DEV_LOG ? call("dev:event", { kind, data: data || {} }) : Promise.resolve(false));

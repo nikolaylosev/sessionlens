@@ -298,7 +298,7 @@ Message types (validated by `VALIDATORS` in `validate.js`):
 
 | Group | Types |
 |---|---|
-| Lifecycle | `page:ready`, `panel:close`, `tab:active`, `log:timing` |
+| Lifecycle | `page:ready`, `panel:close`, `tab:active`, `log:timing`, `dev:event` (0.1.141), `usage:summary` (0.1.142) |
 | Storage | `storage:get`, `storage:set` (only the keys in `STORAGE_KEYS`) |
 | Sessions | `session:list`, `session:get`, `session:put`, `session:delete`, `session:clear`, `session:open` |
 | Files and OS | `open:transcript`, `cursor:log` (the Cursor hook's log of one chat, by its id, 0.1.130), `save:file`, `save:folder-files` (a generated skill's files, inside the folder the user picked), `clipboard:write`, `settings:open` |
@@ -385,6 +385,7 @@ classDiagram
     agent
     project
     group
+    usage
     checkStats
     sourceStats
     confirmed

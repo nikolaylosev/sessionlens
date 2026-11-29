@@ -165,6 +165,16 @@
   <label style="display:block;margin-top:8px"><input id="s-lint" type="checkbox" checked> <span data-i18n="lint_on"></span></label>
   <label style="display:block;margin-top:8px"><input id="s-verify" type="checkbox" checked> <span data-i18n="s_verify"></span></label>
   <div class="row actions"><button class="btn" id="s-save" data-i18n="s_save"></button><span id="s-status" class="muted"></span></div>
+  <details class="sec-d" id="s-stats-d">
+    <summary class="h2" data-i18n="s_stats"></summary>
+    <label><span data-i18n="s_stats_period"></span> <select id="s-stats-period"><option value="today" data-i18n="s_stats_today"></option><option value="7" data-i18n="s_stats_7"></option><option value="30" data-i18n="s_stats_30"></option><option value="all" data-i18n="s_stats_all"></option></select></label>
+    <h3 data-i18n="s_stats_own"></h3>
+    <p class="muted" data-i18n="s_stats_own_sub"></p>
+    <div id="s-stats-own"></div>
+    <h3 data-i18n="s_stats_sessions"></h3>
+    <p class="muted" data-i18n="s_stats_sessions_sub"></p>
+    <div id="s-stats-sessions"></div>
+  </details>
   <h2 data-i18n="s_schema"></h2>
   <p class="muted" data-i18n="s_schema_sub"></p>
   <label style="display:block;margin-top:14px"><input id="s-hide-demo" type="checkbox"> <span data-i18n="s_hide_demo"></span></label>

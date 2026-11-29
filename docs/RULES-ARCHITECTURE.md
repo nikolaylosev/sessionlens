@@ -1236,8 +1236,13 @@ once at `open()`. Schema 4 also has `group`, the session's own group for "My gro
 session's `group` field, one line, at most 60 characters, `""` for none. A summary written before it has none, and no
 session had a group then, so it needs no rebuild.
 
+Since v0.1.142 the summary is `schema: 5` and has `usage`, the session's tokens for Settings → Statistics:
+`{ input, cached, cacheWrite, output, byModel: { model: { input, cached, cacheWrite, output } } }` from the session's
+`usage` (`Lens.usageOf`), at most 20 models, or `null` for a session with none. A summary of schema 4 is rebuilt once at
+`open()`.
+
 `<name> = fileNameFor(id)`: the id itself if it matches `^[A-Za-z0-9_-]{1,64}$`, otherwise `h-` and the 32 hex characters of
-`sha256(id)`. The summary: `id, name, task, profile, created, started, reviewed, specN, verdict, findingsCount, hiddenCount, verdictsCount, openCount, agent, project, group,
+`sha256(id)`. The summary: `id, name, task, profile, created, started, reviewed, specN, verdict, findingsCount, hiddenCount, verdictsCount, openCount, agent, project, group, usage,
 checkStats { check: { total, ok, fp } }, sourceStats { check: { source: { total, ok, fp } } }, confirmed [{ key, check, seq, message ≤90, snippet ≤140, note }]` — everything that
 Calibration, Rules, `effect()`, the profile drop-down and the Sessions tree used to take from full sessions. The summary
 is computed by the **host** from the session's content; only `analyzedGen` is taken from the message (its format is checked).

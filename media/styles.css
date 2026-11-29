@@ -99,3 +99,4 @@ pre{background:var(--soft);padding:8px;border-radius:4px;white-space:pre-wrap;fo
 /* phase 7: what the selected profile checks (under the Profile list) */
 .pinfo{text-align:left;font-size:12px;margin:0 0 8px}.pinfo .pi-sum{color:var(--muted)}.pinfo details{margin:4px 0}.pinfo summary{font-weight:600}
 .pi-l{margin:4px 0;padding-left:16px}.pi-l li{margin:2px 0}.pi-k{color:var(--muted)}.pi-g{margin:6px 0}.pi-g code{display:inline-block;margin:1px 2px 1px 0}.pi-c.off{opacity:.5;text-decoration:line-through}
+#s-stats-d h3{font-size:13px;margin:12px 0 2px}.stats-wrap{overflow-x:auto}.stats td.n,.stats th.n{text-align:right;white-space:nowrap}.stats tr.total td{font-weight:600}

@@ -5280,7 +5280,20 @@
       checkStats,
       sourceStats,
       confirmed,
+      usage: summaryUsage(s.usage),
     };
+  }
+  /* 0.1.142: a session's tokens in its summary, for Settings → Statistics (the agents' tokens by model) without reading
+     every session: the totals and each model's, as Lens.usageOf gave them; null for a session with none. */
+  function summaryUsage(u) {
+    if (!u || typeof u !== "object") return null;
+    const n = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : 0);
+    const four = (x) => ({ input: n(x.input), cached: n(x.cached), cacheWrite: n(x.cacheWrite), output: n(x.output) });
+    const byModel = {};
+    for (const [m, b] of Object.entries(u.byModel && typeof u.byModel === "object" ? u.byModel : {}).slice(0, 20))
+      if (b && typeof b === "object") byModel[String(m).slice(0, 100)] = four(b);
+    const out = Object.assign(four(u), { byModel });
+    return out.input || out.output ? out : null;
   }
 
   /* Phase 6: what a session is called everywhere (tab title, Sessions tree, Open session…, the panel's list and header).

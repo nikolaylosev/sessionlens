@@ -15,7 +15,7 @@ const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
 const { createStore } = require("./store.js");
 const DevLog = require("./devlog.js");
-const { createUsageLog, KEEP_MONTHS } = require("./usage.js");
+const { createUsageLog, summarize: summarizeUsage, KEEP_MONTHS } = require("./usage.js");
 
 // The page's own scripts (after vscode-bridge.js, inserted separately below).
 const SCRIPT_FILES = [
@@ -917,6 +917,10 @@ function wireMessages(
       } else if (msg.type === "tab:active") {
         reply(true);
         setActiveTab((msg.payload && msg.payload.tab) || "");
+      } else if (msg.type === "usage:summary") {
+        // Settings → Statistics (0.1.142): the requests since a time, added up; first: when the oldest of them was made
+        const list = host.usage ? await host.usage.entries({ since: msg.payload.since || 0 }) : [];
+        reply({ rows: summarizeUsage(list), first: list.length ? list[0].t : null });
       } else if (msg.type === "dev:event") {
         reply(true);
         devEvent(where, msg.payload.kind, msg.payload.data);
