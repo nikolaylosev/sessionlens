@@ -303,6 +303,7 @@
       cov_requirement: "requirement",
       cov_tests: "tests",
       cov_unlinked: "No requirement reference",
+      cov_not_asked: "not asked in the task",
       cov_no_ids:
         "These requirements have no IDs, so no test can name one: their coverage is not checked, and no finding is made about it. To check it, number them R1., R2. … and name the ID in each test's title or in a comment above it.",
       no_readable_tests:

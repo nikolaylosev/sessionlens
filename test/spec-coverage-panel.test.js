@@ -28,22 +28,23 @@ test('closes the search overlay', async ({ page }) => {
   await expect(page.getByRole('textbox')).toBeHidden();
 });
 `;
-const TRANSCRIPT = [
-  { type: "user", message: { role: "user", content: "Write the search tests" } },
-  {
-    type: "assistant",
-    message: { role: "assistant", content: [{ type: "tool_use", id: "w", name: "Write", input: { file_path: SPEC_FILE, content: CODE } }] },
-  },
-  { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w", content: "ok" }] } },
-]
-  .map((l) => JSON.stringify(l))
-  .join("\n");
+const transcript = (ask) =>
+  [
+    { type: "user", message: { role: "user", content: ask } },
+    {
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "tool_use", id: "w", name: "Write", input: { file_path: SPEC_FILE, content: CODE } }] },
+    },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w", content: "ok" }] } },
+  ]
+    .map((l) => JSON.stringify(l))
+    .join("\n");
 
-async function tabWithSpec(spec) {
+async function tabWithSpec(spec, ask = "Write the search tests") {
   const host = bootHost({ globalState: { settings: { profile: "qa-ts", rulesTarget: "claude", modelPool: [], defaultModelId: null, lint: false } } });
   const sb = await openPage(host);
   await sb.ready();
-  sb.document.querySelector("#paste").value = TRANSCRIPT;
+  sb.document.querySelector("#paste").value = transcript(ask);
   sb.document.querySelector("#paste-name").value = "search";
   click(sb, "#paste-go");
   await until(() => puts(sb).length);
@@ -87,5 +88,12 @@ test("a specification with IDs: as before, an uncovered requirement in red and t
   assert.equal(r.count, "(2 requirements)");
   assert.deepEqual(r.note, ["No requirement reference: closes the search overlay"]);
   assert.deepEqual(r.cells, ["yes:opens the search overlay", "no:none"]);
+  assert.deepEqual(r.findings, ["spec_uncovered", "test_without_requirement"]);
+});
+
+// 0.1.142: the task asked for some of the requirements; the others are no gap
+test("a task that names some requirements: the others are not asked, not uncovered", async () => {
+  const r = await tabWithSpec("R1. Open the search overlay\nR2. Close the search overlay\nR3. Clear the query", "Write the search tests for R1 and R3");
+  assert.deepEqual(r.cells, ["yes:opens the search overlay", ":not asked in the task", "no:none"]);
   assert.deepEqual(r.findings, ["spec_uncovered", "test_without_requirement"]);
 });

@@ -55,6 +55,10 @@
   `test.describe('E2E-auth-01. Login and logout', …)`, or under a comment right above the block that names the ID,
   now covers that requirement, as when the test's own title names it. Before, a suite that named its IDs only on the
   block had every requirement "with no test" and every test "with no requirement".
+- **Only the requirements the task asked for can be missing a test.** When your messages name some of the
+  specification's IDs ("scenarios E2E-auth-01, -03, -08", "R1 and R3"), "Requirement … has no test" is reported only
+  for those, and the coverage table shows the others as "not asked in the task". Before, a document of fourteen test
+  cases taken for a task that asked for three gave eleven high findings for scenarios nobody asked for.
 
 ## 0.1.141
 

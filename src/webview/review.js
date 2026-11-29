@@ -670,7 +670,14 @@ export function renderCoverage(s) {
   el.innerHTML = `${ids ? "" : `<p class="muted">${T("cov_no_ids")}</p>`}<table class="cov"><tr><th>ID</th><th>${T("cov_requirement")}</th><th>${T("cov_tests")}</th></tr>${spec.requirements
     .map((r) => {
       const t = c.covered[r.id] || [];
-      const cell = t.length ? ["yes", esc(t.join(", "))] : ids ? ["no", T("md_none")] : ["", "—"];
+      // a requirement the task did not ask for, when it asked for some, is no gap (0.1.142)
+      const cell = t.length
+        ? ["yes", esc(t.join(", "))]
+        : !ids
+          ? ["", "—"]
+          : Array.isArray(c.asked) && !c.asked.includes(r.id)
+            ? ["", T("cov_not_asked")]
+            : ["no", T("md_none")];
       return `<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
     })
     .join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;

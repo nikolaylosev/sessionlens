@@ -283,6 +283,7 @@ var require_i18n = __commonJS({
           cov_requirement: "requirement",
           cov_tests: "tests",
           cov_unlinked: "No requirement reference",
+          cov_not_asked: "not asked in the task",
           cov_no_ids: "These requirements have no IDs, so no test can name one: their coverage is not checked, and no finding is made about it. To check it, number them R1., R2. … and name the ID in each test's title or in a comment above it.",
           no_readable_tests: "Coverage is not computed: SessionLens cannot find tests in the files of this session for this profile. The profile's details under Profile list the file types it reads.",
           user: "User",
