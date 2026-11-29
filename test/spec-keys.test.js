@@ -128,3 +128,42 @@ test("a heading that starts with an ID is a requirement: a document of test case
   // a heading with no ID is still a section: the requirements under it count
   assert.deepEqual(ids("## Requirements\n- NAV-01: The menu opens\n### Notes\n- just a note\n"), ["NAV-01 | The menu opens"]);
 });
+
+/* 0.1.142: a key with a part in the middle, of letters first. The owner's DD-011 wrote its test cases as
+   "### E2E-auth-01. Вход по паролю и выход", and the spec read 62 lines with no ID. */
+test("a key with a middle part: in the spec, and named by a test as written or as a name writes it", () => {
+  assert.deepEqual(
+    ids(
+      [
+        "## Сценарии",
+        "### E2E-auth-01. Вход по паролю и выход",
+        "1. открыть /login",
+        "### E2E-auth-02. Неверный пароль",
+        "- PROJ-API-12: An API key",
+        "| E2E-auth-01 | Вход | да |",
+      ].join("\n"),
+    ),
+    ["E2E-auth-01 | Вход по паролю и выход", "E2E-auth-02 | Неверный пароль", "PROJ-API-12 | An API key"],
+  );
+  // not a key: a middle part of digits first, a lowercase first part, no number at the end, no mark after it
+  for (const text of ["## Notes\n- ISO-8601-1: dates\n", "## Notes\n- Content-Type-2: x\n", "## Notes\n- E2E-auth: login\n", "## Notes\n- E2E-auth-01 login\n"])
+    assert.deepEqual(
+      LensSpec.parse(text).requirements.filter((r) => !r.auto),
+      [],
+      text,
+    );
+  const spec = "### E2E-auth-01. Вход\n### E2E-auth-03. Код приложения\n### PROJ-API-12. Ключ\n";
+  const ts = [
+    "test('E2E-auth-01: вход и выход', async () => {});",
+    "// e2e_auth_03",
+    "test('код приложения', async () => {});",
+    "test('[proj api 12] ключ', async () => {});",
+    "test('E2E-auth-010 и XE2E-auth-01 — не они', async () => {});",
+  ].join("\n");
+  assert.deepEqual(covered(spec, "e2e/auth.spec.ts", ts, "typescript"), {
+    "E2E-auth-01": ["E2E-auth-01: вход и выход"],
+    "E2E-auth-03": ["код приложения"],
+    "PROJ-API-12": ["[proj api 12] ключ"],
+  });
+  assert.deepEqual(covered(spec, "tests/test_auth.py", "def test_e2eauth03_code():\n    assert 1\n", "python")["E2E-auth-03"], ["test_e2eauth03_code"]);
+});

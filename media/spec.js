@@ -10,8 +10,10 @@
   const clip = (t, n) => (typeof Lens !== "undefined" ? Lens : require("./lens.js")).clip(t, n);
   /* A requirement's ID: R1 / S1 (TASK-1/R1), or since 0.1.130 a key as a test management tool gives it: NAV-01, REQ-12,
      CIP-T123 (Zephyr), US-45. A key needs a mark after it (. : ) or a dash), not only a space: "UTF-8 encoding is used"
-     and "ISO-8601 dates" are text, not requirements; in a section headed as requirements a space is enough (KEY_IN_REQ). */
-  const KEY = "[A-Z][A-Z0-9]{1,9}-[A-Z]{0,3}\\d{1,6}";
+     and "ISO-8601 dates" are text, not requirements; in a section headed as requirements a space is enough (KEY_IN_REQ).
+     Since 0.1.142 a key may have a part in the middle, of letters first: E2E-auth-01 (the owner's DD-011, "### E2E-auth-01.
+     Вход по паролю и выход", read as 62 lines with no ID), PROJ-API-12. */
+  const KEY = "[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\\d{1,6}";
   const ID_RE = new RegExp(
     String.raw`^\s*(?:[-*]\s*|\d+[.)]\s*|#{1,4}\s*)?(?:((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3})[.:)\s]|(` + KEY + String.raw`)(?:[.:)]|\s+[—–-]\s))\s*(.+)$`,
   );
@@ -250,12 +252,14 @@
   }
 
   /* Whether a test's title or comment names a key (0.1.130): NAV-01 as written, or the way a name has to write it,
-     nav_01 or NAV01, in any case; not inside a word or a longer number (NAV-010, XNAV-01) */
+     nav_01 or NAV01, in any case; not inside a word or a longer number (NAV-010, XNAV-01). A key's middle part the same
+     way (0.1.142): E2E-auth-01, e2e_auth_01, E2EAUTH01. */
   const KEY_ID = new RegExp("^" + KEY + "$");
   function namesKey(id, text) {
-    const m = /^([A-Z][A-Z0-9]*)-([A-Z]*)(\d+)$/.exec(id);
+    const m = /^([A-Z][A-Z0-9]*)(?:-([A-Za-z][A-Za-z0-9]*))?-([A-Z]*)(\d+)$/.exec(id);
     if (!m) return false;
-    return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${m[2]}${m[2] ? "[-_]?" : ""}${m[3]}(?!\\d)`, "i").test(text || "");
+    const mid = m[2] ? m[2] + "[-_ ]?" : "";
+    return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i").test(text || "");
   }
 
   /* A test made in a loop over the cases (0.1.130): test(`${item.id}: …`) inside for (const item of LINKS) or
