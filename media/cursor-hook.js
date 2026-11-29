@@ -34,6 +34,7 @@ var require_i18n = __commonJS({
           focused: "{file}: focused test “{line}” — only it runs, the rest of the suite is silently skipped",
           debug_leftover: "{file}: debugging left in the test “{line}”",
           test_deleted_msg: "{file}: {n} {n|test|tests} deleted: {names}{after}",
+          test_replaced_msg: "{file}: {n} {n|test|tests} rewritten and renamed, so {n|it|they} may now check something else: {names}{after}",
           test_file_deleted_msg: "{file}: test file deleted{after}",
           after_red_run: " — right after a failing run (seq {seq})",
           after_its_red_run: " — its last run failed (seq {seq})",
@@ -4529,12 +4530,27 @@ var require_lens = __commonJS({
             const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
             const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
             const retitled = /* @__PURE__ */ new Set();
+            const replaced = [];
             const gone = removed.filter((k) => {
               const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
               if (to) retitled.add(to);
+              if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
               return !to;
             });
             if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, void 0, ownRedRun(e.file, e.seq, gone));
+            if (replaced.length)
+              push(
+                "test_replaced_msg",
+                e.file,
+                e.seq,
+                replaced.map(([a, b]) => `${a} → ${b}`),
+                void 0,
+                ownRedRun(
+                  e.file,
+                  e.seq,
+                  replaced.map(([a]) => a)
+                )
+              );
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
           for (const e of ev) {
@@ -5467,7 +5483,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.142";
+      const ANALYSIS_VERSION = "0.1.143";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
