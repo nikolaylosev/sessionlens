@@ -51,6 +51,10 @@
   `PROJ-API-12` was read as lines with no ID, so its coverage could not be checked. Now such an ID is a requirement's
   ID like `NAV-01`, in a heading (`### E2E-auth-01. Login and logout`) or on a line, and a test names it as written or
   as a name has to write it (`e2e_auth_01`).
+- **A test in a describe block covers what the block names.** In a TypeScript or JavaScript file, a test inside
+  `test.describe('E2E-auth-01. Login and logout', …)`, or under a comment right above the block that names the ID,
+  now covers that requirement, as when the test's own title names it. Before, a suite that named its IDs only on the
+  block had every requirement "with no test" and every test "with no requirement".
 
 ## 0.1.141
 

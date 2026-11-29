@@ -209,6 +209,34 @@
     if (start === end) return [body, ""];
     return [lines.slice(0, start).join("\n") + (start ? "\n" : ""), lines.slice(start, end).join("\n") + "\n"];
   }
+  /* The describe blocks of a TypeScript or JavaScript file (0.1.142): their title and the comment right above them, a
+     JSDoc block or // lines, with the span of the call. A test inside one names what they name: the owner's DD-011 put
+     its IDs only there (test.describe('E2E-auth-01. Вход по паролю и выход', …) under a JSDoc "E2E-auth-01. …"), and
+     its tests' own titles have none. → [{ from, to, text }] */
+  const DESCRIBE = /(?<![\w.$])(?:test\.)?(?:describe|context)(?:\.(?:only|skip|fixme|serial|parallel))?\s*\(\s*(['"`])((?:(?!\1)[^\\\n]|\\.)+)\1/g;
+  function closeParen(code, open) {
+    let depth = 0;
+    for (let i = open; i < code.length; i++) {
+      const c = code[i];
+      if (c === "/" && code[i + 1] === "/") i = code.indexOf("\n", i) < 0 ? code.length : code.indexOf("\n", i);
+      else if (c === "/" && code[i + 1] === "*") i = code.indexOf("*/", i + 2) < 0 ? code.length : code.indexOf("*/", i + 2) + 1;
+      else if (c === "'" || c === '"' || c === "`") {
+        for (i++; i < code.length && code[i] !== c; i++) if (code[i] === "\\") i++;
+      } else if (c === "(") depth++;
+      else if (c === ")" && !--depth) return i;
+    }
+    return code.length;
+  }
+  function describes(code) {
+    const out = [];
+    for (const m of code.matchAll(DESCRIBE)) {
+      // only the comment that ends right above it: a block with no other block's end in it, or // lines
+      const before = code.slice(Math.max(0, m.index - 3000), m.index);
+      const lead = (/(?:\/\*(?:(?!\*\/)[\s\S])*\*\/|(?:(?<=^|\n)[ \t]*\/\/[^\n]*\n)+)\s*$/.exec(before) || [""])[0];
+      out.push({ from: m.index, to: closeParen(code, code.indexOf("(", m.index)), text: lead + " " + m[2] });
+    }
+    return out;
+  }
   function extract(code, x) {
     if (x === "robot") return robotTests(code);
     const rx = EXTRACT[x];
@@ -227,6 +255,10 @@
       const doc = (body.match(/^\s*(?:"""|''')([\s\S]*?)(?:"""|''')/) || [])[1] || "";
       out.push({ name, header: lead + " " + name + " " + doc + " " + body.split("\n").slice(0, 3).join(" "), body, at: m.index });
     });
+    if (x === "typescript") {
+      const groups = describes(code);
+      for (const t of out) for (const g of groups) if (t.at > g.from && t.at < g.to) t.header += " " + g.text;
+    }
     return out;
   }
   function tests(code, language, file) {
