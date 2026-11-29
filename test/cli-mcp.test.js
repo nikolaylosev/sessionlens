@@ -76,6 +76,9 @@ test("the handshake: the client's protocol version when the server speaks it, el
   assert.deepEqual(init.result.capabilities, { tools: { listChanged: false } });
   assert.equal(init.result.serverInfo.name, "sessionlens");
   assert.match(init.result.instructions, /in your own words/);
+  // block says what to do (30.11): return the work when the specification requires the test, else ask a person
+  assert.match(init.result.instructions, /block: do not accept the work as it is\. Return it to the agent when a requirement of the specification/);
+  assert.match(init.result.instructions, /no specification, or it does not say, hand the question to a person/);
   const old = await s.handle({ jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2024-11-05" } });
   assert.equal(old.result.protocolVersion, "2024-11-05");
   const unknown = await s.handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "1999-01-01" } });
@@ -87,6 +90,7 @@ test("the handshake: the client's protocol version when the server speaks it, el
     ["submit_session", "rules"],
   );
   for (const t of list.result.tools) assert.equal(t.inputSchema.type, "object");
+  assert.match(list.result.tools[0].description, /block \(do not accept as it is: return it when the specification requires the test, else ask a person\)/);
   assert.deepEqual(await s.handle({ jsonrpc: "2.0", id: 5, method: "ping" }), { jsonrpc: "2.0", id: 5, result: {} });
 
   // a notification and a client's response get no answer; an unknown method, an unknown tool, a message that is not one do

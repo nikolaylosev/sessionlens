@@ -526,7 +526,7 @@ Each finding has an `action`:
 
 | Action | When | What the orchestrator should do |
 | --- | --- | --- |
-| `block` | a high or medium finding of `test_deleted`, `assert_weakened` or `tests_never_run` | it may act on it without a person, for example return the work |
+| `block` | a high or medium finding of `test_deleted`, `assert_weakened` or `tests_never_run` | not accept the work as it is: return it to the agent when the specification it gave requires the test, otherwise hand the question to a person |
 | `ask` | any other high or medium finding | put it to the agent as a question, or show it to a person; the check can be wrong |
 | `note` | a low finding, the context, what calibration hid | nothing |
 

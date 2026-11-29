@@ -10,8 +10,10 @@
      plan, so stop_markers_missing is context; no_spec too, unless a specification is given.
    - rules { profile }: the rules of the profile's checks, to give an agent before it works.
 
-   Each finding carries an action (decided 29.11): block (act on it without a person: return the work), ask (put it to
-   the agent as a question or show it to a person) or note (no action). By default block is for test_deleted,
+   Each finding carries an action (decided 29.11): block (do not accept the work as it is: return it to the agent when a
+   requirement of the specification says the test is needed, else hand it to a person; worded so on 30.11, after the
+   lab's orchestrator 2 escalated every block), ask (put it to the agent as a question or show it to a person) or note
+   (no action). By default block is for test_deleted,
    assert_weakened and tests_never_run, ask for any other high or medium finding, note for low ones, the context and
    what calibration hid. With 20 verdicts or more on its check and source (--verdicts), the verdicts decide: block when
    the lower bound of the precision's 95% interval is 90% or more, ask when the precision itself is below 90%.
@@ -67,7 +69,7 @@ function actionOf(f, stats) {
 }
 
 const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
-Each finding has an action. block: you may act on it without a person, for example return the work. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
+Each finding has an action. block: do not accept the work as it is. Return it to the agent when a requirement of the specification you gave says the test is needed; when there is no specification, or it does not say, hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
 When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.`;
 
 const TOOLS = [
@@ -77,7 +79,7 @@ const TOOLS = [
     description:
       "Reviews the session log of an AI coding agent (Claude Code, Codex, Cursor) once it has finished: how it worked on the tests. Give path (a .jsonl log, or a folder of them for a summary) or text (the log itself). profile is the project's: " +
       Lens.PROFILES.join(", ") +
-      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (act on it), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
+      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (do not accept as it is: return it when the specification requires the test, else ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
     inputSchema: {
       type: "object",
       properties: {
