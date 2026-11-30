@@ -184,7 +184,7 @@ verdicts on a session handed to the editor's panel. `rules` returns the rules of
 0.1.145 and may still change. To connect it to Claude Code:
 
 ```bash
-claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
+claude mcp add sessionlens -- npx -y sessionlens-cli@latest mcp --profile qa-ts
 ```
 
 The setup for Cursor, Codex and the Agent SDK, where each worker's log is and what to tell the orchestrator are in the

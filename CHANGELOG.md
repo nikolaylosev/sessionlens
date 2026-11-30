@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.146
+
+### Fixed
+- **The MCP server is started with `sessionlens-cli@latest`.** The setup in the readme, docs/CLI.md and the npm page
+  said `npx -y sessionlens-cli mcp`. Without a version, npx runs the copy of `sessionlens-cli` in its cache, and on a
+  machine that ran the CLI before 0.1.145 that copy has no `mcp` command: `claude mcp list` said `Failed to connect`.
+  The commands now say `sessionlens-cli@latest`, and docs/CLI.md says why.
+
 ## 0.1.145
 
 ### Added (experimental: the MCP server's tools and fields may still change)

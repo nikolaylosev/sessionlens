@@ -638,7 +638,7 @@ gets the verdict back, with an action for each finding: **block** (do not accept
 ask a person), **ask** or **note**. To connect it to Claude Code:
 
 ```
-claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
+claude mcp add sessionlens -- npx -y sessionlens-cli@latest mcp --profile qa-ts
 ```
 
 When a person must decide, the orchestrator hands the session to this panel: it shows up under **From orchestrator**,

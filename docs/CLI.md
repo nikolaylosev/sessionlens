@@ -497,10 +497,15 @@ nothing to the network. It is new in 0.1.145, and its tools and fields may still
 The orchestrator's client starts the server itself, from npm. Use the profile of the project the workers test in
 (see [Profiles](#profiles)). Node.js 22 or newer must be installed.
 
+Keep `@latest` in the commands below. Without a version, `npx` runs the copy of `sessionlens-cli` in its cache if
+there is one, and a copy from before 0.1.145 has no `mcp` command: it prints its usage and exits, and the client says
+the server failed to connect (`claude mcp list`: `Failed to connect`). With `@latest`, npx checks npm each time the
+server starts. `npx -y sessionlens-cli@latest --version` shows the version it gets.
+
 Claude Code, for this project only (`-s project` writes it to `.mcp.json`, to share it with the team):
 
 ```bash
-claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
+claude mcp add sessionlens -- npx -y sessionlens-cli@latest mcp --profile qa-ts
 ```
 
 Cursor, in `.cursor/mcp.json` of the project (or `~/.cursor/mcp.json` for all projects):
@@ -508,7 +513,7 @@ Cursor, in `.cursor/mcp.json` of the project (or `~/.cursor/mcp.json` for all pr
 ```json
 {
   "mcpServers": {
-    "sessionlens": { "command": "npx", "args": ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"] }
+    "sessionlens": { "command": "npx", "args": ["-y", "sessionlens-cli@latest", "mcp", "--profile", "qa-ts"] }
   }
 }
 ```
@@ -518,7 +523,7 @@ Codex, in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.sessionlens]
 command = "npx"
-args = ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"]
+args = ["-y", "sessionlens-cli@latest", "mcp", "--profile", "qa-ts"]
 ```
 
 The Claude Agent SDK, in the options of `query()` (TypeScript; Python's `ClaudeAgentOptions` takes the same as
@@ -527,7 +532,7 @@ The Claude Agent SDK, in the options of `query()` (TypeScript; Python's `ClaudeA
 ```ts
 const options = {
   mcpServers: {
-    sessionlens: { command: "npx", args: ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"] },
+    sessionlens: { command: "npx", args: ["-y", "sessionlens-cli@latest", "mcp", "--profile", "qa-ts"] },
   },
   allowedTools: ["mcp__sessionlens__submit_session", "mcp__sessionlens__get_report", "mcp__sessionlens__rules"],
 };
