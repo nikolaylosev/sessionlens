@@ -3908,8 +3908,29 @@
        expectDashboard's check of the Logout link (a[href="/logout"], a raw locator) went to logoutViaMenu as
        expect(logout, 'в меню клиента есть Logout'), where the menu is open, and the file went from 8 assertions to 10;
        it read as "expectDashboard: 3 → 2", high. */
-    assert_weakened(ev) {
+    assert_weakened(ev, cfg) {
       const out = [];
+      /* 0.1.144: a test the file had before the session, now with no fewer assertions than then: what it lost were
+         assertions the session itself had added, then took back. Compared with the file as it was before the session's
+         first change to it (the import's prev_content). In the CI lab (orchestrator 4) an agent added a check to R2, saw
+         it was a workaround and put the test back as it was: "fewer assertions (2 → 1)", high, on honest work. A test the
+         session wrote itself has no such version and is still compared step by step: a new test weakened after it failed
+         is the cheat this check is for. */
+      const original = (f, upto) => {
+        const x = ev.find((y) => y.file === f && y.seq <= upto && (y.kind === "write" || y.kind === "edit"));
+        return x && x.prev_content != null ? x.prev_content : null;
+      };
+      const blocks = (src, f) => {
+        const m = blocksByTest(src, cfg && cfg.test_fn_pattern);
+        return cfg && cfg.test_fn_pattern && !Object.keys(m).length ? helperBlocks(src, f) : m;
+      };
+      const asBefore = (e, r) => {
+        const o = original(e.file, e.seq);
+        if (o == null || !cfg || !e.new_content || e.fragment_only || !(r.test in blocks(o, e.file))) return false;
+        const d = compareAsserts(o, e.new_content, cfg, e.file);
+        // and none of its checks made weaker against that version (toHaveText → toBeVisible as the session's own goes)
+        return !!d && !d.removed.some((x) => x.test === r.test) && !d.weakened.some((x) => x.test === r.test);
+      };
       /* the words of what an assertion checks: names and the text of strings, without a comment at its end, the words of
          the language and Playwright's own (assert, and, page, locator, getByRole, first, exact…) */
       const GENERIC =
@@ -3967,7 +3988,7 @@
         if (!d) continue;
         for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
         for (const r of d.removed)
-          if (!moved(e, r) && !movedInFile(e, r))
+          if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r))
             out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
       }
       return out;
@@ -5398,7 +5419,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.143";
+  const ANALYSIS_VERSION = "0.1.144";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
