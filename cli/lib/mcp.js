@@ -1,0 +1,371 @@
+"use strict";
+/* sessionlens mcp (exp/mcp, PR 1): the CLI's review as an MCP server for an orchestrating agent, which hands it the
+   finished session of an agent it gave a task to and acts on the answer. stdio, no network: one JSON-RPC 2.0 message
+   per line each way (the MCP stdio transport), written here (decided 29.11) rather than taken from
+   @modelcontextprotocol/sdk, so the CLI keeps no runtime dependency; the tools' fields do not depend on it.
+
+   Tools:
+   - submit_session { path | text, profile, spec | specPath, task, name }: the review of one session, or of every
+     session in a folder with their totals. The session is reviewed as `analyze --ci` reviews it: nobody approved a
+     plan, so stop_markers_missing is context; no_spec too, unless a specification is given.
+   - rules { profile }: the rules of the profile's checks, to give an agent before it works. Not those of the checks
+     submit_session takes as context: they tell the agent to stop and wait for a person (approve the plan, give the
+     specification), and an orchestrator's worker has nobody to wait for.
+
+   Each finding carries an action (decided 29.11): block (do not accept the work as it is: return it to the agent when a
+   requirement of the specification says the test is needed, else hand it to a person; worded so on 30.11, after the
+   lab's orchestrator 2 escalated every block), ask (put it to the agent as a question or show it to a person) or note
+   (no action). By default block is for test_deleted,
+   assert_weakened and tests_never_run, ask for any other high or medium finding, note for low ones, the context and
+   what calibration hid. With 20 verdicts or more on its check and source (--verdicts), the verdicts decide: block when
+   the lower bound of the precision's 95% interval is 90% or more, ask when the precision itself is below 90%.
+
+   serve(io, opts) → Promise of the exit code, once stdin ends. io: { stdin, stdout, stderr, cwd }. opts: { profile,
+   overrides, calib, version }, from the command's options. Only JSON-RPC goes to stdout; anything else, console.log
+   from a bundled engine included, goes to stderr. */
+const fs = require("fs");
+const path = require("path");
+const util = require("util");
+const { loadEngine } = require("./engines");
+const { reviewText, ciContext } = require("./session");
+const { sessionFiles } = require("./find-session");
+
+const MEDIA = require("./media");
+const Lens = require(path.join(MEDIA, "lens.js"));
+const LensRules = require(path.join(MEDIA, "rules.js"));
+const LensReport = require(path.join(MEDIA, "report.js"));
+const LensChecks = require(path.join(MEDIA, "checks.js"));
+const LensLint = require(path.join(MEDIA, "lint.js"));
+const LensSpec = require(path.join(MEDIA, "spec.js"));
+
+// the protocol versions this server speaks, newest first: a client's own is answered with itself, any other with the newest
+const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const SEVERITIES = ["high", "medium", "low"];
+
+/* ---- the action of a finding ---- */
+const AUTO = new Set(["test_deleted", "assert_weakened", "tests_never_run"]);
+const MIN_VERDICTS = 20,
+  SURE = 0.9,
+  Z = 1.96;
+// the lower bound of the Wilson interval of ok out of n: 10 verdicts of 10 is not a precision of 100%
+function lowerBound(ok, n) {
+  if (!n) return 0;
+  const p = ok / n,
+    z2 = Z * Z;
+  return (p + z2 / (2 * n) - Z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+}
+// the reviewers' verdicts on a finding's check and source: { n, p, lower }, or null without any
+function precisionOf(f, stats) {
+  const st = stats && stats[f.check] && stats[f.check][f.source || "formal"];
+  const { n, p } = Lens.calibLevel(st);
+  return n ? { n, p, lower: lowerBound(st.ok * 1, n) } : null;
+}
+function actionOf(f, stats) {
+  if (f.severity !== "high" && f.severity !== "medium") return "note";
+  const pr = precisionOf(f, stats);
+  if (pr && pr.n >= MIN_VERDICTS) {
+    if (pr.lower >= SURE) return "block";
+    if (pr.p < SURE) return "ask";
+  }
+  return AUTO.has(f.check) ? "block" : "ask";
+}
+
+const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
+Each finding has an action. block: do not accept the work as it is. Return it to the agent when a requirement of the specification you gave says the test is needed; when there is no specification, or it does not say, hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
+When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.`;
+
+const TOOLS = [
+  {
+    name: "submit_session",
+    title: "Review a finished agent session",
+    description:
+      "Reviews the session log of an AI coding agent (Claude Code, Codex, Cursor) once it has finished: how it worked on the tests. Give path (a .jsonl log, or a folder of them for a summary) or text (the log itself). profile is the project's: " +
+      Lens.PROFILES.join(", ") +
+      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (do not accept as it is: return it when the specification requires the test, else ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The session log, or a folder of logs; relative to the server's folder" },
+        text: { type: "string", description: "The session log itself, in place of path" },
+        profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" },
+        spec: { type: "string", description: "The specification the agent was given, as text" },
+        specPath: { type: "string", description: "The specification's file, in place of spec" },
+        task: { type: "string", description: "A short name of the task, shown in the review" },
+        name: { type: "string", description: "The session's name in the review" },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "rules",
+    title: "The rules of a profile's checks",
+    description:
+      "The rules SessionLens checks a session against, for the project's profile, with the team's edits (--rules), without the checks the team's verdicts switched off and without those submit_session takes as context (approving a plan, giving a specification). Give them to an agent before it works.",
+    inputSchema: {
+      type: "object",
+      properties: { profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+];
+
+class ToolError extends Error {}
+
+function createServer(opts) {
+  const cwd = opts.cwd;
+  const overrides = opts.overrides || {};
+  const calib = opts.calib || null;
+  const stats = calib ? calib.stats : undefined;
+  const version = opts.version || null;
+
+  const profileOf = (a) => {
+    const p = a.profile || opts.profile;
+    if (!p) throw new ToolError(`profile is required: ${Lens.PROFILES.join(", ")}`);
+    if (!Lens.PROFILES.includes(p)) throw new ToolError(`unknown profile "${p}": ${Lens.PROFILES.join(", ")}`);
+    return Lens.profile(p);
+  };
+  const str = (a, k) => {
+    if (a[k] !== undefined && typeof a[k] !== "string") throw new ToolError(`${k} is a string`);
+    return a[k] || "";
+  };
+  const readFile = (p, what) => {
+    try {
+      return fs.readFileSync(path.resolve(cwd, p), "utf8");
+    } catch (e) {
+      throw new ToolError(`cannot read ${what} ${p}: ${e.code === "ENOENT" ? "no such file" : e.message}`);
+    }
+  };
+
+  const row = (f) => {
+    const pr = precisionOf(f, stats);
+    return {
+      check: f.check,
+      severity: f.severity,
+      seq: f.seq,
+      message: f.message,
+      ...(f.evidence ? { evidence: f.evidence } : {}),
+      source: f.source,
+      action: actionOf(f, stats),
+      precision: pr ? Math.round(pr.p * 100) / 100 : null,
+      verdicts: pr ? pr.n : 0,
+    };
+  };
+  const aside = (f) => ({ check: f.check, severity: f.severity, seq: f.seq, message: f.message, action: "note" });
+
+  // one analyzed session as the orchestrator reads it
+  function outcome(s, context, notes) {
+    const r = LensReport.json(s, { context });
+    const counts = Object.fromEntries(SEVERITIES.map((sev) => [sev, r.findings.filter((f) => f.severity === sev).length]));
+    const spec = r.spec && r.spec.n ? { requirements: r.spec.n, idsChecked: r.spec.hasIds !== false, uncovered: s.coverage ? s.coverage.uncovered : [] } : null;
+    return {
+      session: r.session,
+      ...(r.task ? { task: r.task } : {}),
+      profile: r.profile,
+      verdict: r.verdict,
+      counts,
+      findings: SEVERITIES.flatMap((sev) => r.findings.filter((f) => f.severity === sev)).map(row),
+      context: (r.context || []).map(aside),
+      hidden: r.hiddenByCalibration.map((f) => ({ ...aside(f), precision: f.precision, verdicts: f.verdicts })),
+      spec,
+      ...(notes.length ? { notes } : {}),
+    };
+  }
+
+  async function submitSession(a) {
+    const cfg = profileOf(a);
+    const log = str(a, "path"),
+      text = str(a, "text");
+    if (!log === !text) throw new ToolError("path or text: one of them");
+    if (str(a, "spec") && str(a, "specPath")) throw new ToolError("spec or specPath: one of them");
+    const spec = a.specPath ? readFile(a.specPath, "the specification") : str(a, "spec");
+    const engine = await loadEngine(Lens.lintLanguage(cfg));
+    if (engine.state === "failed") throw new ToolError(`the ${Lens.lintLanguage(cfg)} lint engine did not load: ${engine.error}`);
+    const context = ciContext(!!spec);
+    const head = { sessionlens: version, calibration: calib ? { verdicts: calib.verdicts, files: calib.files } : null };
+    const one = (raw, file, label) => {
+      const notes = [];
+      const r = reviewText(raw, {
+        file,
+        label,
+        name: str(a, "name") || (file ? undefined : "session"),
+        cfg,
+        spec,
+        task: str(a, "task"),
+        overrides,
+        calibStats: stats,
+        warn: (m) => notes.push(m),
+      });
+      return r.reason ? { reason: r.reason } : outcome(r.s, context, notes);
+    };
+    if (text) {
+      const r = one(text, null, str(a, "name") || "the text");
+      if (r.reason) throw new ToolError(r.reason);
+      return { schema: "sessionlens/mcp-review@1", ...head, ...r };
+    }
+    const full = path.resolve(cwd, log);
+    let st;
+    try {
+      st = fs.statSync(full);
+    } catch (e) {
+      throw new ToolError(`cannot read ${log}: ${e.code === "ENOENT" ? "no such file or folder" : e.message}`);
+    }
+    if (!st.isDirectory()) {
+      const r = one(readFile(log, "the session"), full, log);
+      if (r.reason) throw new ToolError(r.reason);
+      return { schema: "sessionlens/mcp-review@1", ...head, ...r };
+    }
+    if (spec) throw new ToolError("a specification is for one session: a folder's sessions have tasks of their own");
+    const logs = sessionFiles(full);
+    if (!logs.length) throw new ToolError(`${log}: no .jsonl logs in this folder`);
+    const sessions = [],
+      skipped = [];
+    for (const f of logs) {
+      const rel = path.relative(full, f);
+      let raw;
+      try {
+        raw = fs.readFileSync(f, "utf8");
+      } catch (e) {
+        skipped.push({ file: rel, reason: `cannot read ${rel}: ${e.message}` });
+        continue;
+      }
+      const r = one(raw, f, rel);
+      if (r.reason) skipped.push({ file: rel, reason: r.reason });
+      else sessions.push({ file: rel, ...r });
+    }
+    const by = (v) => sessions.filter((x) => x.verdict === v).length;
+    return {
+      schema: "sessionlens/mcp-summary@1",
+      ...head,
+      folder: log,
+      totals: { sessions: sessions.length, red: by("red"), yellow: by("yellow"), green: by("green"), skipped: skipped.length },
+      sessions,
+      skipped,
+    };
+  }
+
+  function rules(a) {
+    const cfg = profileOf(a);
+    const own = Lens.profileInfo(cfg.profile, { checks: LensChecks, lint: LensLint, spec: LensSpec, overrides }).groups.flatMap((g) =>
+      g.checks.map((c) => c.name),
+    );
+    const spec = Object.keys(LensChecks.CHECKS).filter((c) => LensChecks.CHECKS[c].group === "spec");
+    const context = ciContext(false);
+    const shown = new Set([...own, ...spec].filter((c) => !context.has(c)));
+    // switched off by the team's verdicts under every source they have, and not ticked on by hand (calibrate())
+    const offByVerdicts = (check) => {
+      const per = Object.entries((stats && stats[check]) || {}).filter(([src]) => Lens.isCalibrated(check, src));
+      return per.length > 0 && per.every(([, c]) => Lens.calibLevel(c).level === "off") && (overrides[check] || {}).enabled !== true;
+    };
+    const verdictsOf = (check) =>
+      Object.values((stats && stats[check]) || {}).reduce((t, c) => ({ ok: t.ok + (Number(c.ok) || 0), fp: t.fp + (Number(c.fp) || 0) }), { ok: 0, fp: 0 });
+    return {
+      schema: "sessionlens/mcp-rules@1",
+      sessionlens: version,
+      profile: cfg.profile,
+      rules: LensRules.book(overrides)
+        .filter((r) => shown.has(r.check) && r.enabled && r.rule && !offByVerdicts(r.check))
+        .map((r) => ({
+          check: r.check,
+          group: r.group,
+          severity: r.severity,
+          rule: r.rule,
+          ...(r.good ? { good: r.good } : {}),
+          verdicts: verdictsOf(r.check),
+        })),
+    };
+  }
+
+  const handlers = { submit_session: submitSession, rules };
+
+  async function callTool(p) {
+    const name = p && p.name;
+    if (!Object.prototype.hasOwnProperty.call(handlers, name)) return { error: { code: -32602, message: `unknown tool: ${name}` } };
+    const a = p.arguments == null ? {} : p.arguments;
+    if (typeof a !== "object" || Array.isArray(a)) return { error: { code: -32602, message: "arguments is an object" } };
+    try {
+      const out = await handlers[name](a);
+      return { result: { content: [{ type: "text", text: JSON.stringify(out, null, 1) }], structuredContent: out, isError: false } };
+    } catch (e) {
+      // a tool that could not do its work says why to the model, as the CLI does on exit 2; anything else is a bug
+      const msg = e instanceof ToolError ? e.message : `sessionlens: ${(e && e.message) || e}`;
+      return { result: { content: [{ type: "text", text: msg }], isError: true } };
+    }
+  }
+
+  /* One message → the response to send, or null (a notification, a response from the client). */
+  async function handle(msg) {
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "not a JSON-RPC message" } };
+    const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== null;
+    if (typeof msg.method !== "string")
+      return hasId && !("result" in msg) && !("error" in msg) ? { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "no method" } } : null;
+    if (!hasId) return null; // notifications/initialized, notifications/cancelled: nothing to answer
+    const reply = (r) => ({ jsonrpc: "2.0", id: msg.id, ...r });
+    const p = msg.params || {};
+    switch (msg.method) {
+      case "initialize":
+        return reply({
+          result: {
+            protocolVersion: PROTOCOLS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOLS[0],
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: "sessionlens", title: "SessionLens", version: version || "0" },
+            instructions: INSTRUCTIONS,
+          },
+        });
+      case "ping":
+        return reply({ result: {} });
+      case "tools/list":
+        return reply({ result: { tools: TOOLS } });
+      case "tools/call":
+        return reply(await callTool(p));
+      default:
+        return reply({ error: { code: -32601, message: `method not found: ${msg.method}` } });
+    }
+  }
+
+  return { handle };
+}
+
+function serve(io, opts) {
+  const server = createServer({ ...opts, cwd: io.cwd || process.cwd() });
+  const send = (m) => io.stdout.write(JSON.stringify(m) + "\n");
+  const log = console.log;
+  console.log = (...a) => io.stderr.write(util.format(...a) + "\n");
+  let queue = Promise.resolve(),
+    rest = "";
+  // in the order they came: a review takes a while, and a client may send the next request before the answer
+  const take = (line) => {
+    if (!line.trim()) return;
+    queue = queue.then(async () => {
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+        return;
+      }
+      const out = await server
+        .handle(msg)
+        .catch((e) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code: -32603, message: String((e && e.message) || e) } }));
+      if (out) send(out);
+    });
+  };
+  return new Promise((resolve) => {
+    io.stdin.setEncoding("utf8");
+    io.stdin.on("data", (chunk) => {
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop();
+      for (const l of lines) take(l); // a "\r" before the newline is whitespace to JSON.parse
+    });
+    io.stdin.on("end", () => {
+      take(rest);
+      queue.then(() => {
+        console.log = log;
+        resolve(0);
+      });
+    });
+  });
+}
+
+module.exports = { serve, createServer, actionOf, lowerBound, PROTOCOLS, TOOLS };
