@@ -2743,6 +2743,8 @@ var require_lens = __commonJS({
                 if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 1e5);
               } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
                 docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
+              const readWhole = rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string" ? rf.content : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string" ? tur.seenContent : null;
+              if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 2e5);
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
@@ -3210,7 +3212,8 @@ var require_lens = __commonJS({
         const as = CURSOR_STREAM_TOOLS[kind];
         if (!as) return [kind.replace(/ToolCall$/, ""), {}, text(ok), null, false, kind.replace(/ToolCall$/, "")];
         const input = kind === "globToolCall" ? { path: args.targetDirectory || "", pattern: args.globPattern || "" } : kind === "grepToolCall" ? { path: path2, pattern: args.pattern || "" } : { file_path: path2 };
-        return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), null, !ok && !!result, as];
+        const seen = kind === "readToolCall" && ok && typeof ok.content === "string" && args.offset == null && args.limit == null ? { seenContent: ok.content } : null;
+        return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), seen, !ok && !!result, as];
       }
       function fromCursorStreamJson(text, cfg) {
         const recs = [];
@@ -3720,7 +3723,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 23;
+      const IMPORT_GEN = 24;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3830,6 +3833,11 @@ var require_lens = __commonJS({
         }
         return false;
       }
+      function testReadUnkept(s) {
+        if (!String(s.spec || "").trim()) return false;
+        const cfg = profile(s.profile);
+        return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3846,6 +3854,7 @@ var require_lens = __commonJS({
           return true;
         if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
+        if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
