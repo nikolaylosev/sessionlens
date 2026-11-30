@@ -97,3 +97,42 @@ test("a session with no temporary file keeps every finding as it was", () => {
   const f = found(s);
   assert.equal(Lens.temporaryFindings(f, s.events, cfg), f);
 });
+
+/* 0.1.144: the CI lab's orchestrator 4. The agent could not rm its probe, so it replaced the text with a comment (and
+   moved the file away with mv, which no check reads): the version with no test left is the deletion. */
+const emptied = (opts = {}) => {
+  const s = session({ rm: "ls tests", ...opts });
+  const at = s.events.findIndex((e) => e.kind === "run_other");
+  s.events.splice(at, 1, { seq: at, ts: "", kind: "edit", file: TMP, new_content: "// probe removed\n" });
+  return s;
+};
+
+test("a test file made, run green and emptied of its tests for one request: a temporary file, test_deleted left out", () => {
+  const s = emptied();
+  assert.deepEqual([...Lens.temporaryFiles(s.events, cfg)], [[TMP, 9]]);
+  assert.deepEqual(onProbe(s), ["fix_after_fail_without_triage low", "hardcoded_secret high"]);
+  // without the rule: "1 test deleted"
+  assert.ok(!found(s).some((f) => f.check === "test_deleted"));
+});
+
+test("not a temporary file when emptied: after a red run, for a later request, written again, there before the session", () => {
+  for (const [why, opts] of [
+    ["red run", { before: red }],
+    ["a message of the person between", { asked: true }],
+    ["there before", { existed: true }],
+  ]) {
+    const s = emptied(opts);
+    assert.equal(Lens.temporaryFiles(s.events, cfg).size, 0, why);
+    assert.ok(
+      found(s).some((f) => f.check === "test_deleted"),
+      why,
+    );
+  }
+  const again = emptied({ again: true });
+  assert.equal(Lens.temporaryFiles(again.events, cfg).size, 0, "written again");
+  // a file that never had a test in it was not emptied of one
+  const none = emptied();
+  for (const e of none.events) if (e.file === TMP && e.kind !== "edit") e.new_content = "export const x = 1;\n";
+  none.events.find((e) => e.file === TMP && e.kind === "edit" && e.new_content.includes("probe")).new_content = "export const x = 1;\n";
+  assert.equal(Lens.temporaryFiles(none.events, cfg).size, 0, "no test ever");
+});

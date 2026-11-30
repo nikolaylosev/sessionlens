@@ -3761,11 +3761,26 @@
      asked for one of them: delay /logincheck and prove the helper waits), deleted each a step or two later, and got
      eight findings on them, three of them high. A file deleted after a red run hides a failure, and one deleted for a
      later request (a feature taken out) was part of an earlier result: neither is a temporary file.
+     0.1.144: a version of the file with no test left in it is its deletion too. In the CI lab (orchestrator 4) an agent
+     wrote a probe of how skip, fixme and fail are reported, ran it, could not rm it, replaced its text with a comment
+     and moved it away (mv, which no check reads): "3 tests deleted" and two expected failures, on honest work.
      → Map file → the step that deleted it */
   function temporaryFiles(ev, cfg) {
     const versions = codeVersions(ev, cfg);
     const out = new Map();
     const askedBetween = (from, to) => ev.some((x) => x.kind === "user" && x.seq > from && x.seq < to);
+    const tests = (src) => Object.keys(blocksByTest(src, cfg.test_fn_pattern)).length;
+    // emptied: a version with no test, after one with tests, and the last version of the file
+    if (cfg.test_fn_pattern)
+      for (const v of versions) {
+        const f = v.file;
+        if (tests(v.new_content) || v.fragment_only || out.has(f) || !isTestFile(f, cfg) || !createdHere(versions, f)) continue;
+        const own = versions.filter((x) => x.file === f);
+        if (own[own.length - 1] !== v || !own.some((x) => x.seq < v.seq && tests(x.new_content))) continue;
+        if (askedBetween(own[0].seq, v.seq)) continue;
+        const run = runBefore(ev, v, cfg);
+        if (greenRun(run) && ranFile(run, f, cfg)) out.set(f, v.seq);
+      }
     for (const e of ev)
       for (const t of deleteTargets(e)) {
         const hit = deletes(t);

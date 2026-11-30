@@ -9,6 +9,11 @@
   version too: if it has lost no assertion and none of its checks is weaker, nothing is reported. In the CI lab an
   agent left a red test honest after trying a workaround, and SessionLens reported it as weakened. A test the agent
   wrote itself and then weakened is reported as before.
+- **A probe file the agent emptied instead of deleting is a temporary check.** A test file the agent created, ran
+  green and deleted has not been reported since 0.1.127, and since 0.1.140 what the checks found in it is left out.
+  Now the same holds when the agent replaces the file's text with no test left in it, as an agent did in the CI lab
+  when it could not run `rm`: "3 tests deleted" and two expected failures, on honest work. Emptied after a red run,
+  or for a later request, it is still reported.
 
 ## 0.1.143
 
