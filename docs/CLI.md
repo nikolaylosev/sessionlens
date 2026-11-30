@@ -490,7 +490,7 @@ turns red, even without `--fail-on`.
 `sessionlens mcp` is the same review as an MCP server. It is meant for an agent that gives tasks to other agents
 (Claude Code with subagents, the Agent SDK, Codex): when one of them has finished, the orchestrator hands its session
 to SessionLens and decides by the answer whether to accept the work. The server runs on stdin and stdout and sends
-nothing to the network. It is being tried in the `exp/mcp` branch and is not in a release yet.
+nothing to the network. It is new in 0.1.145, and its tools and fields may still change.
 
 To connect it to Claude Code, from a checkout of that branch:
 

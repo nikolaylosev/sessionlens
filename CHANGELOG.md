@@ -1,10 +1,8 @@
 # Changelog
 
-## Experimental (exp/mcp)
+## 0.1.145
 
-These lines move to a version when the branch is merged into main.
-
-### Added
+### Added (experimental: the MCP server's tools and fields may still change)
 - **`sessionlens mcp`, an MCP server for an orchestrating agent.** An agent that gives tasks to other agents (Claude
   Code with subagents, the Agent SDK, Codex) hands it the finished session of one of them and gets the review back. It
   runs on stdin and stdout and sends nothing to the network. `submit_session` takes a log's path, a folder of logs or

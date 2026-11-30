@@ -670,7 +670,7 @@ Everything stays on your machine, in VS Code's storage for this extension (ID `n
   a model request is, and fields that hold keys are never written. A text over 200,000 characters is cut, a day's file
   stops at 50 MB, and files older than 14 days are removed when the log starts. Nothing from it is sent anywhere:
   you hand the file over yourself. **Stop dev log** stops writing and keeps the files.
-- **The orchestrator's inbox** (experimental, the `exp/mcp` branch; `sessionlens.orchestratorInbox`). A session that
+- **The orchestrator's inbox** (experimental, since 0.1.145; `sessionlens.orchestratorInbox`). A session that
   an orchestrating agent hands to a person through `sessionlens mcp` arrives as a file in `~/.sessionlens/inbox/`; the
   extension imports it into the group **From orchestrator** and removes the file, or renames it to `<id>.bad` if it
   cannot be read. While that folder exists, the extension also writes `~/.sessionlens/verdicts/<editor>.json`: how
