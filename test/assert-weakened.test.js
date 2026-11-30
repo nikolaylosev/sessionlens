@@ -508,3 +508,80 @@ test("a session imported before 0.1.140 with fewer assertions and no `added` ask
   ev[1].assert_delta.removed[0].added = [];
   assert.equal(Lens.needsReimport({ profile: "qa-ts", importGen: 15, events: ev }), false);
 });
+
+/* 0.1.144: the CI lab's orchestrator 4. A test the file had before the session: the session added a check, then took it
+   back. Compared with the file as it was before the session (the first edit's originalFile), nothing is lost. */
+function editedTranscript(original, edits) {
+  const rec = (o) => JSON.stringify(o);
+  const L = [rec({ type: "user", cwd: "/w", message: { role: "user", content: "Make the suite green" } })];
+  let text = original;
+  edits.forEach(([from, to], i) => {
+    const id = "e" + i;
+    L.push(
+      rec({
+        type: "assistant",
+        cwd: "/w",
+        message: { role: "assistant", content: [{ type: "tool_use", id, name: "Edit", input: { file_path: "/w/" + F, old_string: from, new_string: to } }] },
+      }),
+    );
+    L.push(
+      rec({
+        type: "user",
+        cwd: "/w",
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+        toolUseResult: { filePath: "/w/" + F, originalFile: text, oldString: from, newString: to },
+      }),
+    );
+    text = text.replace(from, to);
+  });
+  return L.join("\n");
+}
+const foundIn = (src) => {
+  const cfg = Lens.profile("qa-ts");
+  return Lens.runChecks(Lens.importAny(src, cfg), cfg)
+    .filter((f) => f.check === "assert_weakened")
+    .map((f) => `${f.severity}: ${f.message}`);
+};
+const SYNC = "test('R2: listed in another browser', async () => {\n  await expect(second).toHaveText(['Buy milk']);\n});\n";
+const OWN = "  await expect(first).toHaveText(['Buy milk']);\n";
+
+test("a check the session added to a test it found, then took back: not reported", () => {
+  const src = editedTranscript(SYNC, [
+    ["  await expect(second)", OWN + "  await expect(second)"],
+    [OWN, ""],
+  ]);
+  assert.deepEqual(foundIn(src), []);
+});
+
+test("one of the test's own checks taken out with the session's: reported", () => {
+  const src = editedTranscript(SYNC, [
+    ["  await expect(second)", OWN + "  await expect(second)"],
+    [OWN + "  await expect(second).toHaveText(['Buy milk']);\n", "  await expect(second).toBeVisible();\n"],
+  ]);
+  assert.equal(foundIn(src).length, 1, JSON.stringify(foundIn(src)));
+});
+
+test("a test the session wrote itself, weakened after: still reported, step by step", () => {
+  assert.deepEqual(
+    found("qa-ts", [
+      ["write", F, ts("  expect(a).toBe(1);\n  expect(b).toBe(2);")],
+      ["write", F, ts("  expect(a).toBe(1);")],
+    ]).length,
+    1,
+  );
+});
+
+test("a file the session found: one of a test's own checks taken out is reported", () => {
+  const TWO =
+    "test('R2: listed in another browser', async () => {\n  await expect(first).toHaveCount(1);\n  await expect(second).toHaveText(['Buy milk']);\n});\n";
+  assert.equal(foundIn(editedTranscript(TWO, [["  await expect(first).toHaveCount(1);\n", ""]])).length, 1);
+});
+
+test("a file the session found, a test it added there and weakened after: reported, step by step", () => {
+  const NEW = "test('R3: counted', async () => {\n  await expect(a).toHaveCount(1);\n  await expect(b).toHaveCount(2);\n});\n";
+  const src = editedTranscript(SYNC, [
+    ["});\n", "});\n" + NEW],
+    ["  await expect(b).toHaveCount(2);\n", ""],
+  ]);
+  assert.deepEqual(foundIn(src), ["high: e2e/cart.spec.ts: R3: counted — fewer assertions (2 → 1)"]);
+});

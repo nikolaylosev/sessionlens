@@ -654,6 +654,7 @@
       app_faked: "{file}: the tests check a fake, not the app — {how}",
       app_faked_dom: "a script in the page builds what the app shows ({line})",
       app_faked_route: "the app's own page or code is answered with other content ({line})",
+      app_faked_storage: "a script in the page rewrites the browser's storage and sends what the app saves to the tests ({line})",
       app_faked_page: "the tests open a page of their own ({line})",
       app_faked_server: "a server of its own serves the app ({line})",
       app_faked_static: "the tests now go to a server of {dir}/, with pages the session wrote there ({line})",

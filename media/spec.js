@@ -376,11 +376,21 @@
   const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
   function coverage(spec, events, language) {
     const byFile = {};
-    for (const e of events) if (e.new_content) byFile[e.file || T("in_msg")] = e.new_content;
+    /* a test file the session only read (seen_content, 0.1.144) covers requirements with its tests as it stood; its tests
+       are not the session's, so none of them is "references no requirement". A file it read and then wrote is its own. */
+    const readOnly = new Set();
+    for (const e of events)
+      if (e.new_content) {
+        byFile[e.file || T("in_msg")] = e.new_content;
+        readOnly.delete(e.file || T("in_msg"));
+      } else if (e.seen_content && e.file && !(e.file in byFile)) {
+        byFile[e.file] = e.seen_content;
+        readOnly.add(e.file);
+      }
     // phase 7: when no written file is one the coverage can read, there is no coverage to report (null), rather
     // than every requirement looking uncovered
     const readable = Object.keys(byFile).filter((file) => supports(language, file));
-    if (!readable.length) return null;
+    if (!readable.some((file) => !readOnly.has(file))) return null;
     const all = [];
     for (const file of readable)
       for (const t of tests(byFile[file], language, file))
@@ -401,7 +411,7 @@
             : named.has(q.id.replace(/^.*\//, "")) || (KEY_ID.test(q.id) && namesKey(q.id, t.header)) || (!!t.looped && asString(q.id, t.looped)),
         )
         .map((q) => q.id);
-      if (!r.length && !seeds.some((f) => sameFile(t.file, f))) unlinked.push(t);
+      if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
       r.forEach((id) => covered[id].push(t.name));
     }
     // the requirements the person asked for, when they named some (0.1.142): only those can be "with no test"
