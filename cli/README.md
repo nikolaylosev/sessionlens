@@ -175,6 +175,14 @@ To add a model's review to the summary, add `--review --provider <name> --model 
 A complete workflow with a Cursor agent, ready to copy into `.github/workflows/`:
 [`examples/cursor-agent.yml`](https://github.com/nikolaylosev/sessionlens/blob/main/cli/examples/cursor-agent.yml).
 
+## MCP server (experimental)
+
+`sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]` runs the same review as an MCP server on
+stdin and stdout, for an agent that hands it the finished sessions of the agents it gave tasks to. `submit_session`
+returns the verdict and the findings, each with an action: `block`, `ask` or `note`. `get_report` gives a person's
+verdicts on a session handed to the editor's panel. `rules` returns the rules of a profile's checks. It is new in 0.1.145 and may still change; the [full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md)
+has the details.
+
 ## More
 
 The [full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md) covers each profile and option, a

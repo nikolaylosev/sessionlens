@@ -193,9 +193,12 @@ function fakeVscode(opts = {}) {
         calls.openDialog.push(o);
         return opts.openDialogAnswer || null;
       },
-      createWebviewPanel: () => {
-        throw new Error("not in tests");
-      },
+      // opts.createWebviewPanel: a test's own, to see that a tab was asked for (exp/mcp: Open in the inbox's message)
+      createWebviewPanel:
+        opts.createWebviewPanel ||
+        (() => {
+          throw new Error("not in tests");
+        }),
       // opts.quickPickAnswer(items) / opts.inputBoxAnswer(options): what the person picks or types (undefined = Escape)
       showQuickPick: async (items, o) => {
         calls.quickPick.push({ items, o });

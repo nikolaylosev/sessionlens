@@ -20,14 +20,9 @@ const { latestSession, sessionFiles } = require("./find-session");
 const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
-const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
-const { claudeSubagents } = require(path.join(MEDIA, "claude-subagents.js"));
-const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
+const { reviewText, ciContext } = require("./session");
 
-/* In CI nobody can approve a plan, and nobody can be asked for a specification: these describe where the session ran,
-   not how the agent worked. With --spec, no_spec is a finding again: it then says the file has no requirements. */
-const ciContext = (hasSpec) => new Set(hasSpec ? ["stop_markers_missing"] : ["no_spec", "stop_markers_missing"]);
 const FAIL_ON = { none: [], red: ["red"], yellow: ["red", "yellow"] };
 
 const USAGE = `Usage: sessionlens analyze <log> --profile <name> [options]
@@ -59,6 +54,15 @@ Options:
   --version          the version
 
 Exit codes: 0 the report is written; 1 --fail-on matched; 2 the CLI could not do its work.
+
+       sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]
+
+An MCP server on stdin and stdout (experimental), for an agent that hands it the finished sessions of the agents it
+gave tasks to. Tools: submit_session (the review, each finding with an action: block, ask or note), get_report and
+rules. --profile is the default for a call that names none; --rules and --verdicts as above. Without --verdicts, the
+counts the editor extension writes to ~/.sessionlens/verdicts/ calibrate, read again at each call. With toPanel, a
+session also goes to ~/.sessionlens/inbox/, for the extension's panel; get_report gives back what the person made of
+it. Nothing goes to the network.
 `;
 
 const OPTIONS = {
@@ -102,6 +106,7 @@ async function run(argv, io) {
     return 0;
   }
   const [command, given, ...rest] = args.positionals;
+  if (command === "mcp") return mcp(o, given, rest, io, fail);
   if (command !== "analyze" || (!given && !o.latest) || rest.length)
     return fail(`expected: sessionlens analyze <log | folder | --latest> --profile <name>\nRun sessionlens --help for the options.`);
   if (given && o.latest) return fail("a log or --latest: one of them");
@@ -183,43 +188,18 @@ async function run(argv, io) {
     } catch (e) {
       return { reason: `cannot read ${log}: ${e.code === "ENOENT" ? "no such file" : e.message}` };
     }
-    // the panel reads pasted text as a conversation; here text in place of a log (an agent's error message, a log in
-    // another encoding) would be a Green review of nothing
-    if (Lens.transcriptOrigin(raw).agent === "text") return { reason: `${log} is not a session log of Claude Code, Codex or Cursor: it holds no JSON records` };
-    // a Claude Code session's subagents lie next to its file: their steps are part of the session, as in the panel
-    const subagents = claudeSubagents(path.resolve(cwd, log));
-    const joined = subagents.length ? Lens.joinSubagents(raw, subagents) : raw;
-    // and the whole of a document's output Claude Code saved to <session>/tool-results/ (0.1.142)
-    const outputs = claudeOutputs(path.resolve(cwd, log), Lens.persistedWanted(joined));
-    const text = outputs.length ? Lens.joinOutputs(joined, outputs) : joined;
-    const res = Lens.importAny(text, cfg, {});
-    const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ events: res }];
-    if (convs.length > 1) return { reason: `${log} holds ${convs.length} conversations; give the CLI one session per file` };
-    const events = convs[0].events || [];
-    if (!events.length) return { reason: `${log}: no steps read; is it a session log of Claude Code, Codex or Cursor?` };
-    if (Lens.subagentsMissing({ events }))
-      io.stderr.write(
-        `sessionlens: ${log}: the session started subagents and their files are not next to it (<session>/subagents/); the review misses their steps\n`,
-      );
-    const noToolCalls = events.every((e) => e.kind === "user" || e.kind === "message");
-    if (Lens.unreadToolCalls(text, events))
-      io.stderr.write(`sessionlens: ${log}: its tool calls are in a format SessionLens does not read; the review has only the messages\n`);
-    else if (noToolCalls) io.stderr.write(`sessionlens: ${log}: no tool calls in this log; the review has only the messages\n`);
-    const s = {
-      name: path.basename(log),
-      task: "",
-      profile: cfg.profile,
-      created: new Date().toISOString(),
-      events,
-      findings: [],
-      verdicts: {},
-      spec: files.spec || "",
-      dropped: [],
-      usage: Lens.usageOf(text, {}) || undefined,
-    };
-    LensAnalyze.analyze(s, { settings: {}, overrides, calibStats: calib ? calib.stats : undefined });
-    if (s.lintPending) return { reason: "the lint engine was still loading" };
-    return { s, opts: { ...base, file: log, subagents: subagents.length, noToolCalls } };
+    const r = reviewText(raw, {
+      file: path.resolve(cwd, log),
+      label: log,
+      cfg,
+      spec: files.spec,
+      overrides,
+      calibStats: calib ? calib.stats : undefined,
+      warn: (msg) => io.stderr.write(`sessionlens: ${msg}\n`),
+    });
+    if (r.reason) return r;
+    const { s, subagents, noToolCalls } = r;
+    return { s, opts: { ...base, file: log, subagents, noToolCalls } };
   };
 
   // before anything is printed: a file that cannot be written is exit 2, with nothing on stdout
@@ -270,6 +250,45 @@ async function run(argv, io) {
   if (error) return fail(error);
   io.stdout.write(o.json ? report.json(s, opts) : o.md ? report.md(s, opts) : report.text(s, opts));
   return FAIL_ON[failOn].includes(LensReport.json(s, { context: opts.context }).verdict) ? 1 : 0;
+}
+
+/* sessionlens mcp: the server runs until stdin ends (cli/lib/mcp.js). Its options are read once, here, so a file that
+   cannot be read stops it with exit 2 before any client talks to it. */
+const MCP_OPTIONS = new Set(["profile", "rules", "verdicts"]);
+async function mcp(o, given, rest, io, fail) {
+  const other = Object.keys(o).find((k) => !MCP_OPTIONS.has(k));
+  if (other) return fail(`--${other} is not an option of sessionlens mcp: --profile, --rules, --verdicts`);
+  if (given || rest.length) return fail("sessionlens mcp takes no log: the client gives each session to submit_session");
+  if (o.profile && !Lens.PROFILES.includes(o.profile)) return fail(`unknown profile "${o.profile}": ${Lens.PROFILES.join(", ")}`);
+  if (!io.stdin) return fail("sessionlens mcp needs stdin");
+  const cwd = io.cwd || process.cwd();
+  let overrides = {};
+  if (o.rules) {
+    let text;
+    try {
+      text = fs.readFileSync(path.resolve(cwd, o.rules), "utf8");
+    } catch (e) {
+      return fail(`cannot read ${o.rules}: ${e.code === "ENOENT" ? "no such file" : e.message}`);
+    }
+    try {
+      const r = LensRules.fromJson(text);
+      overrides = r.overrides;
+      for (const x of r.ignored) io.stderr.write(`sessionlens: ${o.rules}: rule ${x.index + 1} (${x.check || "no check"}) is ignored: ${x.reason}\n`);
+    } catch (e) {
+      return fail(`${o.rules} is not a rules.json: ${e.message}`);
+    }
+  }
+  let calib = null;
+  if (o.verdicts)
+    try {
+      calib = readVerdicts(o.verdicts, cwd);
+    } catch (e) {
+      return fail(e.message);
+    }
+  const { serve } = require("./mcp");
+  const from = calib ? `${calib.verdicts} verdicts from ${calib.files} file(s)` : "calibrated by ~/.sessionlens/verdicts/ when it exists";
+  io.stderr.write(`sessionlens: MCP server on stdio, ${from}\n`);
+  return serve(io, { profile: o.profile, overrides, calib, version: Lens.ANALYSIS_VERSION });
 }
 
 module.exports = { run };

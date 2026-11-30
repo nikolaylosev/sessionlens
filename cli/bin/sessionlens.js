@@ -6,7 +6,14 @@ if (Object.getOwnPropertyDescriptor(globalThis, "localStorage"))
   Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true, writable: true });
 const { run } = require("../lib/cli");
 
-run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, isTTY: !!process.stdout.isTTY, cwd: process.cwd() }).then(
+run(process.argv.slice(2), {
+  stdin: process.stdin,
+  stdout: process.stdout,
+  stderr: process.stderr,
+  env: process.env,
+  isTTY: !!process.stdout.isTTY,
+  cwd: process.cwd(),
+}).then(
   (code) => {
     process.exitCode = code;
   },

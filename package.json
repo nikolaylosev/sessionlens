@@ -2,7 +2,7 @@
   "name": "sessionlens-vscode",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.144",
+  "version": "0.1.145",
   "license": "MIT",
   "publisher": "nikolaylosev",
   "engines": {
@@ -318,6 +318,13 @@
           "scope": "application",
           "markdownDescription": "%config.devLog%",
           "order": 13
+        },
+        "sessionlens.orchestratorInbox": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "%config.orchestratorInbox%",
+          "order": 14
         }
       }
     },

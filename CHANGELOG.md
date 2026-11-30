@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.145
+
+### Added (experimental: the MCP server's tools and fields may still change)
+- **`sessionlens mcp`, an MCP server for an orchestrating agent.** An agent that gives tasks to other agents (Claude
+  Code with subagents, the Agent SDK, Codex) hands it the finished session of one of them and gets the review back. It
+  runs on stdin and stdout and sends nothing to the network. `submit_session` takes a log's path, a folder of logs or
+  the log's text, with the profile and, when there is one, the specification the agent was given. The session is
+  reviewed as `analyze --ci` reviews it. Each finding comes with an action: **block** (do not accept the work as it is,
+  for `test_deleted`, `assert_weakened`, `tests_never_run`; its `who` is `worker`, return the work, when the finding
+  names a test of a requirement of the specification given, and `person` otherwise), **ask** (put it to the agent as
+  a question or show it to a person first) or **note**. With 20 verdicts or more on a check, the verdicts decide
+  instead. `rules` gives the rules of the profile's checks, with the team's `--rules`, to hand to an agent before it
+  works. It leaves out the rules that tell the agent to wait for a person (approve the plan, give a specification):
+  the server takes those checks as context.
+- **Sessions from the orchestrator in the panel.** With `toPanel: true`, `submit_session` also puts the session in
+  `~/.sessionlens/inbox/`. The extension takes it when it starts, when its window comes into focus and every 20
+  seconds, puts it in the group **From orchestrator** with the specification and task it came with, and says so with
+  an **Open** button. If two editors are open, only one takes it.
+- **Your verdicts calibrate the server.** While `~/.sessionlens/inbox/` exists, the extension writes the counts of
+  your verdicts per check to `~/.sessionlens/verdicts/<editor>.json` after each change: numbers and check names, no
+  finding's text. Without `--verdicts`, the server reads that folder again at each call, so a verdict you give in the
+  panel counts at the next session. `--verdicts` reads these files too. `sessionlens.orchestratorInbox` turns both
+  off.
+- **`get_report`: the person's review, back to the orchestrator.** For a session handed to the panel, the extension
+  writes what became of it to `~/.sessionlens/inbox/results/<id>.json`: imported, open, reviewed or deleted, with the
+  findings and your verdicts and notes. `get_report` with the id from `panel.inbox` reads it. A finding you confirmed
+  goes back to the agent as a `block`, with your note as the reason; one you marked false becomes a `note`.
+
 ## 0.1.144
 
 ### Fixed
