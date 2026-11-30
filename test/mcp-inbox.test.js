@@ -12,6 +12,7 @@ const os = require("os");
 const path = require("path");
 const { root } = require("./helpers");
 const { bootHost, openPage } = require("./host-panel");
+const { fakeWebviewView } = require("./fake-vscode");
 
 const Inbox = require(path.join(root, "media", "inbox.js"));
 const { createServer } = require(path.join(root, "cli", "lib", "mcp.js"));
@@ -423,14 +424,17 @@ test("a change saved before the analysis keeps it imported: no report until the 
   const s = createServer({ cwd: h.home, home: h.home, profile: "qa-ts" });
   const a = Inbox.put(h.home, { name: "renamed early", profile: "qa-ts", text: LOG });
   const [made] = await h.ext._test.takeInbox();
-  const sb = await openPage(h);
-  await sb.ready();
-  // saved by hand before the background pass analyzed it (it starts a second after the page): no analyzedGen
-  const got = await sb.window.__slSessionGet(made.id);
-  assert.equal((await sb.window.__slSessionPut({ ...got.session, name: "renamed" }, { baseRev: got.rev })).ok, true);
+  // saved before any analysis, through a view with no page in it (a page starts the background pass): no analyzedGen
+  const v = fakeWebviewView();
+  h.registered.views.sessionlensView.resolveWebviewView(v.view);
+  const got = await v.send("session:get", { id: made.id });
+  assert.equal((await v.send("session:put", { session: { ...got.session, name: "renamed" }, baseRev: got.rev })).ok, true);
+  v.dispose();
   const early = (await report(s, a.id)).structuredContent;
   assert.deepEqual([early.state, early.findings], ["imported", undefined]);
-  // then analyzed: open, with the findings
+  // then the sidebar analyzes it: open, with the findings
+  const sb = await openPage(h);
+  await sb.ready();
   await until(() => Inbox.stateOf(h.home, a.id).state === "open");
   sb.close();
   assert.ok((await report(s, a.id)).structuredContent.findings.length > 0);
