@@ -663,9 +663,12 @@ function wireMessages(
           reply({ skipped: true });
           return;
         }
+        // whether the person marked it reviewed or took that back, for the developer's log
+        const was = dev.log ? host.store.list().find((m) => m.id === id) : null;
         const r = await host.store.put(p.session, { baseRev: p.baseRev, analyzedGen: p.analyzedGen });
         reply(r.ok ? { ok: true, rev: r.rev, meta: r.meta } : r);
         if (r.ok) {
+          if (was && !!was.reviewed !== !!p.session.reviewed) devWrite("reviewed", devSessionRef(p.session, { reviewed: !!p.session.reviewed }));
           broadcastRefresh(webview, { scope: "session", sessionId: id, meta: r.meta });
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();
           writeVerdictCounts();
@@ -683,6 +686,7 @@ function wireMessages(
         await host.ready;
         const gone = await host.store.get(msg.payload.id).catch(() => null);
         await host.store.delete(msg.payload.id);
+        devWrite("delete", gone && gone.session ? devSessionRef(gone.session) : { session: msg.payload.id });
         if (gone && gone.session) writeInboxResult(gone.session, false, "deleted");
         reply({ ok: true });
         writeVerdictCounts();
@@ -693,7 +697,9 @@ function wireMessages(
         // the orchestrator's sessions are in their group (a person may move one out: then it keeps its last state)
         const gone = [];
         for (const m of host.store.list().filter((x) => x.group === INBOX_GROUP)) gone.push(await host.store.get(m.id).catch(() => null));
+        const all = host.store.list().length;
         await host.store.clear();
+        devWrite("clear", { sessions: all, fromOrchestrator: gone.length });
         for (const g of gone) if (g && g.session) writeInboxResult(g.session, false, "deleted");
         reply({ ok: true });
         writeVerdictCounts();
@@ -1953,6 +1959,10 @@ function devLogSetting() {
 function devWrite(kind, data) {
   if (dev.log) dev.log.write(kind, data);
 }
+// a session as the developer's log names it: its id and name, and the orchestrator's id when it came from the inbox
+function devSessionRef(s, extra) {
+  return Object.assign({ session: s.id, name: String(s.name || "") }, s.inbox && s.inbox.id ? { inbox: s.inbox.id } : {}, extra || {});
+}
 // a page's own event: its kind is from validate.js's list, its data an object
 function devEvent(where, kind, data) {
   if (!dev.log) return;
@@ -2265,7 +2275,7 @@ function writeInboxResult(s, analyzed, state) {
   const id = s && s.inbox && s.inbox.id;
   if (!id || !inboxOn()) return null;
   try {
-    return Inbox.writeResult(inboxHome(), id, {
+    const body = {
       state: state || (!analyzed ? "imported" : s.reviewed ? "reviewed" : "open"),
       editor: editorTag(),
       name: String(s.name || ""),
@@ -2274,7 +2284,15 @@ function writeInboxResult(s, analyzed, state) {
       spec: String(s.spec || ""),
       reviewed: !!s.reviewed,
       report: analyzed && !state ? LensReport.json(s) : null,
-    });
+    };
+    const file = Inbox.writeResult(inboxHome(), id, body);
+    // what get_report will read: the state and how many findings the person judged, not their text
+    if (dev.log) {
+      const fs_ = (body.report && body.report.findings) || [];
+      const by = (v) => fs_.filter((f) => f.verdict && f.verdict.v === v).length;
+      devWrite("inbox-result", { inbox: id, name: body.name, state: body.state, findings: fs_.length, confirmed: by("ok"), false: by("fp") });
+    }
+    return file;
   } catch (e) {
     host.log(`inbox: could not write what became of ${id}: ${String((e && e.message) || e)}`);
     return null;

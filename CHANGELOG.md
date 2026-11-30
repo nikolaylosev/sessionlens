@@ -2,6 +2,12 @@
 
 ## 0.1.146
 
+### Added
+- **The dev log has more of the review.** **Mark reviewed** and taking it back, a deletion and **Clear all** now each
+  write a line. For a session from the orchestrator, so does each state `get_report` will read (imported, open,
+  reviewed, deleted), with how many of its findings you confirmed or called false, without their text. Until now a
+  run through `sessionlens mcp` could not be followed in the log from the verdicts to what the orchestrator got back.
+
 ### Fixed
 - **The MCP server is started with `sessionlens-cli@latest`.** The setup in the readme, docs/CLI.md and the npm page
   said `npx -y sessionlens-cli mcp`. Without a version, npx runs the copy of `sessionlens-cli` in its cache, and on a
