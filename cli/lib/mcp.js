@@ -14,6 +14,9 @@
    With toPanel, one session also goes to the editor extension's inbox (~/.sessionlens/inbox/, media/inbox.js, PR 2):
    the panel imports it into the group "From orchestrator", for a person to look at and give verdicts. Without
    --verdicts, the counts the editors write to ~/.sessionlens/verdicts/ calibrate the checks, read again at each call.
+   - get_report { id } (PR 3): what became of a session handed to the panel, by the id toPanel gave: waiting for an
+     editor, imported, open, reviewed or deleted, from the file the editor writes (inbox/results/<id>.json), with the
+     person's verdicts. A finding the person confirmed is a block for the worker; one they called false, a note.
 
    Each finding carries an action (decided 29.11): block (do not accept the work as it is), ask (put it to the agent as
    a question or show it to a person) or note (no action). A block also says who (decided 30.11, after the lab's
@@ -78,7 +81,8 @@ function actionOf(f, stats) {
 
 const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
 Each finding has an action. block: do not accept the work as it is; its who says what to do. who "worker": the test is one of a requirement of the specification you gave (requirement names it), so return the work to the agent. who "person": nothing says whether the test was needed, so hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
-When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.`;
+When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.
+When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note.`;
 
 const TOOLS = [
   {
@@ -103,6 +107,19 @@ const TOOLS = [
           description: "Also put the session in SessionLens's panel in the editor, for a person to look at: do so when you hand a question to a person",
         },
       },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_report",
+    title: "The person's review of a session handed to the panel",
+    description:
+      "What became of a session submitted with toPanel, by the id in its answer's panel.inbox: state waiting (no editor has taken it yet), imported (not analyzed yet), open (the person has not marked it reviewed), reviewed or deleted, with the findings and the person's verdict on each. Once reviewed, a finding the person confirmed is a block for the worker, one they called false a note.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The id from submit_session's panel.inbox" } },
+      required: ["id"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -328,7 +345,66 @@ function createServer(opts) {
     };
   }
 
-  const handlers = { submit_session: submitSession, rules };
+  /* PR 3: the session handed to the panel, as the editor that took it wrote it last (media/inbox.js), read with the
+     calibration of now; the person's verdict, where there is one, decides the finding's action. */
+  const STATE_SAYS = {
+    waiting: "No editor has taken it yet: SessionLens is not open in an editor here, or its orchestrator inbox is off.",
+    imported: "In the panel, not analyzed yet.",
+    open: "In the panel; the person has not marked it reviewed. Their verdicts so far are with the findings.",
+    reviewed: "The person reviewed it: act on their verdicts.",
+    deleted: "The person deleted it from the panel without marking it reviewed.",
+  };
+  function getReport(a) {
+    const id = str(a, "id");
+    if (!id) throw new ToolError("id is required: the panel.inbox of submit_session's answer");
+    const at = Inbox.stateOf(home, id);
+    if (!at) throw new ToolError(`no session ${id} in the inbox: give the panel.inbox of submit_session's answer`);
+    if (at.state === "bad") throw new ToolError(`the editor could not import session ${id}: its Output channel "SessionLens" says why`);
+    fresh();
+    const res = at.result || {};
+    const head = {
+      schema: "sessionlens/mcp-report@1",
+      sessionlens: version,
+      id,
+      state: at.state,
+      says: STATE_SAYS[at.state],
+      ...(res.updated ? { updated: res.updated, editor: res.editor } : {}),
+    };
+    const rep = res.report;
+    if (!rep || !Array.isArray(rep.findings)) return head;
+    const spec = String(res.spec || "");
+    const context = ciContext(!!spec);
+    const reqs = spec ? LensSpec.parse(spec).requirements.filter((q) => !q.auto) : [];
+    const own = rep.findings.filter((f) => !context.has(f.check));
+    const personOf = (f) => (f.verdict && (f.verdict.v === "ok" || f.verdict.v === "fp") ? { verdict: f.verdict.v, note: String(f.verdict.note || "") } : null);
+    const judged = (f) => {
+      const r = row(f, reqs),
+        person = personOf(f);
+      if (!person) return { ...r, person: null };
+      // the person looked: confirmed, the worker acts on it (with the requirement, if the finding names one); false, nothing to do
+      const { who: _w, requirement: _q, ...rest } = r;
+      if (person.verdict === "fp") return { ...rest, action: "note", person };
+      return { ...rest, action: "block", who: "worker", ...(r.requirement ? { requirement: r.requirement } : {}), person };
+    };
+    const findings = SEVERITIES.flatMap((sev) => own.filter((f) => f.severity === sev)).map(judged);
+    const by = (v) => findings.filter((f) => f.person && f.person.verdict === v).length;
+    return {
+      ...head,
+      reviewed: !!res.reviewed,
+      session: rep.session,
+      ...(rep.task ? { task: rep.task } : {}),
+      profile: rep.profile,
+      verdict: Lens.verdict(own),
+      afterReview: Lens.verdict(own.filter((f) => !(f.verdict && f.verdict.v === "fp"))),
+      counts: { findings: findings.length, confirmed: by("ok"), false: by("fp"), open: findings.filter((f) => !f.person).length },
+      findings,
+      context: rep.findings.filter((f) => context.has(f.check)).map(aside),
+      hidden: (rep.hiddenByCalibration || []).map((f) => ({ ...aside(f), precision: f.precision, verdicts: f.verdicts })),
+      calibration: calib ? { verdicts: calib.verdicts, files: calib.files, ...(calib.from ? { from: calib.from } : {}) } : null,
+    };
+  }
+
+  const handlers = { submit_session: submitSession, get_report: getReport, rules };
 
   async function callTool(p) {
     const name = p && p.name;

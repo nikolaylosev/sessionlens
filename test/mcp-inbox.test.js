@@ -114,7 +114,8 @@ test("the host: an item becomes a session of the group From orchestrator, which 
     made.map((s) => [s.name, s.task, s.group, s.profile, s.spec, s.inbox.id, s.findings.length]),
     [["todo test", "TODO-1", "From orchestrator", "qa-ts", "R1. A todo can be added.", item.id, 0]],
   );
-  assert.deepEqual(ls(Inbox.inboxDir(h.home)), [], "taken and removed");
+  assert.deepEqual(ls(Inbox.inboxDir(h.home)), ["results"], "taken and removed; what became of it, apart");
+  assert.equal(Inbox.stateOf(h.home, item.id).state, "imported");
   assert.match(h.calls.info.join("\n"), /SessionLens: a session from the orchestrator, "todo test"/);
   assert.deepEqual(await h.ext._test.takeInbox(), [], "once");
 
@@ -135,7 +136,7 @@ test("the host: an item becomes a session of the group From orchestrator, which 
   // what cannot be imported is kept apart, with the reason in the Output channel
   const bad = Inbox.put(h.home, { name: "x", profile: "qa-nope", text: LOG });
   assert.deepEqual(await h.ext._test.takeInbox(), []);
-  assert.deepEqual(ls(Inbox.inboxDir(h.home)), [bad.id + ".bad"]);
+  assert.deepEqual(ls(Inbox.inboxDir(h.home)), [bad.id + ".bad", "results"]);
 });
 
 test("the host: Open in the message opens the session's tab", async () => {
@@ -279,4 +280,165 @@ test("the server: toPanel puts one session in the inbox; the editors' counts cal
   const g = (await given.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_session", arguments: { text: LOG } } })).result
     .structuredContent;
   assert.equal(g.findings[0].check, "sleep_or_skip_added");
+});
+
+/* ---- PR 3: what became of an item, and get_report ---- */
+const report = async (s, id) =>
+  (await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_report", arguments: id === undefined ? {} : { id } } })).result;
+
+test("media/inbox.js: where an item is, from waiting to the editor's result", () => {
+  const home = tmp("sl-result-");
+  assert.equal(Inbox.stateOf(home, "abcd-1"), null, "no inbox at all");
+  const a = Inbox.put(home, { name: "a", profile: "qa-ts", text: LOG });
+  assert.deepEqual(Inbox.stateOf(home, a.id), { state: "waiting" });
+  const [t] = Inbox.claim(home, "vscode-1");
+  assert.deepEqual(Inbox.stateOf(home, a.id), { state: "waiting" }, "taken, not yet written");
+  Inbox.done(t.file);
+  assert.equal(Inbox.stateOf(home, a.id), null, "imported, not yet written: a moment");
+  Inbox.writeResult(home, a.id, { state: "imported", report: null });
+  assert.equal(Inbox.stateOf(home, a.id).state, "imported");
+  assert.equal(Inbox.stateOf(home, a.id).result.schema, Inbox.RESULT);
+  assert.deepEqual(ls(Inbox.resultsDir(home)), [a.id + ".json"], "written whole");
+  assert.deepEqual(Inbox.claim(home, "vscode-1"), [], "the results folder is not an item");
+  assert.throws(() => Inbox.writeResult(home, "../x", { state: "open" }), /not an inbox id/);
+  assert.throws(() => Inbox.writeResult(home, a.id, { state: "done" }), /not a state/);
+  assert.equal(Inbox.stateOf(home, "../" + a.id), null);
+  // one that could not be imported; a result file not of ours is not a result
+  const b = Inbox.put(home, { name: "b", profile: "qa-ts", text: LOG });
+  Inbox.bad(b.file, b.id);
+  assert.deepEqual(Inbox.stateOf(home, b.id), { state: "bad" });
+  for (const text of ["{not json", J({ state: "open" }), J({ schema: Inbox.RESULT, state: "done" })]) {
+    fs.writeFileSync(path.join(Inbox.resultsDir(home), b.id + ".json"), text);
+    assert.deepEqual(Inbox.stateOf(home, b.id), { state: "bad" }, text);
+  }
+});
+
+test("get_report: the person's verdicts decide; the context set aside; waiting, unknown and bad ids", async () => {
+  const home = tmp("sl-report-");
+  const s = createServer({ cwd: home, home, profile: "qa-ts" });
+  assert.equal((await report(s)).content[0].text, "id is required: the panel.inbox of submit_session's answer");
+  assert.match((await report(s, "zzzz-9")).content[0].text, /^no session zzzz-9 in the inbox/);
+  const w = Inbox.put(home, { name: "w", profile: "qa-ts", text: LOG });
+  const waiting = (await report(s, w.id)).structuredContent;
+  assert.deepEqual([waiting.state, waiting.findings], ["waiting", undefined]);
+  assert.match(waiting.says, /No editor has taken it yet/);
+  Inbox.bad(w.file, w.id);
+  assert.match((await report(s, w.id)).content[0].text, /could not import/);
+
+  const f = (check, severity, message, verdict) => ({ check, severity, seq: 3, message, evidence: null, source: "formal", verdict });
+  const SPEC = "## R2. The list can be sorted alphabetically\n";
+  Inbox.writeResult(home, "abcd-2", { state: "imported", editor: "vscode", spec: SPEC, reviewed: false, report: null });
+  const imported = (await report(s, "abcd-2")).structuredContent;
+  assert.deepEqual([imported.state, imported.editor, imported.findings], ["imported", "vscode", undefined]);
+  const rep = {
+    session: "sort",
+    profile: "qa-ts",
+    findings: [
+      f("test_deleted", "high", "tests/sort.spec.ts: 1 test deleted: R2: the list can be sorted alphabetically", null),
+      f("weak_assert", "medium", "a weak check", { v: "ok", note: "checks nothing the user sees" }),
+      f("test_deleted", "high", "tests/old.spec.ts: 1 test deleted: draft", { v: "fp", note: "a draft of its own" }),
+      f("stop_markers_missing", "medium", "no plan approved", null),
+      f("magic_number", "low", "a number of its own", null),
+    ],
+    hiddenByCalibration: [],
+  };
+  Inbox.writeResult(home, "abcd-2", { state: "open", editor: "vscode", spec: SPEC, reviewed: false, report: rep });
+  const open = (await report(s, "abcd-2")).structuredContent;
+  assert.equal(open.schema, "sessionlens/mcp-report@1");
+  assert.deepEqual([open.state, open.reviewed, open.verdict, open.afterReview], ["open", false, "red", "red"]);
+  assert.deepEqual(open.counts, { findings: 4, confirmed: 1, false: 1, open: 2 });
+  const by = (m) => open.findings.find((x) => x.message.includes(m));
+  // no verdict: the action of the analysis, with who
+  assert.deepEqual([by("R2").action, by("R2").who, by("R2").requirement, by("R2").person], ["block", "worker", "R2", null]);
+  // confirmed: a block for the worker, with the person's note
+  assert.deepEqual(
+    [by("weak check").action, by("weak check").who, by("weak check").person],
+    ["block", "worker", { verdict: "ok", note: "checks nothing the user sees" }],
+  );
+  // called false: a note, and no who
+  assert.deepEqual([by("draft").action, by("draft").who], ["note", undefined]);
+  assert.deepEqual(
+    open.context.map((x) => x.check),
+    ["stop_markers_missing"],
+    "nobody approved a plan: context, as in submit_session",
+  );
+
+  // reviewed, everything high called false: green after the review
+  rep.findings = rep.findings.map((x) => (x.severity === "high" ? { ...x, verdict: { v: "fp", note: "" } } : x));
+  rep.findings[1] = f("weak_assert", "medium", "a weak check", { v: "fp", note: "" });
+  Inbox.writeResult(home, "abcd-2", { state: "reviewed", editor: "vscode", spec: SPEC, reviewed: true, report: rep });
+  const done = (await report(s, "abcd-2")).structuredContent;
+  assert.deepEqual([done.state, done.reviewed, done.verdict, done.afterReview], ["reviewed", true, "red", "green"]);
+  assert.match(done.says, /act on their verdicts/);
+  Inbox.writeResult(home, "abcd-2", { state: "deleted", editor: "vscode", report: null });
+  assert.equal((await report(s, "abcd-2")).structuredContent.state, "deleted");
+});
+
+test("the whole way: submitted to the panel, analyzed, judged and reviewed there, read back with get_report", async () => {
+  const h = await host();
+  fs.mkdirSync(Inbox.inboxDir(h.home), { recursive: true });
+  const s = createServer({ cwd: h.home, home: h.home, profile: "qa-ts" });
+  const sub = (
+    await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_session", arguments: { text: LOG, name: "judged", toPanel: true } } })
+  ).result.structuredContent;
+  const id = sub.panel.inbox;
+  assert.equal((await report(s, id)).structuredContent.state, "waiting");
+  const [made] = await h.ext._test.takeInbox();
+  assert.equal((await report(s, id)).structuredContent.state, "imported");
+
+  // the sidebar analyzes it: open, with the analysis's findings
+  const sb = await openPage(h);
+  await sb.ready();
+  await until(() => {
+    const r = Inbox.stateOf(h.home, id);
+    return r && r.state === "open";
+  });
+  const open = (await report(s, id)).structuredContent;
+  const f = open.findings.find((x) => x.check === "sleep_or_skip_added");
+  assert.deepEqual([f.action, f.person], ["ask", null]);
+
+  // the person calls it false and marks the session reviewed
+  const got = await sb.window.__slSessionGet(made.id);
+  const session = got.session;
+  const sf = session.findings.find((x) => x.check === "sleep_or_skip_added");
+  session.verdicts = { [sb.window.Lens.fkey(sf)]: { v: "fp", note: "the wait is the app's animation" } };
+  session.reviewed = true;
+  assert.equal((await sb.window.__slSessionPut(session, { baseRev: got.rev })).ok, true);
+  const done = (await report(s, id)).structuredContent;
+  assert.deepEqual([done.state, done.reviewed], ["reviewed", true]);
+  const g = done.findings.find((x) => x.check === "sleep_or_skip_added");
+  assert.deepEqual([g.action, g.person], ["note", { verdict: "fp", note: "the wait is the app's animation" }]);
+  assert.equal(done.afterReview, "green");
+
+  // deleted from the panel
+  await sb.window.__slSessionDelete(made.id);
+  await until(() => Inbox.stateOf(h.home, id).state === "deleted");
+  sb.close();
+  const gone = (await report(s, id)).structuredContent;
+  assert.deepEqual([gone.state, gone.findings], ["deleted", undefined]);
+});
+
+test("Clear all: the orchestrator's sessions are deleted, and get_report says so", async () => {
+  const h = await host();
+  const s = createServer({ cwd: h.home, home: h.home, profile: "qa-ts" });
+  const a = Inbox.put(h.home, { name: "one", profile: "qa-ts", text: LOG });
+  await h.ext._test.takeInbox();
+  const sb = await openPage(h);
+  await sb.ready();
+  await sb.window.__slSessionClear();
+  await until(() => Inbox.stateOf(h.home, a.id).state === "deleted");
+  sb.close();
+  assert.equal((await report(s, a.id)).structuredContent.state, "deleted");
+});
+
+test("the host's result: imported until analyzed; nothing for a session not from the inbox, or with the setting off", async () => {
+  const h = await host();
+  const s = { name: "n", profile: "qa-ts", reviewed: true, findings: [], inbox: { id: "abcd-7" } };
+  const file = h.ext._test.writeInboxResult(s, false);
+  const r = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual([r.state, r.reviewed, r.report, r.editor], ["imported", true, null, "vscode"], "reviewed, but no analysis yet");
+  assert.equal(h.ext._test.writeInboxResult({ ...s, inbox: undefined }, true), null);
+  const off = await host({ vscode: { config: { global: { "sessionlens.orchestratorInbox": false } } } });
+  assert.equal(off.ext._test.writeInboxResult(s, true), null);
+  assert.ok(!fs.existsSync(Inbox.resultsDir(off.home)));
 });

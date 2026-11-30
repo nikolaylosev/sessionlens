@@ -25,6 +25,10 @@ These lines move to a version when the branch is merged into main.
   finding's text. Without `--verdicts`, the server reads that folder again at each call, so a verdict you give in the
   panel counts at the next session. `--verdicts` reads these files too. `sessionlens.orchestratorInbox` turns both
   off.
+- **`get_report`: the person's review, back to the orchestrator.** For a session handed to the panel, the extension
+  writes what became of it to `~/.sessionlens/inbox/results/<id>.json`: imported, open, reviewed or deleted, with the
+  findings and your verdicts and notes. `get_report` with the id from `panel.inbox` reads it. A finding you confirmed
+  goes back to the agent as a `block`, with your note as the reason; one you marked false becomes a `note`.
 
 ## 0.1.144
 

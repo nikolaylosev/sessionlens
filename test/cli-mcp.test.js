@@ -92,7 +92,7 @@ test("the handshake: the client's protocol version when the server speaks it, el
   const list = await s.handle({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   assert.deepEqual(
     list.result.tools.map((t) => t.name),
-    ["submit_session", "rules"],
+    ["submit_session", "get_report", "rules"],
   );
   for (const t of list.result.tools) assert.equal(t.inputSchema.type, "object");
   assert.match(

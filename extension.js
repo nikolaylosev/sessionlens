@@ -12,6 +12,7 @@ const I18N = require("./media/i18n.js");
 const { claudeSubagents } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
+const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
 const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
@@ -668,6 +669,7 @@ function wireMessages(
           broadcastRefresh(webview, { scope: "session", sessionId: id, meta: r.meta });
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();
           writeVerdictCounts();
+          writeInboxResult(p.session, !!(r.meta && r.meta.analyzedGen));
           const panel = sessionPanels.get(id);
           if (panel) {
             try {
@@ -679,14 +681,20 @@ function wireMessages(
         }
       } else if (msg.type === "session:delete") {
         await host.ready;
+        const gone = await host.store.get(msg.payload.id).catch(() => null);
         await host.store.delete(msg.payload.id);
+        if (gone && gone.session) writeInboxResult(gone.session, false, "deleted");
         reply({ ok: true });
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "session", sessionId: msg.payload.id, meta: null });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
       } else if (msg.type === "session:clear") {
         await host.ready;
+        // the orchestrator's sessions are in their group (a person may move one out: then it keeps its last state)
+        const gone = [];
+        for (const m of host.store.list().filter((x) => x.group === INBOX_GROUP)) gone.push(await host.store.get(m.id).catch(() => null));
         await host.store.clear();
+        for (const g of gone) if (g && g.session) writeInboxResult(g.session, false, "deleted");
         reply({ ok: true });
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "index" });
@@ -2190,6 +2198,7 @@ async function takeInboxNow(why) {
       const r = await host.store.put(s, { analyzedGen: "" });
       if (!r.ok) throw new Error(r.error || "the store did not take it");
       Inbox.done(t.file);
+      writeInboxResult(s, false);
       made.push(s);
       host.log(`inbox: "${s.name}" from the orchestrator, ${s.events.length} steps (${why})`);
     } catch (e) {
@@ -2248,6 +2257,28 @@ function sessionFromInbox(item) {
     group: INBOX_GROUP,
     inbox: { id: String(item.id || ""), created: String(item.created || "") },
   };
+}
+/* PR 3: what became of a session from the inbox, for the orchestrator's get_report (media/inbox.js): its state, the
+   person's "reviewed" and, once analyzed, its report with the person's verdicts. Only for a session with an inbox id,
+   while the setting is on. analyzed: the store holds an analysis of it (its analyzedGen). */
+function writeInboxResult(s, analyzed, state) {
+  const id = s && s.inbox && s.inbox.id;
+  if (!id || !inboxOn()) return null;
+  try {
+    return Inbox.writeResult(inboxHome(), id, {
+      state: state || (!analyzed ? "imported" : s.reviewed ? "reviewed" : "open"),
+      editor: editorTag(),
+      name: String(s.name || ""),
+      task: String(s.task || ""),
+      profile: String(s.profile || ""),
+      spec: String(s.spec || ""),
+      reviewed: !!s.reviewed,
+      report: analyzed && !state ? LensReport.json(s) : null,
+    });
+  } catch (e) {
+    host.log(`inbox: could not write what became of ${id}: ${String((e && e.message) || e)}`);
+    return null;
+  }
 }
 // the counts as the Calibration tab adds them up (calibStatsBySource): the summaries' sourceStats without the demo,
 // and the verdicts imported without a session of their own (the "external" key)
@@ -2471,6 +2502,7 @@ module.exports = {
     },
     takeInbox: (why) => takeInbox(why || "test"),
     writeVerdictCounts: () => writeVerdictCountsNow(),
+    writeInboxResult: (s, analyzed, state) => writeInboxResult(s, analyzed, state),
     dev: () => dev,
   },
 };

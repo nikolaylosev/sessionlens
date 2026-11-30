@@ -559,6 +559,27 @@ or false. Numbers and check names only. A server started without `--verdicts` re
 a verdict you give in the panel changes the `action` of the next session's findings once the check has 20 verdicts.
 The answer's `calibration.from` says where the counts came from.
 
+### `get_report`
+
+`get_report { id }` says what became of a session handed to the panel, by the `panel.inbox` id of the answer. The
+extension writes `~/.sessionlens/inbox/results/<id>.json` when it imports the session, after each change to it (an
+analysis, a verdict, **Mark reviewed**) and when it is deleted. The answer's `state` is one of:
+
+| State | What it means |
+| --- | --- |
+| `waiting` | no editor has taken it yet: SessionLens is not open, or `sessionlens.orchestratorInbox` is off |
+| `imported` | in the panel, not analyzed yet |
+| `open` | analyzed; the person has not marked it reviewed. The verdicts given so far are in the findings |
+| `reviewed` | the person marked it reviewed |
+| `deleted` | the person deleted it from the panel (or cleared all sessions) |
+
+From `open` on, the answer has the findings as `submit_session` gives them, read with the calibration of now, and
+each has `person`: the person's verdict (`ok` or `fp`) and note, or `null`. The person's verdict decides the action:
+a finding they confirmed is a `block` with `who: "worker"`, so the work goes back to the agent, with their note as
+the reason; one they marked false is a `note`. `verdict` is the analysis's, `afterReview` the verdict without the
+findings marked false, and `counts` says how many findings were confirmed, marked false or not judged yet. An id
+the inbox never had, or a session the editor could not import, is an error.
+
 ### `rules`
 
 `rules { profile }` gives the rules of the profile's checks, with the edits from `--rules`. It leaves out a check that
