@@ -418,6 +418,24 @@ test("the whole way: submitted to the panel, analyzed, judged and reviewed there
   assert.deepEqual([gone.state, gone.findings], ["deleted", undefined]);
 });
 
+test("a change saved before the analysis keeps it imported: no report until the session is analyzed", async () => {
+  const h = await host();
+  const s = createServer({ cwd: h.home, home: h.home, profile: "qa-ts" });
+  const a = Inbox.put(h.home, { name: "renamed early", profile: "qa-ts", text: LOG });
+  const [made] = await h.ext._test.takeInbox();
+  const sb = await openPage(h);
+  await sb.ready();
+  // saved by hand before the background pass analyzed it (it starts a second after the page): no analyzedGen
+  const got = await sb.window.__slSessionGet(made.id);
+  assert.equal((await sb.window.__slSessionPut({ ...got.session, name: "renamed" }, { baseRev: got.rev })).ok, true);
+  const early = (await report(s, a.id)).structuredContent;
+  assert.deepEqual([early.state, early.findings], ["imported", undefined]);
+  // then analyzed: open, with the findings
+  await until(() => Inbox.stateOf(h.home, a.id).state === "open");
+  sb.close();
+  assert.ok((await report(s, a.id)).structuredContent.findings.length > 0);
+});
+
 test("Clear all: the orchestrator's sessions are deleted, and get_report says so", async () => {
   const h = await host();
   const s = createServer({ cwd: h.home, home: h.home, profile: "qa-ts" });
