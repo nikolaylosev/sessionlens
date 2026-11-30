@@ -180,8 +180,15 @@ A complete workflow with a Cursor agent, ready to copy into `.github/workflows/`
 `sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]` runs the same review as an MCP server on
 stdin and stdout, for an agent that hands it the finished sessions of the agents it gave tasks to. `submit_session`
 returns the verdict and the findings, each with an action: `block`, `ask` or `note`. `get_report` gives a person's
-verdicts on a session handed to the editor's panel. `rules` returns the rules of a profile's checks. It is new in 0.1.145 and may still change; the [full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md)
-has the details.
+verdicts on a session handed to the editor's panel. `rules` returns the rules of a profile's checks. It is new in
+0.1.145 and may still change. To connect it to Claude Code:
+
+```bash
+claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
+```
+
+The setup for Cursor, Codex and the Agent SDK, where each worker's log is and what to tell the orchestrator are in the
+[full guide](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md#an-mcp-server-for-an-orchestrating-agent-experimental).
 
 ## More
 
