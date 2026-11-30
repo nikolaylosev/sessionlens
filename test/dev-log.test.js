@@ -522,3 +522,83 @@ test("in the real panel: Generate skill, Compress, Import verdicts and Import ag
   assert.deepEqual([...p.errors, ...tab.errors], []);
   tab.close();
 });
+
+test("Mark reviewed and taking it back, a deletion, Clear all and what get_report will read go to the log (0.1.146)", async () => {
+  const h = boot();
+  h.ext._test.setInboxHome(() => h.home);
+  const s = {
+    id: "s-inbox",
+    name: "from the orchestrator",
+    created: "2026-12-01",
+    events: [],
+    findings: [
+      { check: "test_deleted", severity: "high", seq: 1, message: "m1" },
+      { check: "weak_assert", severity: "medium", seq: 2, message: "m2" },
+      { check: "magic_number", severity: "low", seq: 3, message: "m3" },
+    ],
+    verdicts: {},
+    inbox: { id: "abcd-1" },
+  };
+  // with the log off nothing is written, whatever happens
+  assert.equal((await h.wv.send("session:put", { session: s, analyzedGen: "" })).ok, true);
+  assert.equal(fs.existsSync(h.dir), false);
+  await h.cmd("devLogStart");
+  const put = async (session, gen) => {
+    const got = await h.wv.send("session:get", { id: session.id });
+    return h.wv.send("session:put", { session: Object.assign(got.session, session), baseRev: got.rev, analyzedGen: gen });
+  };
+  // analyzed, one finding confirmed and one called false, then reviewed, then not
+  const fk = (f) => `${f.check}@${f.seq}@${f.message}`;
+  assert.equal(
+    (
+      await put(
+        {
+          id: s.id,
+          verdicts: { [fk(s.findings[0])]: { v: "ok", note: "" }, [fk(s.findings[1])]: { v: "fp", note: "" }, [fk(s.findings[2])]: { v: "ok", note: "" } },
+        },
+        "a1b2c3d4",
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await put({ id: s.id, reviewed: true }, "a1b2c3d4")).ok, true);
+  assert.equal((await put({ id: s.id, reviewed: false }, "a1b2c3d4")).ok, true);
+  assert.equal((await put({ id: s.id, name: "renamed" }, "a1b2c3d4")).ok, true);
+  let got = await h.read();
+  assert.deepEqual(
+    got.filter((l) => l.kind === "reviewed").map((l) => [l.session, l.inbox, l.reviewed]),
+    [
+      ["s-inbox", "abcd-1", true],
+      ["s-inbox", "abcd-1", false],
+    ],
+    "only when it changes: not for a rename",
+  );
+  const results = got.filter((l) => l.kind === "inbox-result");
+  assert.deepEqual(
+    results.map((l) => l.state),
+    ["open", "reviewed", "open", "open"],
+  );
+  assert.deepEqual([results[1].inbox, results[1].findings, results[1].confirmed, results[1].false], ["abcd-1", 3, 2, 1]);
+  assert.ok(!got.some((l) => l.kind === "inbox-result" && /m1|m2|m3/.test(JSON.stringify(l))), "no finding's text");
+
+  // a session not from the orchestrator: no inbox id, no result
+  const plain = Object.assign({}, s, { id: "s-plain", name: "plain", inbox: undefined });
+  assert.equal((await h.wv.send("session:put", { session: plain, analyzedGen: "" })).ok, true);
+  assert.equal((await h.wv.send("session:delete", { id: "s-plain" })).ok, true);
+  assert.equal((await h.wv.send("session:delete", { id: "s-inbox" })).ok, true);
+  got = await h.read();
+  assert.deepEqual(
+    got.filter((l) => l.kind === "delete").map((l) => [l.session, l.name, l.inbox]),
+    [
+      ["s-plain", "plain", undefined],
+      ["s-inbox", "renamed", "abcd-1"],
+    ],
+  );
+  const last = got.filter((l) => l.kind === "inbox-result").pop();
+  assert.deepEqual([last.state, last.findings, last.confirmed, last.false], ["deleted", 0, 0, 0], "deleted: no report, nothing judged");
+
+  assert.equal((await h.wv.send("session:put", { session: Object.assign({}, s, { id: "s-two", group: "From orchestrator" }), analyzedGen: "" })).ok, true);
+  assert.equal((await h.wv.send("session:clear", {})).ok, true);
+  const clear = (await h.read()).find((l) => l.kind === "clear");
+  assert.deepEqual([clear.sessions, clear.fromOrchestrator], [1, 1]);
+});

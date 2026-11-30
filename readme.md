@@ -679,7 +679,9 @@ Everything stays on your machine, in VS Code's storage for this extension (ID `n
 - **The dev log** (only after **Start dev log**, 0.1.141). `~/.sessionlens/dev/<day>-<editor>.jsonl`, one JSON object
   per line, each with its time and the window it came from: the version, your settings without keys and the number of
   sessions when it starts; each import, Import again and analysis (counts by severity and check, what calibration
-  hid); each verdict with its finding, note and the verdict before it; Generate skill, Update a skill and Compress
+  hid); each verdict with its finding, note and the verdict before it; **Mark reviewed** and taking it
+  back, a deletion and **Clear all** (0.1.146); for a session from the orchestrator, each state `get_report` will read
+  and how many of its findings you confirmed or called false (0.1.146); Generate skill, Update a skill and Compress
   with the files that came out and the check of the skill; every request to a model or a CLI as it was sent (your
   rules, prompts, code of your sessions) with the answer and how long it took; the Output channel's lines; changed
   settings and rule switches; the panel's own errors; and your notes for review. Every text is masked for secrets as
