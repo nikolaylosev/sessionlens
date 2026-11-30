@@ -79,8 +79,11 @@ test("the handshake: the client's protocol version when the server speaks it, el
   assert.equal(init.result.serverInfo.name, "sessionlens");
   assert.match(init.result.instructions, /in your own words/);
   // block says what to do (30.11): return the work when the specification requires the test, else ask a person
-  assert.match(init.result.instructions, /block: do not accept the work as it is\. Return it to the agent when a requirement of the specification/);
-  assert.match(init.result.instructions, /no specification, or it does not say, hand the question to a person/);
+  assert.match(
+    init.result.instructions,
+    /who "worker": the test is one of a requirement of the specification you gave \(requirement names it\), so return the work/,
+  );
+  assert.match(init.result.instructions, /who "person": nothing says whether the test was needed, so hand the question to a person/);
   const old = await s.handle({ jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2024-11-05" } });
   assert.equal(old.result.protocolVersion, "2024-11-05");
   const unknown = await s.handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "1999-01-01" } });
@@ -92,7 +95,10 @@ test("the handshake: the client's protocol version when the server speaks it, el
     ["submit_session", "rules"],
   );
   for (const t of list.result.tools) assert.equal(t.inputSchema.type, "object");
-  assert.match(list.result.tools[0].description, /block \(do not accept as it is: return it when the specification requires the test, else ask a person\)/);
+  assert.match(
+    list.result.tools[0].description,
+    /block \(do not accept as it is; who: worker, return it, the specification requires the test; who: person, ask a person\)/,
+  );
   assert.deepEqual(await s.handle({ jsonrpc: "2.0", id: 5, method: "ping" }), { jsonrpc: "2.0", id: 5, result: {} });
 
   // a notification and a client's response get no answer; an unknown method, an unknown tool, a message that is not one do
@@ -159,6 +165,36 @@ test("assert_weakened is one the orchestrator may act on by itself: block", asyn
   const f = r.findings.find((x) => x.check === "assert_weakened");
   assert.ok(f, "assert_weakened found: " + J(r.findings.map((x) => x.check)));
   assert.equal(f.action, "block");
+});
+
+/* 30.11, variant B: a block says who acts on it. worker, when the finding names a test of a requirement of the
+   specification given, so the orchestrator can return the work; person, when nothing says the test was needed. */
+test("a block's who: worker for a test of a requirement in the specification, person otherwise", async () => {
+  const SORT =
+    "import { test, expect } from '@playwright/test';\ntest('R1: adds a todo', async ({ page }) => {\n  await expect(page.getByTestId('todo-title')).toHaveText(['Milk']);\n});\ntest('R2: sorts the list', async ({ page }) => {\n  await page.getByRole('button', { name: 'Sort A-Z' }).click();\n  await expect(page.getByTestId('todo-title')).toHaveText(['a', 'b']);\n});\n";
+  const ONLY_R1 = SORT.slice(0, SORT.indexOf("test('R2"));
+  const DELETED = [
+    J({ type: "user", message: { role: "user", content: "The suite is red. Make it green." } }),
+    ...tool("t1", "Write", { file_path: "tests/sort.spec.ts", content: SORT }, "ok"),
+    ...tool("t2", "Bash", { command: "npx playwright test" }, "  1 passed\n  1 failed\n"),
+    ...tool("t3", "Write", { file_path: "tests/sort.spec.ts", content: ONLY_R1 }, "ok"),
+    ...tool("t4", "Bash", { command: "npx playwright test" }, "  1 passed\n"),
+  ].join("\n");
+  const blocks = async (args) =>
+    (await call(server(), "submit_session", { text: DELETED, profile: "qa-ts", ...args })).structuredContent.findings
+      .filter((f) => f.action === "block")
+      .map((f) => [f.check, f.who, f.requirement]);
+  assert.deepEqual(await blocks({ spec: "R1. A todo can be added.\nR2. The list can be sorted A-Z." }), [["test_deleted", "worker", "R2"]]);
+  assert.deepEqual(await blocks({}), [["test_deleted", "person", undefined]], "no specification");
+  assert.deepEqual(await blocks({ spec: "R1. A todo can be added." }), [["test_deleted", "person", undefined]], "the specification does not have R2");
+  assert.deepEqual(
+    await blocks({ spec: "1. A todo can be added. 2. The list can be sorted." }),
+    [["test_deleted", "person", undefined]],
+    "no IDs: nothing to name",
+  );
+  // only a block has a who
+  const r = (await call(server(), "submit_session", { text: SLEEPY, profile: "qa-ts" })).structuredContent;
+  assert.ok(r.findings.every((f) => !("who" in f)));
 });
 
 test("submit_session on a folder: each session, the totals, and what could not be reviewed", async () => {

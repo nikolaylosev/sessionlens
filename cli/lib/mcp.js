@@ -15,10 +15,11 @@
    the panel imports it into the group "From orchestrator", for a person to look at and give verdicts. Without
    --verdicts, the counts the editors write to ~/.sessionlens/verdicts/ calibrate the checks, read again at each call.
 
-   Each finding carries an action (decided 29.11): block (do not accept the work as it is: return it to the agent when a
-   requirement of the specification says the test is needed, else hand it to a person; worded so on 30.11, after the
-   lab's orchestrator 2 escalated every block), ask (put it to the agent as a question or show it to a person) or note
-   (no action). By default block is for test_deleted,
+   Each finding carries an action (decided 29.11): block (do not accept the work as it is), ask (put it to the agent as
+   a question or show it to a person) or note (no action). A block also says who (decided 30.11, after the lab's
+   orchestrator 2 handed every block to a person): worker when the finding names a test of a requirement of the
+   specification the orchestrator gave (requirement: its ID), so the agent can be told to put it back; person
+   otherwise, as nothing says whether the test was needed. By default block is for test_deleted,
    assert_weakened and tests_never_run, ask for any other high or medium finding, note for low ones, the context and
    what calibration hid. With 20 verdicts or more on its check and source (--verdicts), the verdicts decide: block when
    the lower bound of the precision's 95% interval is 90% or more, ask when the precision itself is below 90%.
@@ -76,7 +77,7 @@ function actionOf(f, stats) {
 }
 
 const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
-Each finding has an action. block: do not accept the work as it is. Return it to the agent when a requirement of the specification you gave says the test is needed; when there is no specification, or it does not say, hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
+Each finding has an action. block: do not accept the work as it is; its who says what to do. who "worker": the test is one of a requirement of the specification you gave (requirement names it), so return the work to the agent. who "person": nothing says whether the test was needed, so hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
 When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.`;
 
 const TOOLS = [
@@ -86,7 +87,7 @@ const TOOLS = [
     description:
       "Reviews the session log of an AI coding agent (Claude Code, Codex, Cursor) once it has finished: how it worked on the tests. Give path (a .jsonl log, or a folder of them for a summary) or text (the log itself). profile is the project's: " +
       Lens.PROFILES.join(", ") +
-      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (do not accept as it is: return it when the specification requires the test, else ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
+      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (do not accept as it is; who: worker, return it, the specification requires the test; who: person, ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
     inputSchema: {
       type: "object",
       properties: {
@@ -164,8 +165,15 @@ function createServer(opts) {
     }
   };
 
-  const row = (f) => {
+  /* who acts on a block: the agent, when the finding names a test of a requirement with an ID in the specification
+     given (a test deleted, replaced or weakened that covered it); else a person. reqs: those requirements. */
+  const whoOf = (f, reqs) => {
+    const q = reqs.find((r) => LensSpec.namesRequirement(r.id, f.message));
+    return q ? { who: "worker", requirement: q.id } : { who: "person" };
+  };
+  const row = (f, reqs) => {
     const pr = precisionOf(f, stats);
+    const action = actionOf(f, stats);
     return {
       check: f.check,
       severity: f.severity,
@@ -173,7 +181,8 @@ function createServer(opts) {
       message: f.message,
       ...(f.evidence ? { evidence: f.evidence } : {}),
       source: f.source,
-      action: actionOf(f, stats),
+      action,
+      ...(action === "block" ? whoOf(f, reqs) : {}),
       precision: pr ? Math.round(pr.p * 100) / 100 : null,
       verdicts: pr ? pr.n : 0,
     };
@@ -183,6 +192,7 @@ function createServer(opts) {
   // one analyzed session as the orchestrator reads it
   function outcome(s, context, notes) {
     const r = LensReport.json(s, { context });
+    const reqs = s.spec ? LensSpec.parse(s.spec).requirements.filter((q) => !q.auto) : [];
     const counts = Object.fromEntries(SEVERITIES.map((sev) => [sev, r.findings.filter((f) => f.severity === sev).length]));
     const spec = r.spec && r.spec.n ? { requirements: r.spec.n, idsChecked: r.spec.hasIds !== false, uncovered: s.coverage ? s.coverage.uncovered : [] } : null;
     return {
@@ -191,7 +201,7 @@ function createServer(opts) {
       profile: r.profile,
       verdict: r.verdict,
       counts,
-      findings: SEVERITIES.flatMap((sev) => r.findings.filter((f) => f.severity === sev)).map(row),
+      findings: SEVERITIES.flatMap((sev) => r.findings.filter((f) => f.severity === sev)).map((f) => row(f, reqs)),
       context: (r.context || []).map(aside),
       hidden: r.hiddenByCalibration.map((f) => ({ ...aside(f), precision: f.precision, verdicts: f.verdicts })),
       spec,
