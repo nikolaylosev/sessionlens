@@ -27,6 +27,9 @@
   writes what became of it to `~/.sessionlens/inbox/results/<id>.json`: imported, open, reviewed or deleted, with the
   findings and your verdicts and notes. `get_report` with the id from `panel.inbox` reads it. A finding you confirmed
   goes back to the agent as a `block`, with your note as the reason; one you marked false becomes a `note`.
+- **How to set it up.** [docs/CLI.md](docs/CLI.md) shows how to connect the server in Claude Code, Cursor, Codex and the
+  Agent SDK through `npx sessionlens-cli`, where each worker's log is (a Claude Code subagent's by its `agentId`), the
+  order of the calls and what to put in the orchestrator's prompt. The readme has a short section on it.
 
 ## 0.1.144
 

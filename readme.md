@@ -630,6 +630,22 @@ prints text, Markdown for a CI job's summary, or the Report .json, and it uses n
 trust its reports. `--verdicts` calibrates its checks with the verdicts you export from the Calibration tab. `--review` adds a language model's review of one session, with your own key: the provider gets the same material as from the panel, and the model's findings don't change the verdict. Its options are in [cli/README.md](cli/README.md), and a
 complete GitHub Actions workflow with a Cursor agent is in [cli/examples/cursor-agent.yml](cli/examples/cursor-agent.yml).
 
+### For an agent that gives tasks to agents (experimental, 0.1.145)
+
+`sessionlens mcp` is the same review as an MCP server, for an orchestrating agent (Claude Code with subagents, the
+Agent SDK, Cursor, Codex). When a worker agent has finished, the orchestrator gives the server the worker's log and
+gets the verdict back, with an action for each finding: **block** (do not accept the work as it is: return it, or
+ask a person), **ask** or **note**. To connect it to Claude Code:
+
+```
+claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
+```
+
+When a person must decide, the orchestrator hands the session to this panel: it shows up under **From orchestrator**,
+and the verdicts you give there go back to the orchestrator (`get_report`). The setup for other clients, where each
+agent's log is and what to tell the orchestrator are in
+[docs/CLI.md](docs/CLI.md#an-mcp-server-for-an-orchestrating-agent-experimental).
+
 ## Your data
 
 Everything stays on your machine, in VS Code's storage for this extension (ID `nikolaylosev.sessionlens-vscode`):

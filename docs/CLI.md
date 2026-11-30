@@ -492,11 +492,91 @@ turns red, even without `--fail-on`.
 to SessionLens and decides by the answer whether to accept the work. The server runs on stdin and stdout and sends
 nothing to the network. It is new in 0.1.145, and its tools and fields may still change.
 
-To connect it to Claude Code, from a checkout of that branch:
+### Connecting it
+
+The orchestrator's client starts the server itself, from npm. Use the profile of the project the workers test in
+(see [Profiles](#profiles)). Node.js 22 or newer must be installed.
+
+Claude Code, for this project only (`-s project` writes it to `.mcp.json`, to share it with the team):
 
 ```bash
-claude mcp add sessionlens -- node /path/to/sessionlens/cli/bin/sessionlens.js mcp --profile qa-ts
+claude mcp add sessionlens -- npx -y sessionlens-cli mcp --profile qa-ts
 ```
+
+Cursor, in `.cursor/mcp.json` of the project (or `~/.cursor/mcp.json` for all projects):
+
+```json
+{
+  "mcpServers": {
+    "sessionlens": { "command": "npx", "args": ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"] }
+  }
+}
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.sessionlens]
+command = "npx"
+args = ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"]
+```
+
+The Claude Agent SDK, in the options of `query()` (TypeScript; Python's `ClaudeAgentOptions` takes the same as
+`mcp_servers`):
+
+```ts
+const options = {
+  mcpServers: {
+    sessionlens: { command: "npx", args: ["-y", "sessionlens-cli", "mcp", "--profile", "qa-ts"] },
+  },
+  allowedTools: ["mcp__sessionlens__submit_session", "mcp__sessionlens__get_report", "mcp__sessionlens__rules"],
+};
+```
+
+In Claude Code and the Agent SDK the tools are called `mcp__sessionlens__submit_session`, `mcp__sessionlens__get_report`
+and `mcp__sessionlens__rules`. The server starts in the folder the client starts it in, and a relative `path` is read
+from there.
+
+### How an orchestrator works with it
+
+1. **Before the work (optional).** `rules` gives the rules of the profile's checks. The orchestrator can put them into
+   the worker's task, so the worker knows what will be checked.
+2. **When the worker has finished**, the orchestrator finds its log (below) and calls `submit_session` with `path`,
+   the `profile`, and the specification it gave the worker as `specPath` or `spec`, if there was one.
+3. **It acts on the answer.** With no `block` and no `ask`, it can accept. A `block` with `who: "worker"`: return the
+   work, saying in its own words what is wrong. A `block` with `who: "person"`: a person decides; call
+   `submit_session` again with `toPanel: true`, so the session is in that person's panel. An `ask`: put the question to
+   the worker, or to a person.
+4. **After a person's review**, `get_report` with the `panel.inbox` id tells what they decided. With `state:
+   "reviewed"`, their verdicts decide: a finding they confirmed goes back to the worker.
+
+Where the worker's log is:
+
+| Worker | Its log |
+| --- | --- |
+| A Claude Code subagent | Its result ends with a line `agentId: <id>`. The log is `~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`, where `<session>` is the orchestrator's own session; the orchestrator can find it with Glob, `~/.claude/projects/<project>/*/subagents/agent-<id>.jsonl` |
+| Claude Code started as its own process | `claude -p … --output-format json` prints `session_id`; the log is `~/.claude/projects/<project>/<session_id>.jsonl`. The Agent SDK gives `session_id` in its messages, with the same path |
+| Cursor Agent CLI | save the output of `agent -p --output-format stream-json` to a file and pass that file |
+| Codex | the run's `rollout-*.jsonl` in `~/.codex/sessions/YYYY/MM/DD/` |
+
+`<project>` is the project's folder name as described in [Which log to give it](#which-log-to-give-it).
+
+What to tell the orchestrator. The server sends the orchestrator its own instructions when it connects: what each
+`action` and `who` means, and not to pass the check's name or text on to the worker. The orchestrator's prompt needs
+to say when to call it and with what, for example:
+
+```text
+When a worker has finished a task, review its session with the sessionlens tool submit_session before you accept
+the work: give it the worker's log, profile qa-ts, and the specification you gave the worker (specPath). Do not
+accept work with a block. When you return work, say what is wrong in your own words.
+```
+
+On a machine where the editor with SessionLens is open, every session the orchestrator hands to a person
+(`toPanel`) shows up in the panel, under **From orchestrator**. For a batch run nobody will look at, turn
+`sessionlens.orchestratorInbox` off, or give the server a home of its own (for example `"env": { "HOME":
+"/tmp/sessionlens-run" }` in the client's config, `USERPROFILE` on Windows); the editor then sees nothing.
+
+### Options
 
 The server takes three options, read once when it starts:
 
