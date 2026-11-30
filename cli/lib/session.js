@@ -4,7 +4,8 @@
    of media/analyze.js with the given overrides and calibration.
 
    ciContext(hasSpec): the checks --ci and the MCP server set aside as context.
-   reviewText(text, o) → { s, subagents, noToolCalls } or { reason } when the text cannot be reviewed.
+   reviewText(text, o) → { s, subagents, noToolCalls, text } or { reason } when the text cannot be reviewed; text: the
+   log with its subagents and saved outputs joined in, as the panel would import it.
    o: { file, label, cfg, spec, task, overrides, calibStats, warn }. file: the log's absolute path, for the files next
    to it (none for a text that came without a file); label: how the reasons and warnings name the log; warn(msg): a
    note about the review that does not stop it (subagents missing, no tool calls). */
@@ -57,7 +58,7 @@ function reviewText(raw, o) {
   };
   LensAnalyze.analyze(s, { settings: {}, overrides: o.overrides || {}, calibStats: o.calibStats });
   if (s.lintPending) return { reason: "the lint engine was still loading" };
-  return { s, subagents: subagents.length, noToolCalls };
+  return { s, subagents: subagents.length, noToolCalls, text };
 }
 
 module.exports = { reviewText, ciContext };

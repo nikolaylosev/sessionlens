@@ -11,6 +11,9 @@
    - rules { profile }: the rules of the profile's checks, to give an agent before it works. Not those of the checks
      submit_session takes as context: they tell the agent to stop and wait for a person (approve the plan, give the
      specification), and an orchestrator's worker has nobody to wait for.
+   With toPanel, one session also goes to the editor extension's inbox (~/.sessionlens/inbox/, media/inbox.js, PR 2):
+   the panel imports it into the group "From orchestrator", for a person to look at and give verdicts. Without
+   --verdicts, the counts the editors write to ~/.sessionlens/verdicts/ calibrate the checks, read again at each call.
 
    Each finding carries an action (decided 29.11): block (do not accept the work as it is: return it to the agent when a
    requirement of the specification says the test is needed, else hand it to a person; worded so on 30.11, after the
@@ -20,7 +23,7 @@
    what calibration hid. With 20 verdicts or more on its check and source (--verdicts), the verdicts decide: block when
    the lower bound of the precision's 95% interval is 90% or more, ask when the precision itself is below 90%.
 
-   serve(io, opts) → Promise of the exit code, once stdin ends. io: { stdin, stdout, stderr, cwd }. opts: { profile,
+   serve(io, opts) → Promise of the exit code, once stdin ends. io: { stdin, stdout, stderr, cwd, home }. opts: { profile,
    overrides, calib, version }, from the command's options. Only JSON-RPC goes to stdout; anything else, console.log
    from a bundled engine included, goes to stderr. */
 const fs = require("fs");
@@ -29,6 +32,7 @@ const util = require("util");
 const { loadEngine } = require("./engines");
 const { reviewText, ciContext } = require("./session");
 const { sessionFiles } = require("./find-session");
+const { readVerdicts } = require("./verdicts");
 
 const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
@@ -37,6 +41,7 @@ const LensReport = require(path.join(MEDIA, "report.js"));
 const LensChecks = require(path.join(MEDIA, "checks.js"));
 const LensLint = require(path.join(MEDIA, "lint.js"));
 const LensSpec = require(path.join(MEDIA, "spec.js"));
+const Inbox = require(path.join(MEDIA, "inbox.js"));
 
 // the protocol versions this server speaks, newest first: a client's own is answered with itself, any other with the newest
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -92,6 +97,10 @@ const TOOLS = [
         specPath: { type: "string", description: "The specification's file, in place of spec" },
         task: { type: "string", description: "A short name of the task, shown in the review" },
         name: { type: "string", description: "The session's name in the review" },
+        toPanel: {
+          type: "boolean",
+          description: "Also put the session in SessionLens's panel in the editor, for a person to look at: do so when you hand a question to a person",
+        },
       },
       additionalProperties: false,
     },
@@ -115,10 +124,27 @@ class ToolError extends Error {}
 
 function createServer(opts) {
   const cwd = opts.cwd;
+  const home = opts.home || require("os").homedir();
   const overrides = opts.overrides || {};
-  const calib = opts.calib || null;
-  const stats = calib ? calib.stats : undefined;
   const version = opts.version || null;
+  /* --verdicts, read once when the server started; without it, the editors' counts in ~/.sessionlens/verdicts/, read
+     again at each call, so a verdict given in the panel counts at the next one */
+  const given = opts.calib || null;
+  let calib = given,
+    stats = given ? given.stats : undefined;
+  const fresh = () => {
+    if (given) return;
+    const dir = Inbox.verdictsDir(home);
+    calib = null;
+    stats = undefined;
+    if (!fs.existsSync(dir)) return;
+    try {
+      calib = { ...readVerdicts([dir], cwd), from: dir };
+      stats = calib.stats;
+    } catch {
+      /* a file not of ours: no calibration this call */
+    }
+  };
 
   const profileOf = (a) => {
     const p = a.profile || opts.profile;
@@ -175,6 +201,7 @@ function createServer(opts) {
 
   async function submitSession(a) {
     const cfg = profileOf(a);
+    if (a.toPanel !== undefined && typeof a.toPanel !== "boolean") throw new ToolError("toPanel is true or false");
     const log = str(a, "path"),
       text = str(a, "text");
     if (!log === !text) throw new ToolError("path or text: one of them");
@@ -183,8 +210,12 @@ function createServer(opts) {
     const engine = await loadEngine(Lens.lintLanguage(cfg));
     if (engine.state === "failed") throw new ToolError(`the ${Lens.lintLanguage(cfg)} lint engine did not load: ${engine.error}`);
     const context = ciContext(!!spec);
-    const head = { sessionlens: version, calibration: calib ? { verdicts: calib.verdicts, files: calib.files } : null };
-    const one = (raw, file, label) => {
+    fresh();
+    const head = {
+      sessionlens: version,
+      calibration: calib ? { verdicts: calib.verdicts, files: calib.files, ...(calib.from ? { from: calib.from } : {}) } : null,
+    };
+    const one = (raw, file, label, toPanel) => {
       const notes = [];
       const r = reviewText(raw, {
         file,
@@ -197,10 +228,18 @@ function createServer(opts) {
         calibStats: stats,
         warn: (m) => notes.push(m),
       });
-      return r.reason ? { reason: r.reason } : outcome(r.s, context, notes);
+      if (r.reason) return { reason: r.reason };
+      const out = outcome(r.s, context, notes);
+      if (toPanel)
+        try {
+          out.panel = { inbox: Inbox.put(home, { name: r.s.name, task: r.s.task, profile: cfg.profile, spec, text: r.text }).id };
+        } catch (e) {
+          throw new ToolError(`the review is done, but the session could not go to the panel: ${e.message}`);
+        }
+      return out;
     };
     if (text) {
-      const r = one(text, null, str(a, "name") || "the text");
+      const r = one(text, null, str(a, "name") || "the text", a.toPanel === true);
       if (r.reason) throw new ToolError(r.reason);
       return { schema: "sessionlens/mcp-review@1", ...head, ...r };
     }
@@ -212,11 +251,12 @@ function createServer(opts) {
       throw new ToolError(`cannot read ${log}: ${e.code === "ENOENT" ? "no such file or folder" : e.message}`);
     }
     if (!st.isDirectory()) {
-      const r = one(readFile(log, "the session"), full, log);
+      const r = one(readFile(log, "the session"), full, log, a.toPanel === true);
       if (r.reason) throw new ToolError(r.reason);
       return { schema: "sessionlens/mcp-review@1", ...head, ...r };
     }
     if (spec) throw new ToolError("a specification is for one session: a folder's sessions have tasks of their own");
+    if (a.toPanel) throw new ToolError("toPanel is for one session: give the panel the one a person should look at");
     const logs = sessionFiles(full);
     if (!logs.length) throw new ToolError(`${log}: no .jsonl logs in this folder`);
     const sessions = [],
@@ -230,7 +270,7 @@ function createServer(opts) {
         skipped.push({ file: rel, reason: `cannot read ${rel}: ${e.message}` });
         continue;
       }
-      const r = one(raw, f, rel);
+      const r = one(raw, f, rel, false);
       if (r.reason) skipped.push({ file: rel, reason: r.reason });
       else sessions.push({ file: rel, ...r });
     }
@@ -247,6 +287,7 @@ function createServer(opts) {
 
   function rules(a) {
     const cfg = profileOf(a);
+    fresh();
     const own = Lens.profileInfo(cfg.profile, { checks: LensChecks, lint: LensLint, spec: LensSpec, overrides }).groups.flatMap((g) =>
       g.checks.map((c) => c.name),
     );
@@ -328,7 +369,7 @@ function createServer(opts) {
 }
 
 function serve(io, opts) {
-  const server = createServer({ ...opts, cwd: io.cwd || process.cwd() });
+  const server = createServer({ ...opts, cwd: io.cwd || process.cwd(), home: io.home });
   const send = (m) => io.stdout.write(JSON.stringify(m) + "\n");
   const log = console.log;
   console.log = (...a) => io.stderr.write(util.format(...a) + "\n");

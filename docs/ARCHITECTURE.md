@@ -152,6 +152,8 @@ media/                everything the webview loads (also required by Node tests)
   report.js           the Report .json (sessionlens/finding@1), shared by the panel's export and the CLI's --json
   claude-subagents.js a Claude Code session's subagent files; Node only, shared by the host and the CLI
   claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
+  inbox.js            exp/mcp: ~/.sessionlens/inbox/ (sessions sessionlens mcp hands to the panel, taken by a rename)
+                      and ~/.sessionlens/verdicts/<editor>.json (the verdicts' counts); Node only, host and CLI
   ai.js               model review: providers table, prompts, tasks, verify, queue
   segment.js          model-based segmentation of a session
   dialogs.js          in-page dialogs (the webview has no modal dialogs)

@@ -53,5 +53,6 @@
   "cmd.devLogOpenFolder": "Open dev log folder",
   "cmd.devLogNote": "Note for review…",
   "cmd.devLogMenu": "Dev log…",
+  "config.orchestratorInbox": "Experimental. Sessions an orchestrating agent hands to a person through `sessionlens mcp` (`submit_session` with `toPanel`) are taken from `~/.sessionlens/inbox/` into the group **From orchestrator**. While that folder exists, the counts of your verdicts per check (numbers and check names, no finding's text) go to `~/.sessionlens/verdicts/<editor>.json`, for the server's calibration. On this computer only. Off: neither.",
   "config.devLog": "Developer's log: while on, what you do in SessionLens (imports, analyses, verdicts, skills, errors) and every model or CLI request with its answer go to `~/.sessionlens/dev/<day>-<editor>.jsonl`, one JSON object per line, with secrets masked. **Note for review…** adds a line of your own. On this computer only: nothing is sent anywhere. Files are kept 14 days, at most 50 MB a day. The status bar shows it while it is on. **Start dev log** and **Stop dev log** in the palette set it too."
 }

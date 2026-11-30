@@ -504,7 +504,7 @@ The server takes three options, read once when it starts:
 | --- | --- |
 | `--profile <name>` | the profile for a call that names none |
 | `--rules <file>` | the team's `rules.json`, as for `analyze` |
-| `--verdicts <path>` | verdicts to calibrate the checks, as for `analyze`; can be given several times |
+| `--verdicts <path>` | verdicts to calibrate the checks, as for `analyze`; can be given several times. Without it, the counts the editor extension writes to `~/.sessionlens/verdicts/` are read again at each call |
 
 ### `submit_session`
 
@@ -516,6 +516,7 @@ The server takes three options, read once when it starts:
 | `spec` or `specPath` | the specification the agent was given, as text or as a file; for one session only |
 | `task` | a short name of the task, shown in the answer |
 | `name` | the session's name in the answer |
+| `toPanel` | `true`: also put the session in SessionLens's panel in the editor, for a person to look at; for one session only |
 
 The session is reviewed as `analyze --ci` reviews it: nobody approved a plan, so `stop_markers_missing` is context,
 and so is `no_spec` when no specification is given. The answer has the verdict, the counts by severity, the findings,
@@ -538,6 +539,20 @@ Each finding also carries `precision` and `verdicts`, the numbers this comes fro
 When the orchestrator returns work, it should say what is wrong in its own words. If it passes on the finding's text,
 the agent learns the words that set the check off rather than how to test better. The server's instructions and the
 tool's description say so.
+
+### Handing a session to a person
+
+With `toPanel: true`, the session goes to `~/.sessionlens/inbox/` as well, and the answer has `panel.inbox`, the
+item's id. The editor extension (setting `sessionlens.orchestratorInbox`, on by default) takes it when it starts, when
+its window comes into focus and every 20 seconds, imports it into the group **From orchestrator** with the
+specification and task the orchestrator gave, and shows a message with an **Open** button. If VS Code and Cursor are
+both open, only one of them takes it.
+
+While the inbox folder exists, the extension writes the counts of your verdicts to
+`~/.sessionlens/verdicts/<editor>.json` after each change: per check and source, how many findings you marked correct
+or false. Numbers and check names only. A server started without `--verdicts` reads that folder again at each call, so
+a verdict you give in the panel changes the `action` of the next session's findings once the check has 20 verdicts.
+The answer's `calibration.from` says where the counts came from.
 
 ### `rules`
 

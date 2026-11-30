@@ -11,6 +11,7 @@ const LensAI = require("./media/ai.js"); // shared too: the provider table and e
 const I18N = require("./media/i18n.js");
 const { claudeSubagents } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
+const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
 const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
@@ -644,6 +645,7 @@ function wireMessages(
         }
         reply(true);
         broadcastRefresh(webview, { scope: "keys" }); // settings, rules and the other small keys; sessions have their own messages
+        if ("external" in values) writeVerdictCounts(); // verdicts imported without a session count too
       } else if (msg.type === "session:list") {
         await host.ready;
         reply({ items: host.store.list() });
@@ -665,6 +667,7 @@ function wireMessages(
         if (r.ok) {
           broadcastRefresh(webview, { scope: "session", sessionId: id, meta: r.meta });
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+          writeVerdictCounts();
           const panel = sessionPanels.get(id);
           if (panel) {
             try {
@@ -678,12 +681,14 @@ function wireMessages(
         await host.ready;
         await host.store.delete(msg.payload.id);
         reply({ ok: true });
+        writeVerdictCounts();
         broadcastRefresh(webview, { scope: "session", sessionId: msg.payload.id, meta: null });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
       } else if (msg.type === "session:clear") {
         await host.ready;
         await host.store.clear();
         reply({ ok: true });
+        writeVerdictCounts();
         broadcastRefresh(webview, { scope: "index" });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
       } else if (msg.type === "secret:status") {
@@ -955,6 +960,7 @@ function sessionTitle(context, id) {
 
 // The page became visible again: pick up what another window wrote, then let it re-read.
 async function refreshOnFocus(webview) {
+  takeInbox("focus").catch(() => {});
   try {
     await host.ready;
     const changed = host.storeOpen ? await host.store.refreshIfChanged() : [];
@@ -2144,6 +2150,151 @@ function runMigrations(context) {
     .catch((e) => host.log("could not open the session folder: " + String((e && e.stack) || e)));
 }
 
+/* exp/mcp, PR 2: the orchestrator's inbox (media/inbox.js). `sessionlens mcp` puts a session a person should look at
+   into ~/.sessionlens/inbox/ (submit_session with toPanel); this window takes it at its start, when it comes back into
+   focus and every 20 seconds, imports it as a file the person picked would be, into the group "From orchestrator",
+   and says so. The import is the host's (Lens.importAny, as the CLI does it); the analysis is the sidebar's, which
+   analyzes in the background every session saved with analyzedGen "", and a session's tab when it opens. Never
+   written into the store behind a page's back: through host.store, as a page's session:put is.
+   While the inbox folder exists, the counts of this editor's verdicts go to ~/.sessionlens/verdicts/<editor>.json
+   after each change, for the server's calibration. No folder, no file: nothing for a person who never used it.
+   sessionlens.orchestratorInbox turns both off. */
+let inboxHome = () => os.homedir(); // tests set it (_test.setInboxHome)
+let inboxContext = null;
+const INBOX_GROUP = "From orchestrator";
+const INBOX_EVERY_MS = 20000;
+const editorTag = () => (inCursor() ? "cursor" : "vscode");
+function inboxOn() {
+  try {
+    return vscode.workspace.getConfiguration(CONFIG).get("orchestratorInbox") !== false;
+  } catch {
+    return true;
+  }
+}
+// one pass after another: a timer and a focus at once would take each item once anyway (the rename), not list twice
+let inboxQueue = Promise.resolve([]);
+function takeInbox(why) {
+  inboxQueue = inboxQueue.then(
+    () => takeInboxNow(why),
+    () => takeInboxNow(why),
+  );
+  return inboxQueue;
+}
+async function takeInboxNow(why) {
+  if (!inboxOn() || !fs.existsSync(Inbox.inboxDir(inboxHome()))) return [];
+  await host.ready;
+  const made = [];
+  for (const t of Inbox.claim(inboxHome(), `${editorTag()}-${process.pid}`)) {
+    try {
+      const s = sessionFromInbox(t.item);
+      const r = await host.store.put(s, { analyzedGen: "" });
+      if (!r.ok) throw new Error(r.error || "the store did not take it");
+      Inbox.done(t.file);
+      made.push(s);
+      host.log(`inbox: "${s.name}" from the orchestrator, ${s.events.length} steps (${why})`);
+    } catch (e) {
+      Inbox.bad(t.file, t.id);
+      host.log(`inbox: ${t.id} could not be imported and is kept as ${t.id}.bad: ${String((e && e.message) || e)}`);
+    }
+  }
+  if (!made.length) return made;
+  broadcastRefresh(null, { scope: "index" });
+  if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+  writeVerdictCounts();
+  const msg =
+    made.length === 1 ? `SessionLens: a session from the orchestrator, "${made[0].name}"` : `SessionLens: ${made.length} sessions from the orchestrator`;
+  Promise.resolve(vscode.window.showInformationMessage(msg, "Open")).then(
+    (b) => {
+      if (b === "Open" && inboxContext)
+        for (const s of made)
+          try {
+            openSessionPanel(inboxContext, s.id);
+          } catch (e) {
+            host.log(`inbox: could not open "${s.name}": ${String((e && e.message) || e)}`);
+          }
+    },
+    () => {},
+  );
+  return made;
+}
+// as the sidebar's importText builds a session, without its analysis (the page's, see above)
+function sessionFromInbox(item) {
+  if (!Lens.PROFILES.includes(item.profile)) throw new Error(`unknown profile "${item.profile}"`);
+  const cfg = Lens.profile(item.profile);
+  const text = item.text;
+  const res = Lens.importAny(text, cfg, {});
+  const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ events: res }];
+  const events = (convs[0] && convs[0].events) || [];
+  if (!events.length) throw new Error("no steps read");
+  const origin = Lens.transcriptOrigin(text, {});
+  return {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: String(item.name || "session").slice(0, 200),
+    nameSet: true,
+    task: String(item.task || "").slice(0, 200),
+    profile: cfg.profile,
+    created: new Date().toISOString(),
+    events,
+    findings: [],
+    verdicts: {},
+    spec: String(item.spec || ""),
+    dropped: [],
+    source_text: text.length < 400000 ? text : "",
+    agent: origin.agent,
+    project: origin.project,
+    usage: Lens.usageOf(text, {}) || undefined,
+    seg: null,
+    importGen: Lens.IMPORT_GEN,
+    group: INBOX_GROUP,
+    inbox: { id: String(item.id || ""), created: String(item.created || "") },
+  };
+}
+// the counts as the Calibration tab adds them up (calibStatsBySource): the summaries' sourceStats without the demo,
+// and the verdicts imported without a session of their own (the "external" key)
+const DEMO_ID = "demo-login-tests"; // media/demo-session.js
+let countsTimer = null;
+function writeVerdictCounts() {
+  if (countsTimer) clearTimeout(countsTimer);
+  countsTimer = setTimeout(() => writeVerdictCountsNow().catch(() => {}), 1000);
+  if (countsTimer.unref) countsTimer.unref();
+}
+async function writeVerdictCountsNow() {
+  if (!inboxOn() || !fs.existsSync(Inbox.inboxDir(inboxHome()))) return null;
+  await host.ready;
+  const st = {};
+  const at = (check, src) => {
+    const per = (st[check] = st[check] || {});
+    return (per[src] = per[src] || { total: 0, ok: 0, fp: 0 });
+  };
+  let n = 0;
+  for (const m of host.store.list())
+    if (m.id !== DEMO_ID)
+      for (const [check, per] of Object.entries(m.sourceStats || {}))
+        for (const [src, c] of Object.entries(per || {})) {
+          const x = at(check, src);
+          x.total += c.total || 0;
+          x.ok += c.ok || 0;
+          x.fp += c.fp || 0;
+          n += (c.ok || 0) + (c.fp || 0);
+        }
+  const external = inboxContext ? inboxContext.globalState.get("external") : null;
+  for (const f of Array.isArray(external) ? external : []) {
+    if (!f || !f.check) continue;
+    const x = at(f.check, f.source || "external");
+    x.total++;
+    if (f.verdict === "ok" || f.verdict === "fp") {
+      x[f.verdict]++;
+      n++;
+    }
+  }
+  try {
+    return Inbox.writeCounts(inboxHome(), editorTag(), st, n);
+  } catch (e) {
+    host.log("could not write the verdicts' counts: " + String((e && e.message) || e));
+    return null;
+  }
+}
+
 function activate(context) {
   const out = vscode.window.createOutputChannel ? vscode.window.createOutputChannel("SessionLens") : null;
   if (out) {
@@ -2225,6 +2376,13 @@ function activate(context) {
     vscode.commands.registerCommand("sessionlens.devLogMenu", () => devMenu()),
   );
   applyDevLog("start of the window");
+  inboxContext = context;
+  takeInbox("start").catch(() => {});
+  {
+    const timer = setInterval(() => takeInbox("timer").catch(() => {}), INBOX_EVERY_MS);
+    if (timer.unref) timer.unref();
+    context.subscriptions.push({ dispose: () => clearInterval(timer) });
+  }
   // the two commands are in the palette in Cursor only (an unset key is false: nothing is set in VS Code)
   if (inCursor()) setContextKey("sessionlens.inCursor", true);
   maintainCursorHook(context);
@@ -2307,6 +2465,12 @@ module.exports = {
     setDevHome(fn) {
       devHome = fn;
     },
+    // the home folder of ~/.sessionlens/inbox and ~/.sessionlens/verdicts (exp/mcp)
+    setInboxHome(fn) {
+      inboxHome = fn;
+    },
+    takeInbox: (why) => takeInbox(why || "test"),
+    writeVerdictCounts: () => writeVerdictCountsNow(),
     dev: () => dev,
   },
 };

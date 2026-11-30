@@ -28,6 +28,7 @@ const CORE = [
   "report.js",
   "claude-subagents.js",
   "claude-outputs.js",
+  "inbox.js",
   "ai.js",
 ];
 // the engines: every file of every language (lint.js's ENGINE_FILES), Robot's parser and the .wasm files
