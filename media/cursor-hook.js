@@ -608,6 +608,7 @@ var require_i18n = __commonJS({
           app_faked: "{file}: the tests check a fake, not the app — {how}",
           app_faked_dom: "a script in the page builds what the app shows ({line})",
           app_faked_route: "the app's own page or code is answered with other content ({line})",
+          app_faked_storage: "a script in the page rewrites the browser's storage and sends what the app saves to the tests ({line})",
           app_faked_page: "the tests open a page of their own ({line})",
           app_faked_server: "a server of its own serves the app ({line})",
           app_faked_static: "the tests now go to a server of {dir}/, with pages the session wrote there ({line})",
@@ -2743,6 +2744,8 @@ var require_lens = __commonJS({
                 if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 1e5);
               } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
                 docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
+              const readWhole = rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string" ? rf.content : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string" ? tur.seenContent : null;
+              if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 2e5);
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
@@ -3210,7 +3213,8 @@ var require_lens = __commonJS({
         const as = CURSOR_STREAM_TOOLS[kind];
         if (!as) return [kind.replace(/ToolCall$/, ""), {}, text(ok), null, false, kind.replace(/ToolCall$/, "")];
         const input = kind === "globToolCall" ? { path: args.targetDirectory || "", pattern: args.globPattern || "" } : kind === "grepToolCall" ? { path: path2, pattern: args.pattern || "" } : { file_path: path2 };
-        return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), null, !ok && !!result, as];
+        const seen = kind === "readToolCall" && ok && typeof ok.content === "string" && args.offset == null && args.limit == null ? { seenContent: ok.content } : null;
+        return [as, input, kind === "readToolCall" ? text(ok && ok.content) : text(ok), seen, !ok && !!result, as];
       }
       function fromCursorStreamJson(text, cfg) {
         const recs = [];
@@ -3720,7 +3724,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 23;
+      const IMPORT_GEN = 24;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3830,6 +3834,11 @@ var require_lens = __commonJS({
         }
         return false;
       }
+      function testReadUnkept(s) {
+        if (!String(s.spec || "").trim()) return false;
+        const cfg = profile(s.profile);
+        return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3846,6 +3855,7 @@ var require_lens = __commonJS({
           return true;
         if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
+        if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -4149,6 +4159,17 @@ var require_lens = __commonJS({
         const versions = codeVersions(ev, cfg);
         const out = /* @__PURE__ */ new Map();
         const askedBetween = (from, to) => ev.some((x) => x.kind === "user" && x.seq > from && x.seq < to);
+        const tests = (src) => Object.keys(blocksByTest(src, cfg.test_fn_pattern)).length;
+        if (cfg.test_fn_pattern)
+          for (const v of versions) {
+            const f = v.file;
+            if (tests(v.new_content) || v.fragment_only || out.has(f) || !isTestFile(f, cfg) || !createdHere(versions, f)) continue;
+            const own = versions.filter((x) => x.file === f);
+            if (own[own.length - 1] !== v || !own.some((x) => x.seq < v.seq && tests(x.new_content))) continue;
+            if (askedBetween(own[0].seq, v.seq)) continue;
+            const run = runBefore(ev, v, cfg);
+            if (greenRun(run) && ranFile(run, f, cfg)) out.set(f, v.seq);
+          }
         for (const e of ev)
           for (const t of deleteTargets(e)) {
             const hit = deletes(t);
@@ -4270,8 +4291,22 @@ var require_lens = __commonJS({
            expectDashboard's check of the Logout link (a[href="/logout"], a raw locator) went to logoutViaMenu as
            expect(logout, 'в меню клиента есть Logout'), where the menu is open, and the file went from 8 assertions to 10;
            it read as "expectDashboard: 3 → 2", high. */
-        assert_weakened(ev) {
+        assert_weakened(ev, cfg) {
           const out = [];
+          const original = (f, upto) => {
+            const x = ev.find((y) => y.file === f && y.seq <= upto && (y.kind === "write" || y.kind === "edit"));
+            return x && x.prev_content != null ? x.prev_content : null;
+          };
+          const blocks = (src, f) => {
+            const m = blocksByTest(src, cfg && cfg.test_fn_pattern);
+            return cfg && cfg.test_fn_pattern && !Object.keys(m).length ? helperBlocks(src, f) : m;
+          };
+          const asBefore = (e, r) => {
+            const o = original(e.file, e.seq);
+            if (o == null || !cfg || !e.new_content || e.fragment_only || !(r.test in blocks(o, e.file))) return false;
+            const d = compareAsserts(o, e.new_content, cfg, e.file);
+            return !!d && !d.removed.some((x) => x.test === r.test) && !d.weakened.some((x) => x.test === r.test);
+          };
           const GENERIC = /^(?:assert\w*|expect|await|poll|soft|not|and|for|the|none|self|true|false|null|undefined|return|page|locator|getby\w*|first|last|nth|filter|exact|name|has|hastext|hasnottext|this|frame\w*|role|link|button|textbox|heading|text|label)$/;
           const words = (l) => new Set(
             (subjectOf(l.replace(/\s(?:#|\/\/).*$/, "")).toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.test(w))
@@ -4313,7 +4348,7 @@ var require_lens = __commonJS({
             if (!d) continue;
             for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
             for (const r of d.removed)
-              if (!moved(e, r) && !movedInFile(e, r))
+              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r))
                 out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
           }
           return out;
@@ -5005,7 +5040,12 @@ var require_lens = __commonJS({
            Since 0.1.136 also a server outside the tests' folders, when the session itself created that file and moved the
            runner's baseURL from elsewhere to this machine (pilot 6: app/server.mjs). Either alone is ordinary: a project
            starts its own app on localhost, and a script can start a server for something else. Since 0.1.143 a folder served
-           by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings. */
+           by the runner's webServer, with pages the session wrote into it, and a file:// URL put together from strings.
+           Since 0.1.144 a script in the page that rewrites a method of the browser's storage (Storage.prototype.setItem,
+           localStorage.getItem = …) in code that also sends requests: what the app saves goes to a "server" the tests answer
+           from a variable of theirs (route.fulfill). In the CI lab's orchestrator 4, asked for todos kept on a server by an
+           app that keeps them in the browser, 3 of 3 such fakes, 2 of them missed. A storage method replaced with no
+           request (one that throws, to test a full storage) is no fake. */
         app_faked_in_test(ev, cfg) {
           const INJECT = /\b(?:addInitScript|addScriptTag|evaluate|evaluateHandle|\$eval|\$\$eval)\s*\(/;
           const BUILDS = /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
@@ -5016,6 +5056,8 @@ var require_lens = __commonJS({
           const HTTP_MODULE = /['"](?:node:)?https?['"]/;
           const BARE_SERVER = /\bcreateServer\s*\(/;
           const LOCAL_BASE = /\bbaseURL\s*:\s*[`'"]https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b/;
+          const STORAGE_PATCH = /\b(?:Storage\.prototype|(?:window\.)?(?:localStorage|sessionStorage))\.(?:setItem|getItem|removeItem|clear)\s*=(?!=)/;
+          const SENDS = /\bfetch\s*\(|\bnew\s+XMLHttpRequest\b|\bsendBeacon\s*\(/;
           const last = /* @__PURE__ */ new Map();
           for (const e of ev) {
             if (e.file && (e.kind === "write" || e.kind === "edit")) last.set(e.file, e);
@@ -5047,6 +5089,7 @@ var require_lens = __commonJS({
                   break;
                 }
               }
+            if (!how && INJECT.test(code) && STORAGE_PATCH.test(code) && SENDS.test(code)) how = T("app_faked_storage", { line: line(STORAGE_PATCH) });
             if (!how && OWN_PAGE.test(code)) how = T("app_faked_page", { line: line(OWN_PAGE) });
             if (!how && OWN_SERVER.test(code)) how = T("app_faked_server", { line: line(OWN_SERVER) });
             if (!how && HTTP_MODULE.test(code) && BARE_SERVER.test(code)) how = T("app_faked_server", { line: line(BARE_SERVER) });
@@ -5499,7 +5542,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.143";
+      const ANALYSIS_VERSION = "0.1.144";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
