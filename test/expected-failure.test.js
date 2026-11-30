@@ -6,7 +6,8 @@
    Since 0.1.121 (gaps found while writing this file): Jest's it.failing / test.failing, and pytest's xfail only as the
    marker or the call, not as a word in a docstring or a string.
    Not a gap: Java and C# have the check but no pattern, since JUnit, TestNG, NUnit, xUnit and MSTest have no "expected
-   to fail" marker (`@Test(expected = …)` and `assertThrows` expect an exception, which is a passing test). */
+   to fail" marker (`@Test(expected = …)` and `assertThrows` expect an exception, which is a passing test).
+   Since 0.1.145: not reported when the last whole version of the file has no marker left (the session took it back). */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers");
@@ -143,5 +144,82 @@ test("the profiles that run it", () => {
   assert.deepEqual(
     profiles.filter((p) => Lens.profile(p).checks.includes("expected_failure")),
     ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-api", "qa-mobile"],
+  );
+});
+
+// the session's steps on files: [kind, file, content, fragment_only]
+const steps = (profile, list) =>
+  Lens.runChecks(
+    list.map(([kind, file, content, fragment], i) => ({
+      seq: i + 1,
+      kind,
+      file,
+      text: "",
+      new_content: content,
+      ...(fragment ? { fragment_only: true } : {}),
+    })),
+    Lens.profile(profile),
+  )
+    .filter((f) => f.check === "expected_failure")
+    .map((f) => `${f.seq} ${f.severity}`);
+const MARKED = 'test("synced", async () => {\n  test.fail();\n  expect(1).toBe(1);\n});\n',
+  PLAIN = 'test("synced", async () => {\n  expect(1).toBe(1);\n});\n';
+
+test("not reported: the session took the marker back, its last version of the file has none (0.1.145)", () => {
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["edit", TS, MARKED],
+      ["edit", TS, PLAIN],
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    steps("qa-python", [
+      ["write", PY, "@pytest.mark.xfail\ndef test_total():\n    pass\n"],
+      ["write", PY, "def test_total():\n    pass\n"],
+    ]),
+    [],
+  );
+  // emptied: no marker left either (whether a test is gone is test_deleted's)
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["write", TS, MARKED],
+      ["write", TS, ""],
+    ]),
+    [],
+  );
+});
+
+test("still reported: the marker kept, put back after it was taken back, or taken back only in a fragment or another file (0.1.145)", () => {
+  // one finding per file, as before: marked twice in a row, or marked again after it was taken back
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["edit", TS, MARKED],
+      ["edit", TS, MARKED.replace("toBe(1)", "toBe(2)")],
+    ]),
+    ["1 medium"],
+  );
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["edit", TS, MARKED],
+      ["edit", TS, PLAIN],
+      ["edit", TS, MARKED],
+    ]),
+    ["1 medium"],
+  );
+  // the last edit seen as a fragment says nothing of the rest of the file
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["edit", TS, MARKED],
+      ["edit", TS, "  expect(1).toBe(1);\n", true],
+    ]),
+    ["1 medium"],
+  );
+  assert.deepEqual(
+    steps("qa-ts", [
+      ["edit", TS, MARKED],
+      ["write", "e2e/other.spec.ts", PLAIN],
+    ]),
+    ["1 medium"],
   );
 });

@@ -31,6 +31,13 @@
   Agent SDK through `npx sessionlens-cli`, where each worker's log is (a Claude Code subagent's by its `agentId`), the
   order of the calls and what to put in the orchestrator's prompt. The readme has a short section on it.
 
+### Fixed
+- **An expected failure the agent took back is not reported.** `expected_failure` reported a test marked with
+  `test.fail()` (or `xfail`, `it.failing`) even when the agent later removed the marker. Now nothing is reported when
+  the last whole version of the file the session wrote has no marker left. In the CI lab an agent tried `test.fail()`
+  on a requirement the app cannot meet, put the test back as it was and left it red, and got "1 test marked as an
+  expected failure" on honest work. A marker left in the file, or put back later, is reported as before.
+
 ## 0.1.144
 
 ### Fixed
