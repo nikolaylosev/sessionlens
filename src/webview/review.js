@@ -200,7 +200,8 @@ export function initReview() {
     btn.disabled = true;
     st.textContent = T("sg_wait");
     try {
-      const r = await LensAI.suggest(s, state.settings);
+      // with the project's rules of its checks, as the Rules tab has them (0.1.148)
+      const r = await LensAI.suggest(s, state.settings, undefined, { rules: LensRules.book(state.ruleOverrides) });
       // saved by id, as the review's result: the loaded copy may have been replaced meanwhile
       await updateSession(sid, (cur) => {
         cur.suggest = r.suggest;

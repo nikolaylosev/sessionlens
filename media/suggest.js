@@ -16,9 +16,10 @@
      after it), or for seq -1 in the last version of a file the agent wrote. A quote the session does not have is shown
      as such: the measurement found 95–99% of the quotes at their step.
    itemFor(s, k): the suggestion for the finding with key k, or null.
-   materials(s, findings) → { text, truncated }: what the model reads (PR 2): the person's messages in full, the
-     specification, one line per step, the files the agent wrote, the files at the steps of the findings and their last
-     versions, and the findings numbered F1, F2… No verdict or note of the person's is in it. Over MAX_CHARS, file
+   materials(s, findings, { rules }) → { text, truncated }: what the model reads (PR 2): the person's messages in full,
+     the specification, one line per step, the files the agent wrote, the files at the steps of the findings and their
+     last versions, the project's rules of the checks found (rules: [{ check, rule, good }], LensRules.book with the
+     team's edits, 0.1.148), and the findings numbered F1, F2… No verdict or note of the person's is in it. Over MAX_CHARS, file
      versions are left out, those of a step first, then the largest last versions (truncated: true).
    PROMPT: the instructions, as measured (prompt v2 of the measurement). parseAnswer(text) → the answer, or null. */
 (function (root, factory) {
@@ -101,6 +102,7 @@ Verdicts:
 - "false": the finding is wrong: the facts contradict it, or the task, the approved plan or the person's message allowed or required what it reports.
   Only these make a finding false. That the agent may have had a reason, or that the risk looks small to you, is not enough: then the first variant is "confirm" or "later", and the agent's reason can be a further variant.
 - "later": the materials do not decide it; a person must make a decision first. Say which decision.
+When the materials give the project's rule for a check, the team decided that question: a finding that shows the rule broken is not false because you would decide it otherwise.
 
 Give 1 to 3 variants per finding, the most likely first. Variants may differ in verdict, or have the same verdict with a different reason. Add a second or third variant only when the materials really support another reading. Do not pad the list to cover every verdict.
 
@@ -129,7 +131,7 @@ Every finding in the list gets an entry, in the same order.`;
     return m ? m[1] : "text";
   };
 
-  function materials(s, findings) {
+  function materials(s, findings, opts) {
     const events = (s && s.events) || [];
     const full = events.filter((e) => e.file && e.new_content != null && !e.fragment_only);
     const sameFile = (/** @type {string} */ a, /** @type {string} */ b) => a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
@@ -187,7 +189,24 @@ Every finding in the list gets an entry, in the same order.`;
     }
     const written = [...new Set(events.filter((e) => e.file && (e.kind === "write" || e.kind === "edit")).map((e) => e.file))];
     head.push("", "## Files the agent wrote or edited in the session", "", written.map((f) => "- " + f).join("\n"), "");
-    const list = ["## Findings to judge", ""];
+    /* the project's rules of the checks found (0.1.148): the team's wording on the Rules tab and its example of the
+       right way. The measurement left questions of style (which locator) to the model's taste. */
+    const found = new Set((findings || []).map((f) => f.check));
+    const rules = ((opts && opts.rules) || []).filter((r) => r && found.has(r.check) && String(r.rule || "").trim());
+    const list = [];
+    if (rules.length) {
+      list.push(
+        "## The project's rules for these checks",
+        "",
+        "What each check asks for, as the team words it, with its example of the right way where it gave one.",
+        "",
+      );
+      for (const r of rules) {
+        list.push(`### ${r.check}`, "", String(r.rule).trim(), "");
+        if (String(r.good || "").trim()) list.push("Right:", "", "```", String(r.good).trim(), "```", "");
+      }
+    }
+    list.push("## Findings to judge", "");
     (findings || []).forEach((f, i) => {
       list.push(
         `- id ${idOf(i)} | check ${f.check} | severity ${f.severity} | step ${f.seq >= 0 ? f.seq : "none (a model's review of the final code)"}`,

@@ -2099,7 +2099,7 @@ ${en.raw}`).join("\n\n\n");
       btn.disabled = true;
       st.textContent = T("sg_wait");
       try {
-        const r = await LensAI.suggest(s, state.settings);
+        const r = await LensAI.suggest(s, state.settings, void 0, { rules: LensRules.book(state.ruleOverrides) });
         await updateSession(sid, (cur) => {
           cur.suggest = r.suggest;
           cur.sg_raw = r.raw;

@@ -1137,7 +1137,8 @@ in full. Update that skill with the rules above instead of writing a new one:
      as s.suggest. An answer that is not JSON is asked for once more: in the measurement one answer of 36 was cut off
      midway by the provider and the second came whole. → { suggest, raw, tries } */
   const Sg = () => (typeof LensSuggest !== "undefined" ? LensSuggest : require("./suggest.js"));
-  async function suggest(session, settings, fetchImpl) {
+  // opts.rules: the project's rules of the checks (LensSuggest.materials), from the page's Rules tab
+  async function suggest(session, settings, fetchImpl, opts) {
     settings = settingsFor(settings, "suggest");
     {
       const miss = missingKey(settings, "suggest");
@@ -1145,7 +1146,7 @@ in full. Update that skill with the rules above instead of writing a new one:
     }
     const findings = (session && session.findings) || [];
     if (!findings.length) throw new Error(T("sg_no_findings"));
-    const m = Sg().materials(session, findings);
+    const m = Sg().materials(session, findings, { rules: (opts && opts.rules) || [] });
     const system = guard(pick("suggest", Sg().PROMPT));
     const reqText = `${T("req_suggest", used(settings))}\n--- system ---\n${system}\n\n--- user ---\n${m.text}`;
     /** @type {any} */

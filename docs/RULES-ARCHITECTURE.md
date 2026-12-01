@@ -442,7 +442,10 @@ Walk-through:
   whose quote was on the finding's own step then naming its new step. Import again's trial analysis works on a copy.
   In a subagent's session (a step marked `from: "main-agent"` or `"coordinator"`, 0.1.148) the materials call those
   messages the main agent's prompt and its messages while the subagent worked, and say that what the main agent
-  approved is its decision, not the person's.
+  approved is its decision, not the person's. The materials also carry the project's rules of the checks found
+  (`LensRules.book(state.ruleOverrides)`: the rule as the Rules tab words it, with the team's edits, and its example of
+  the right way), and the prompt says a finding that shows such a rule broken is not false because the model would
+  decide the question otherwise (0.1.148).
 - **What the UI shows** (since v0.1.112): the Calibration table has one row per check and source, with the
   status `calibrate()` really applies (`Lens.isCalibrated(check, source)`; "not calibrated" with the reason
   as a tooltip for the model, the facts of the spec, imported findings and a `calibrate: false` check; "on by hand" for an off pair the
