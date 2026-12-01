@@ -259,7 +259,7 @@ function createServer(opts) {
       const out = outcome(r.s, context, notes);
       if (toPanel)
         try {
-          out.panel = { inbox: Inbox.put(home, { name: r.s.name, task: r.s.task, profile: cfg.profile, spec, text: r.text }).id };
+          out.panel = { inbox: Inbox.put(home, { name: r.s.name, task: r.s.task, profile: cfg.profile, spec, text: r.text, file: file || undefined }).id };
         } catch (e) {
           throw new ToolError(`the review is done, but the session could not go to the panel: ${e.message}`);
         }

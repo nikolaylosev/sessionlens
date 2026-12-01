@@ -636,7 +636,8 @@ With `toPanel: true`, the session goes to `~/.sessionlens/inbox/` as well, and t
 item's id. The editor extension (setting `sessionlens.orchestratorInbox`, on by default) takes it when it starts, when
 its window comes into focus and every 20 seconds, imports it into the group **From orchestrator** with the
 specification and task the orchestrator gave, and shows a message with an **Open** button. If VS Code and Cursor are
-both open, only one of them takes it.
+both open, only one of them takes it. A session given by `path` keeps the log's path (since 0.1.147), so **Import
+again** in the panel reads the log again, with what the agent added since; one given by `text` has no file to read.
 
 While the inbox folder exists, the extension writes the counts of your verdicts to
 `~/.sessionlens/verdicts/<editor>.json` after each change: per check and source, how many findings you marked correct

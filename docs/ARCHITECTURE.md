@@ -455,7 +455,14 @@ Key points:
   tests again. `source_project` (0.1.122) is the name of the transcript's folder in `~/.cursor/projects`, so a later
   import can make the absolute paths relative again. `source_edits` (0.1.127) is a Cursor chat's files before and
   after each edit, while all of them are under 400 000 characters; `source_cursor_id` (0.1.130) is the chat's id, so
-  Import again can ask for the Cursor hook's log (`cursor:log`).
+  Import again can ask for the Cursor hook's log (`cursor:log`). `source_file` (0.1.147) is the path of the file the
+  session came from (the one Choose file picked, or the log an orchestrator gave `submit_session` with `path`, in the
+  inbox item's `file`), and `source_sig` the host's HMAC of it, with a key only the host has (`sourceFileKey` in its
+  globalState, which no storage message names). Import again without a kept text sends `session:source` with the
+  session's id; the host reads the stored session's `source_file` again as Choose file reads it (`readTranscriptAt`:
+  subagents, saved outputs, Cursor's databases), only when the signature matches and the path is absolute and a file,
+  and else answers `{ missing: true }`, and the page falls back to the dialog. The page writes sessions, so a path it
+  made up is no file the host reads for it. A file picked in that dialog replaces both fields.
 - **Usage** (`usage`, 0.1.130) is what `Lens.usageOf` reads from the transcript: input, cached input, cache writes,
   output, requests and models, and per model (`byModel`). Claude Code's `message.usage` is counted once per message
   id (it is repeated on every block of a reply); Codex's `token_count` by its running total, a repeat that only

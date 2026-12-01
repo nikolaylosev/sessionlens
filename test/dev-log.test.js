@@ -517,7 +517,10 @@ test("in the real panel: Generate skill, Compress, Import verdicts and Import ag
   await tab.ready();
   tab.document.querySelector("#reimport-go").click();
   const [re] = await logged("reimport");
-  assert.deepEqual([re.page, re.session, re.fromFile, re.lost, re.before.importGen, re.after.importGen], ["tab", "dv1", false, 0, 1, Lens.IMPORT_GEN]);
+  assert.deepEqual(
+    [re.page, re.session, re.fromFile, re.from, re.lost, re.before.importGen, re.after.importGen],
+    ["tab", "dv1", false, "kept", 0, 1, Lens.IMPORT_GEN],
+  );
   assert.equal(re.before.events, s.events.length);
   assert.deepEqual([...p.errors, ...tab.errors], []);
   tab.close();
