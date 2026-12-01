@@ -2554,7 +2554,9 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       s2.verdicts[k] = vd;
     });
     const s = curS();
-    devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd });
+    const sg = s && LensSuggest.itemFor(s, k);
+    const suggested = sg ? sg.variants.map((x) => ({ from: x.by === "orchestrator" ? "orchestrator" : "model", v: x.v })) : void 0;
+    devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd, ...suggested ? { suggested } : {} });
     renderReview();
   }
   function segStatus(s) {

@@ -605,3 +605,83 @@ test("Mark reviewed and taking it back, a deletion, Clear all and what get_repor
   const clear = (await h.read()).find((l) => l.kind === "clear");
   assert.deepEqual([clear.sessions, clear.fromOrchestrator], [1, 1]);
 });
+
+test("the orchestrator's suggestions and a verdict taken from one go to the log, whose and how many, no text (0.1.148)", async () => {
+  const Inbox = require("../media/inbox.js");
+  const h = boot();
+  h.ext._test.setInboxHome(() => h.home);
+  const findings = [
+    { check: "test_deleted", severity: "high", seq: 1, message: "m1" },
+    { check: "weak_assert", severity: "medium", seq: 2, message: "m2" },
+  ];
+  const fk = (f) => `${f.check}@${f.seq}@${f.message}`;
+  const s = { id: "s-orch", name: "from the orchestrator", created: "2026-12-01", events: [], findings, verdicts: {}, inbox: { id: "abcd-2" } };
+  assert.equal((await h.wv.send("session:put", { session: s, analyzedGen: "a1b2c3d4" })).ok, true);
+  Inbox.writeResult(h.home, "abcd-2", { state: "open", editor: "vscode" });
+  const V = (verdict, reason) => ({ verdict, reason: "SECRET-REASON " + reason, evidence: { seq: 1, quote: "q" }, note: "SECRET-NOTE" });
+  Inbox.putSuggestions(h.home, "abcd-2", [
+    { key: fk(findings[0]), variants: [V("false", "a"), V("later", "b")] },
+    { key: "no_such@9@finding", variants: [V("confirm", "c")] },
+  ]);
+  await h.cmd("devLogStart");
+  await h.ext._test.takeInbox();
+  const got = (await h.read()).filter((l) => l.kind === "suggest-orchestrator");
+  assert.deepEqual(
+    got.map(({ inbox, session, name, findings: n, matched, variants }) => ({ inbox, session, name, findings: n, matched, variants })),
+    [{ inbox: "abcd-2", session: "s-orch", name: "from the orchestrator", findings: 2, matched: 1, variants: 3 }],
+  );
+  assert.ok(!JSON.stringify(await h.read()).includes("SECRET-"), "no reason or note");
+});
+
+test("in the panel: a verdict's line has the verdicts suggested for the finding, whose, without their text (0.1.148)", async () => {
+  const { createStore } = require("../store.js");
+  const home = tmp("sl-devhome-");
+  const dir = tmp("sl-devsg-");
+  const findings = [{ check: "weak_assert", severity: "medium", seq: 2, message: "m2", source: "formal" }];
+  const k = "weak_assert@2@m2";
+  const st = createStore({ dir: path.join(dir, "sessions") });
+  await st.open();
+  const variants = [
+    { v: "fp", reason: "SECRET-R1", seq: 2, quote: "", found: false, note: "SECRET-N1", by: "orchestrator" },
+    { v: "ok", reason: "SECRET-R2", seq: 2, quote: "", found: false, note: "SECRET-N2" },
+  ];
+  await st.put(
+    {
+      id: "s-sg",
+      name: "suggested",
+      profile: "qa-ts",
+      created: "2026-12-01",
+      events: [{ seq: 2, kind: "message", text: "done" }],
+      findings,
+      verdicts: {},
+      suggest: { at: "t", model: "sonnet", items: { [k]: { confidence: 0.5, variants } }, missing: 0, orchestrator: { at: "t" } },
+    },
+    { analyzedGen: require("../media/lens.js").analysisGen({ ruleOverrides: {}, lint: false, epoch: 0 }) },
+  );
+  const host = bootHost({
+    storageDir: dir,
+    globalState: { storageVersion: 2, settings: { profile: "qa-ts", lint: false, rulesTarget: "claude", modelPool: [], defaultModelId: null } },
+    vscode: { config: { global: { "sessionlens.devLog": true } } },
+    beforeActivate: (ext) => ext._test.setDevHome(() => home),
+  });
+  const p = await openPage(host, { sessionId: "s-sg" });
+  await p.ready();
+  const card = p.document.querySelector(".f .sg");
+  card.querySelector(".sg-pick").value = "1";
+  card.querySelector(".sg-pick").dispatchEvent(new p.window.Event("change"));
+  card.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  const d = host.ext._test.dev();
+  let line = null;
+  for (const t = Date.now(); !line; await new Promise((r) => setTimeout(r, 20))) {
+    if (Date.now() - t > 5000) throw new Error("no verdict line");
+    await d.log.flush();
+    line = lines(d.log.file()).find((l) => l.kind === "verdict");
+  }
+  assert.deepEqual(line.suggested, [
+    { from: "orchestrator", v: "fp" },
+    { from: "model", v: "ok" },
+  ]);
+  assert.deepEqual([line.after.v, line.after.by, line.after.model, line.after.variant], ["ok", "suggestion", "sonnet", 0]);
+  assert.ok(!JSON.stringify(line.suggested).includes("SECRET"));
+  p.close();
+});

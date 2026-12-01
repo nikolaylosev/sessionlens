@@ -848,9 +848,11 @@ export async function setVerdict(k, v, note, from) {
     f = [...(s.findings || []), ...(s.calibHidden || [])].find((x) => fkey(x) === k) || null;
     s.verdicts[k] = vd;
   });
-  // the finding, what it had and what it has now (0.1.141)
+  // the finding, what it had and what it has now (0.1.141); the verdicts suggested for it, whose, without their text (0.1.148)
   const s = curS();
-  devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd });
+  const sg = s && LensSuggest.itemFor(s, k);
+  const suggested = sg ? sg.variants.map((x) => ({ from: x.by === "orchestrator" ? "orchestrator" : "model", v: x.v })) : undefined;
+  devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd, ...(suggested ? { suggested } : {}) });
   renderReview();
 }
 

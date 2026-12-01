@@ -25,6 +25,9 @@
   and **Use** takes one as yours. A model's run keeps them, and a later call of the orchestrator replaces its own.
   `get_report` says for each verdict whether the person took it from the orchestrator's suggestion, a model's, or
   decided alone (`person.from`).
+- **The dev log has the suggestions.** A verdict's line lists the verdicts suggested for its finding and whose they
+  were, without their text, and the orchestrator's suggestions write a line as they arrive: how many, and how many
+  name a finding of the session. Whether the suggestions are taken can then be read from the log.
 
 ## 0.1.147
 
