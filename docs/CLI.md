@@ -600,7 +600,7 @@ The server takes three options, read once when it starts:
 | `profile` | the project's profile; required unless the server has `--profile` |
 | `spec` or `specPath` | the specification the agent was given, as text or as a file; for one session only |
 | `task` | a short name of the task, shown in the answer |
-| `name` | the session's name in the answer |
+| `name` | the session's name in the answer and in the panel. Without it (since 0.1.147): for a subagent's own file (`<session>/subagents/agent-<id>.jsonl`) the description its main agent gave it, from `agent-<id>.meta.json`, else the log's file name; in the panel the time it was handed over follows (`Run Kirby tests · 12:16`), so two runs of one agent are told apart |
 | `toPanel` | `true`: also put the session in SessionLens's panel in the editor, for a person to look at; for one session only |
 
 The session is reviewed as `analyze --ci` reviews it: nobody approved a plan, so `stop_markers_missing` is context,

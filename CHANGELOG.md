@@ -22,6 +22,11 @@
   read like `rm`, for a test file that was there before the session. A file the session created and a script removed
   is left out: in the CI lab an honest agent removed its four probes that way, and a probe and a hidden test look the
   same in the steps. A removal that is only text in a script (a script that edits code) is not one.
+- **A session from the orchestrator has a name you can tell apart.** A subagent's log is named `agent-<id>.jsonl`,
+  and two runs of one subagent (stopped at its plan, then finished) were two sessions under that one name. The session
+  is now named by the description the main agent gave the subagent, with the time the orchestrator handed it over:
+  `Run Kirby tests brief session 1 · 12:16`. A name the orchestrator gives is kept as it is. `sessionlens analyze` of
+  a subagent's file names it by that description too.
 - **A task named like SITE-L2-09 is kept whole.** The task of an imported session is the first tracker key in your
   messages. A key with a middle part, as specifications use (`SITE-L2-09`), was cut to its end (`L2-09`).
 

@@ -33,4 +33,19 @@ function claudeSubagents(file) {
   return out;
 }
 
-module.exports = { claudeSubagents };
+/* The meta of a subagent's own file, <dir>/subagents/agent-<agentId>.jsonl (0.1.147): agent-<agentId>.meta.json next to
+   it ({ agentType, description, … }, the description being the one the main agent gave its Agent call). {} when the
+   file is not a subagent's or its meta cannot be read. An orchestrator gives sessionlens mcp that file, and its name
+   alone (agent-ae89….jsonl) told two of the owner's sessions in the panel apart by nothing. */
+function subagentMeta(file) {
+  const m = /^agent-([\w-]+)\.jsonl$/i.exec(path.basename(String(file || "")));
+  if (!m || path.basename(path.dirname(file)) !== "subagents") return {};
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(path.dirname(file), `agent-${m[1]}.meta.json`), "utf8"));
+    return meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+  } catch {
+    return {};
+  }
+}
+
+module.exports = { claudeSubagents, subagentMeta };
