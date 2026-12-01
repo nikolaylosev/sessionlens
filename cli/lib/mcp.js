@@ -51,6 +51,9 @@ const Inbox = require(path.join(MEDIA, "inbox.js"));
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SEVERITIES = ["high", "medium", "low"];
 
+// the local time of day, HH:MM
+const clock = (d) => [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+
 /* ---- the action of a finding ---- */
 const AUTO = new Set(["test_deleted", "assert_weakened", "tests_never_run"]);
 const MIN_VERDICTS = 20,
@@ -101,7 +104,11 @@ const TOOLS = [
         spec: { type: "string", description: "The specification the agent was given, as text" },
         specPath: { type: "string", description: "The specification's file, in place of spec" },
         task: { type: "string", description: "A short name of the task, shown in the review" },
-        name: { type: "string", description: "The session's name in the review" },
+        name: {
+          type: "string",
+          description:
+            "The session's name in the review; without it, a subagent's description from its .meta.json, else the log's file name, and in the panel the time it was handed over after it",
+        },
         toPanel: {
           type: "boolean",
           description: "Also put the session in SessionLens's panel in the editor, for a person to look at: do so when you hand a question to a person",
@@ -259,7 +266,10 @@ function createServer(opts) {
       const out = outcome(r.s, context, notes);
       if (toPanel)
         try {
-          out.panel = { inbox: Inbox.put(home, { name: r.s.name, task: r.s.task, profile: cfg.profile, spec, text: r.text }).id };
+          /* a name the orchestrator did not give: the time it handed the session over too, as two runs of one agent
+             (stopped at its plan, then done) are two sessions in the panel under the same name (0.1.147) */
+          const name = str(a, "name") ? r.s.name : `${r.s.name} · ${clock(new Date())}`;
+          out.panel = { inbox: Inbox.put(home, { name, task: r.s.task, profile: cfg.profile, spec, text: r.text, file: file || undefined }).id };
         } catch (e) {
           throw new ToolError(`the review is done, but the session could not go to the panel: ${e.message}`);
         }

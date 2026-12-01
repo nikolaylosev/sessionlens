@@ -180,7 +180,7 @@ var require_i18n = __commonJS({
           seg_failed_hdr: "SEGMENTATION FAILED",
           seg_use_spec: "Use the found specification",
           seg_reset: "Back to regex parsing",
-          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a file a shell command wrote, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
+          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
           reimport_go: "Import again",
           reimport_other: "This file does not look like this session: {p}% of its steps are in it. Replace the session's steps with it anyway?",
           reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
@@ -2455,6 +2455,10 @@ var require_lens = __commonJS({
         const t = String(text || "").replace(HARNESS_TEXT, "").trim();
         return HARNESS_OPEN.test(t) ? "" : t;
       }
+      const COORDINATOR_HEAD = /^\s*The coordinator sent a message while you were working:[ \t]*\n?/;
+      const coordinatorText = (rec, text) => rec.origin && typeof rec.origin === "object" && rec.origin.kind === "coordinator" ? personText(String(text || "").replace(COORDINATOR_HEAD, "")) : null;
+      const HANDBACK = "SubagentHandback";
+      const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
       const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
       function heredocWrites(cmd, cwd) {
@@ -2659,12 +2663,18 @@ var require_lens = __commonJS({
             }
             if (b.type === "text" && (b.text || "").trim()) {
               if (agent && role === "user") continue;
-              const text2 = role === "user" ? rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text) : b.text;
+              const coord = role === "user" ? coordinatorText(rec, b.text) : null;
+              const text2 = coord != null ? coord : role === "user" ? rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text) : b.text;
               if (!text2) continue;
               const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text: text2 }));
+              if (coord != null) r.from = "coordinator";
               if (r.kind === "user") delete thoughts[""];
               if (r.kind === "user" && !agent) named.push(text2);
               if (r.kind === "message") attachCodeFromText(r);
+              out.push(r);
+            } else if (b.type === "tool_use" && role === "assistant" && handbackText(b)) {
+              const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
+              attachCodeFromText(r);
               out.push(r);
             } else if (b.type === "tool_use" && role === "assistant") {
               const inp = toolInput(b.name || "", b.input || {});
@@ -3731,7 +3741,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 24;
+      const IMPORT_GEN = 25;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3846,6 +3856,11 @@ var require_lens = __commonJS({
         const cfg = profile(s.profile);
         return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
       }
+      function subagentTalkBefore147(s) {
+        if (!s || s.agent !== "claude-code") return false;
+        if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
+        return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3863,6 +3878,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
         if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
+        if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -4048,9 +4064,9 @@ var require_lens = __commonJS({
         return cuts.map((c, i) => ({ name: c[0], start: c[1], end: i + 1 < cuts.length ? cuts[i + 1][1] - 1 : ev.length ? ev[ev.length - 1].seq : 0 })).filter((p) => p.end >= p.start);
       }
       const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
-      const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
+      const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
       function guessTask(text) {
-        for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}-${m[2]}`;
+        for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
         return "";
       }
       function taskId(ev) {
@@ -4129,6 +4145,65 @@ var require_lens = __commonJS({
             out.push(
               ...m[1].split(/\s+/).filter((t) => t && !t.startsWith("-")).map((t) => t.replace(/^["']|["']$/g, "").replace(/\/+$/, ""))
             );
+        }
+        return out;
+      }
+      const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+      const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
+      const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
+      const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
+      function inlineScripts(cmd) {
+        const scripts = [];
+        const shell = cmd.replace(HEREDOC, (all, q, tag, body, at) => {
+          const head2 = cmd.slice(0, at);
+          if (FED_TO_INTERPRETER.test(head2.slice(Math.max(head2.lastIndexOf("\n"), 0)))) scripts.push(body);
+          return "<<" + tag;
+        });
+        for (const m of shell.matchAll(INLINE_ARG)) scripts.push(m[1] != null ? m[1].replace(/\\(["\\$`])/g, "$1") : m[2]);
+        return scripts;
+      }
+      const DELETE_CALL = /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
+      function balanced(text, open, back) {
+        const [o, c] = back ? [")", "("] : ["(", ")"];
+        let depth = 0;
+        for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
+          if (text[i] === o) depth++;
+          else if (text[i] === c && --depth === 0) return back ? text.slice(i + 1, open) : text.slice(open + 1, i);
+        }
+        return "";
+      }
+      const FILE_LITERAL = /(["'`])([^"'`\s\\$]+)\1/g;
+      const fileLike = (t) => /(?:^|\/)[^/]*[^/.]\.[A-Za-z]\w*$/.test(t);
+      const filesIn = (text) => [...String(text).matchAll(FILE_LITERAL)].map((m) => m[2]).filter(fileLike);
+      function stringSpans(script) {
+        const spans = [];
+        for (let i = 0; i < script.length; i++) {
+          const c = script[i];
+          if (c !== "'" && c !== '"' && c !== "`") continue;
+          const q = script.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+          let j = i + q.length;
+          while (j < script.length && !script.startsWith(q, j)) j += script[j] === "\\" ? 2 : 1;
+          spans.push([i, j + q.length]);
+          i = j + q.length - 1;
+        }
+        return spans;
+      }
+      function scriptDeleteTargets(e) {
+        const out = [];
+        for (const script of inlineScripts(String(e.cmd || ""))) {
+          const strings = stringSpans(script);
+          for (const m of script.matchAll(DELETE_CALL)) {
+            if (strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+            const arg = m[0].startsWith(".") ? balanced(script, m.index - 1, true) : balanced(script, m.index + m[0].length - 1, false);
+            out.push(...filesIn(arg));
+            const before = script.slice(0, m.index);
+            for (const id of new Set(arg.match(/[A-Za-z_]\w*/g) || [])) {
+              const loop = new RegExp(String.raw`for\s*\(?\s*(?:(?:const|let|var)\s+)?${id}\s+(?:of|in)\s+([[(][^\])]*[\])])`).exec(before);
+              if (loop) out.push(...filesIn(loop[1]));
+              const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])(?:(?:const|let|var)\s+)?${id}\s*=\s*((["'\`])[^"'\`\n]*\2)`, "g"))].pop();
+              if (set) out.push(...filesIn(set[1]));
+            }
+          }
         }
         return out;
       }
@@ -4597,9 +4672,11 @@ var require_lens = __commonJS({
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
           for (const e of ev) {
-            for (const t of deleteTargets(e)) {
+            const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
+            for (const [t, script] of targets) {
               const hit = deletes(t);
-              const known = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+              const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+              const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
               for (const f of known) {
                 const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
                 const names = Object.keys(tests(lastV.new_content));
@@ -4611,7 +4688,7 @@ var require_lens = __commonJS({
                 if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue;
                 push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
               }
-              if (!known.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+              if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
             }
           }
           return out;
@@ -5558,7 +5635,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.146";
+      const ANALYSIS_VERSION = "0.1.147";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

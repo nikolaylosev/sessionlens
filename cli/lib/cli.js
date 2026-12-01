@@ -122,7 +122,7 @@ async function run(argv, io) {
   const cwd = io.cwd || process.cwd();
   let file = given;
   if (o.latest) {
-    const found = latestSession(cwd, io.home || os.homedir());
+    const found = latestSession(cwd, io.home || os.homedir(), io.env || process.env);
     if (!found) return fail(`no session of Claude Code, Codex or Cursor found for ${cwd}; give the log's path`);
     file = found.file;
     io.stderr.write(`sessionlens: the latest session here, ${found.agent}: ${file}\n`);

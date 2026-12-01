@@ -245,11 +245,22 @@ export async function reimport() {
     cursorProject = s.source_project,
     cursorId = s.source_cursor_id,
     cursorUsage = null,
-    fromLog = false;
-  if (!text) {
-    // the session knows its agent (0.1.138); a session that does not (imported with no text kept) goes by the Source list
-    const r = await pickTranscript(AGENT_SOURCE[s.agent] || transcriptSource());
+    fromLog = false,
+    how = text ? "kept" : "dialog";
+  /* the file the session was imported from, read again by the host with no dialog (0.1.147): an orchestrator's log of
+     1.7 MB was kept with no text, and the dialog showed neither its folder nor its subagent's file. Gone, moved or
+     never known (a file dropped onto the panel, pasted text): the dialog, as before */
+  let r = null;
+  if (!text && s.source_file && window.__slReadSource) {
+    const back = await window.__slReadSource(sid);
+    if (back && typeof back.text === "string") [r, how] = [back, "saved"];
+  }
+  // the session knows its agent (0.1.138); a session that does not (imported with no text kept) goes by the Source list
+  if (!text && !r) {
+    r = await pickTranscript(AGENT_SOURCE[s.agent] || transcriptSource());
     if (!r) return;
+  }
+  if (r) {
     text = r.text;
     cursorOutputs = r.cursorOutputs;
     cursorEdits = r.cursorEdits;
@@ -305,6 +316,8 @@ export async function reimport() {
       x.source_edits = keptEdits(cursorEdits);
     }
     if (cursorId) x.source_cursor_id = cursorId;
+    // a file picked in the dialog is the one to read next time
+    if (how === "dialog" && r && r.file) [x.source_file, x.source_sig] = [r.file, r.fileSig];
     const usage = Lens.usageOf(text, { cursorUsage }); // the text kept, or the file picked again
     if (usage) x.usage = usage;
     Object.assign(x, Lens.transcriptOrigin(text, { cursorProject })); // a session imported before 0.1.124 has neither
@@ -316,6 +329,7 @@ export async function reimport() {
     session: sid,
     name: now && now.name,
     fromFile: !!fromFile || !s.source_text,
+    from: how,
     fromHookLog: fromLog,
     match: Math.round(match * 100) / 100,
     lost,

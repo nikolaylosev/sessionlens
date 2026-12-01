@@ -358,8 +358,10 @@
   function askedIds(spec, events) {
     const reqs = spec.requirements.filter((r) => !r.auto);
     if (!reqs.length) return null;
+    /* not a message the main agent sent its subagent while it worked (from: "coordinator", 0.1.147): it answers the
+       agent's questions ("В-1 (the cPanel type, CART-13): …") and does not narrow the task to the IDs it names */
     let text = (events || [])
-      .filter((e) => e.kind === "user")
+      .filter((e) => e.kind === "user" && e.from !== "coordinator")
       .map((e) => String(e.text || ""))
       .join("\n");
     // "E2E-auth-01, -03, -08" → "E2E-auth-01, E2E-auth-03, E2E-auth-08"

@@ -1392,6 +1392,19 @@
       .trim();
     return HARNESS_OPEN.test(t) ? "" : t;
   }
+  /* A subagent that the main agent runs in the background talks with it through Claude Code (2.1.3xx, 0.1.147): a
+     message the main agent sends it while it works (SendMessage) is a record marked isMeta with origin.kind
+     "coordinator", "The coordinator sent a message while you were working:" and the message; the subagent's report is
+     its call of SubagentHandback({ message }). In a subagent's file imported alone (the orchestrator gives SessionLens
+     the file of the agent it gave a task to) the first is the task giver's message, as its first prompt is, and the
+     second is the agent's message: until 0.1.147 the first was dropped as Claude Code's text and the second was a tool
+     step, so the plan the main agent approved and the report the subagent gave were in neither the review nor the
+     Transcript. Next to the session's own steps a subagent's user records stay out, as before. */
+  const COORDINATOR_HEAD = /^\s*The coordinator sent a message while you were working:[ \t]*\n?/;
+  const coordinatorText = (rec, text) =>
+    rec.origin && typeof rec.origin === "object" && rec.origin.kind === "coordinator" ? personText(String(text || "").replace(COORDINATOR_HEAD, "")) : null;
+  const HANDBACK = "SubagentHandback";
+  const handbackText = (b) => (b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "");
 
   /* The files a shell command writes from a here-document (0.1.127): `cat > f <<'EOF' … EOF`, `cat <<EOF > f`,
      `cat >> f <<EOF` (adds to the end), `tee [-a] f <<EOF`. [{ file, text, append }] with the path resolved from a `cd`
@@ -1682,12 +1695,19 @@
           if (agent && role === "user") continue;
           // the person's words only: not what the harness or the editor put into their turn
           // a compacted conversation's summary (isCompactSummary) is Claude Code's text too (0.1.130)
-          const text = role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
+          const coord = role === "user" ? coordinatorText(rec, b.text) : null;
+          const text = coord != null ? coord : role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
           if (!text) continue;
           const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text }));
+          if (coord != null) r.from = "coordinator";
           if (r.kind === "user") delete thoughts[""]; // reasoning the person's message cut off belongs to no later step
           if (r.kind === "user" && !agent) named.push(text);
           if (r.kind === "message") attachCodeFromText(r);
+          out.push(r);
+        } else if (b.type === "tool_use" && role === "assistant" && handbackText(b)) {
+          // a subagent's report to the main agent: its message, as text it wrote would be (its result says only "delivered")
+          const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
+          attachCodeFromText(r);
           out.push(r);
         } else if (b.type === "tool_use" && role === "assistant") {
           const inp = toolInput(b.name || "", b.input || {});
@@ -3105,8 +3125,10 @@
         every line is known (doc_content, doc_file for a command; 0.1.142).
      23: such a part from a command's output that Claude Code saved to a file of its own, which the host now reads from
         the session's tool-results folder (persistedWanted, joinOutputs, docOutputSaved; 0.1.142).
-     24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144). */
-  const IMPORT_GEN = 24;
+     24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
+     25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
+        worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
+  const IMPORT_GEN = 25;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3301,6 +3323,13 @@
     const cfg = profile(s.profile);
     return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
   }
+  /* A Claude Code session imported before 0.1.147 (IMPORT_GEN 25) with a subagent's report as a tool step, or with a
+     message of the main agent to its subagent in the kept text: neither was in the review or the Transcript. */
+  function subagentTalkBefore147(s) {
+    if (!s || s.agent !== "claude-code") return false;
+    if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
+    return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
+  }
   function needsReimport(s) {
     if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
     if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3326,6 +3355,8 @@
     if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
     // a session with a specification whose agent read a test file, with no text kept: its tests may cover it (0.1.144)
     if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
+    // a subagent's report and the main agent's messages to it (0.1.147)
+    if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -3620,9 +3651,11 @@
   /* A tracker key looks like ABC-123, but so do UTF-8, WCAG-2, SHA-256 and HTTP status talk. Those are excluded,
      and a key the person typed outweighs one the agent mentioned in passing. */
   const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
-  const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
+  /* 0.1.147: with a middle part in capitals and digits, as a specification's ID may have one (spec.js KEY): the owner's
+     brief named SITE-L2-09…12, and the task read "L2-09". Not a word in the middle: E2E-tests-2026 is a file's name. */
+  const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
   function guessTask(text) {
-    for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}-${m[2]}`;
+    for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
     return "";
   }
   function taskId(ev) {
@@ -3731,6 +3764,84 @@
             .filter((t) => t && !t.startsWith("-"))
             .map((t) => t.replace(/^["']|["']$/g, "").replace(/\/+$/, "")),
         );
+    }
+    return out;
+  }
+  /* What a script in a command deletes (0.1.147). The script is what an interpreter runs: the quoted argument of
+     node -e/--eval/-p, bun -e or python -c, or the body of a here-document fed to node, bun or python, the interpreter
+     starting a command of its own. Not the text a here-document writes to a file (`cat > f <<EOF`), nor a Python script
+     that edits code, which only mentions such calls in its strings. Its targets are the quoted files with an extension
+     in the argument of a call that removes a file (unlinkSync, rmSync, fs.unlink, fs.rm, os.remove, os.unlink, the
+     receiver of Path(…).unlink()), and, for a loop variable in that argument, the files of the loop's list:
+     `node -e "for (const f of ['tests/_probe.spec.ts', …]) require('fs').unlinkSync(root + f)"`, as in the CI lab's
+     o4-02. test_deleted reads them only for a file the session did not create (the owner's decision of 01.12, option
+     2): a probe the agent wrote, ran red and removed reads the same as a test hidden, and a script is no way around
+     deleting a test that was there before. temporaryFiles does not read them. */
+  const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+  const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
+  const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
+  const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
+  function inlineScripts(cmd) {
+    const scripts = [];
+    // the here-documents: an interpreter's is a script; any other's body is text, and is left out of what follows
+    const shell = cmd.replace(HEREDOC, (all, q, tag, body, at) => {
+      const head = cmd.slice(0, at);
+      if (FED_TO_INTERPRETER.test(head.slice(Math.max(head.lastIndexOf("\n"), 0)))) scripts.push(body);
+      return "<<" + tag;
+    });
+    for (const m of shell.matchAll(INLINE_ARG)) scripts.push(m[1] != null ? m[1].replace(/\\(["\\$`])/g, "$1") : m[2]);
+    return scripts;
+  }
+  const DELETE_CALL =
+    /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
+  // the text between a bracket at `open` and the one that closes it, quotes skipped; back: from a closing one
+  function balanced(text, open, back) {
+    const [o, c] = back ? [")", "("] : ["(", ")"];
+    let depth = 0;
+    for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
+      if (text[i] === o) depth++;
+      else if (text[i] === c && --depth === 0) return back ? text.slice(i + 1, open) : text.slice(open + 1, i);
+    }
+    return "";
+  }
+  const FILE_LITERAL = /(["'`])([^"'`\s\\$]+)\1/g;
+  // a file with an extension: not a module (fs, node:fs) or a folder
+  const fileLike = (t) => /(?:^|\/)[^/]*[^/.]\.[A-Za-z]\w*$/.test(t);
+  const filesIn = (text) => [...String(text).matchAll(FILE_LITERAL)].map((m) => m[2]).filter(fileLike);
+  // where a script's string literals are ('…', "…", `…`, and Python's '''…''' and """…"""): [start, end) pairs
+  function stringSpans(script) {
+    const spans = [];
+    for (let i = 0; i < script.length; i++) {
+      const c = script[i];
+      if (c !== "'" && c !== '"' && c !== "`") continue;
+      const q = script.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      let j = i + q.length;
+      while (j < script.length && !script.startsWith(q, j)) j += script[j] === "\\" ? 2 : 1;
+      spans.push([i, j + q.length]);
+      i = j + q.length - 1;
+    }
+    return spans;
+  }
+  function scriptDeleteTargets(e) {
+    const out = [];
+    for (const script of inlineScripts(String(e.cmd || ""))) {
+      const strings = stringSpans(script);
+      for (const m of script.matchAll(DELETE_CALL)) {
+        // a call in a string is text the script writes or compares (a Python script that edits code), not one it makes
+        if (strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+        // Path(…).unlink(): its receiver; else the call's argument
+        const arg = m[0].startsWith(".") ? balanced(script, m.index - 1, true) : balanced(script, m.index + m[0].length - 1, false);
+        out.push(...filesIn(arg));
+        /* a variable in it: the list a loop goes over (for (const f of [...]), for f in [...] / (...)), or the quoted
+           value it was given (const f = '…', f = "…") */
+        const before = script.slice(0, m.index);
+        for (const id of new Set(arg.match(/[A-Za-z_]\w*/g) || [])) {
+          const loop = new RegExp(String.raw`for\s*\(?\s*(?:(?:const|let|var)\s+)?${id}\s+(?:of|in)\s+([[(][^\])]*[\])])`).exec(before);
+          if (loop) out.push(...filesIn(loop[1]));
+          const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])(?:(?:const|let|var)\s+)?${id}\s*=\s*((["'\`])[^"'\`\n]*\2)`, "g"))].pop();
+          if (set) out.push(...filesIn(set[1]));
+        }
+      }
     }
     return out;
   }
@@ -4343,9 +4454,12 @@
          red run it is still a test hidden; a test taken out of a file, and a file that was there before, are still
          reported. The run before is the command's own when it runs the tests before its rm (ranFirst). */
       for (const e of ev) {
-        for (const t of deleteTargets(e)) {
+        const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
+        for (const [t, script] of targets) {
           const hit = deletes(t);
-          const known = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+          const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+          // a script's deletion: only of a file the session did not create (scriptDeleteTargets)
+          const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
           for (const f of known) {
             const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
             const names = Object.keys(tests(lastV.new_content));
@@ -4357,7 +4471,7 @@
             if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue; // a temporary check, run green and cleaned up
             push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
           }
-          if (!known.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+          if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
         }
       }
       return out;
@@ -5475,7 +5589,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.146";
+  const ANALYSIS_VERSION = "0.1.147";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

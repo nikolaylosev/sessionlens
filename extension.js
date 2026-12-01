@@ -1,5 +1,6 @@
 // @ts-check
 const vscode = require("vscode");
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -9,7 +10,7 @@ const CursorHooks = require("./cursor-hooks.js");
 const Lens = require("./media/lens.js"); // shared with the webview: verdict(), same rules for the same data
 const LensAI = require("./media/ai.js"); // shared too: the provider table and each provider's request shape
 const I18N = require("./media/i18n.js");
-const { claudeSubagents } = require("./media/claude-subagents.js"); // shared with the CLI
+const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
@@ -330,11 +331,13 @@ function broadcastRefresh(except, what = { scope: "keys" }) {
 // "Choose file" always did — the person is browsing for it themselves, not being pointed anywhere.
 function guessTranscriptDefaultUri(source) {
   const home = os.homedir();
+  // Claude Code: the projects folder of the config with this workspace's newest session (CLAUDE_CONFIG_DIR, ~/.claude-*)
+  const here = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
   const wanted =
     source === "codex"
       ? path.join(home, ".codex", "sessions")
       : source === "claude"
-        ? path.join(home, ".claude", "projects")
+        ? claudeProjectsFor(home, process.env, here)
         : source === "cursor"
           ? path.join(home, ".cursor", "projects")
           : null;
@@ -869,37 +872,20 @@ function wireMessages(
           reply(null);
           return;
         }
-        const uri = picked[0];
-        const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
-        // a Cursor transcript keeps no command output; Cursor's own database may (cursor-db.js, 0.1.121)
-        if (uri.scheme === "file" && Lens.isCursorJsonl(text.trimStart())) {
-          const r = withHookLog(cursorOutputs(uri.fsPath), transcriptId(uri.fsPath));
-          host.log(
-            r.outputs ? `cursor: the output of ${r.outputs.length} commands from the ${r.source}` : `cursor: no command output (${r.reason || "none kept"})`,
-          );
-          if (r.edits) host.log(`cursor: the file before and after ${r.edits.length} edits from the ${r.editSource || r.source}`);
-          // ~/.cursor/projects/<workspace>/agent-transcripts/…: the folder's name gives the workspace's path (0.1.122)
-          const parts = uri.fsPath.split(/[\\/]/),
-            at = parts.lastIndexOf("agent-transcripts");
-          reply({
-            name: path.basename(uri.fsPath),
-            text,
-            cursorOutputs: r.outputs || undefined,
-            cursorEdits: r.edits || undefined,
-            cursorProject: at > 0 ? parts[at - 1] : undefined,
-            cursorId: transcriptId(uri.fsPath) || undefined,
-            cursorUsage: r.usage || undefined,
-          });
-        } else {
-          // a Claude Code session's subagents are in <session>/subagents/ next to its file (0.1.127)
-          const subs = uri.scheme === "file" ? claudeSubagents(uri.fsPath) : [];
-          if (subs.length) host.log(`claude: ${subs.length} subagent transcript(s) added to ${path.basename(uri.fsPath)}`);
-          const joined = subs.length ? Lens.joinSubagents(text, subs) : text;
-          // the whole of a document's output that Claude Code saved to <session>/tool-results/ (0.1.142)
-          const outs = uri.scheme === "file" ? claudeOutputs(uri.fsPath, Lens.persistedWanted(joined)) : [];
-          if (outs.length) host.log(`claude: ${outs.length} saved command output(s) added to ${path.basename(uri.fsPath)}`);
-          reply({ name: path.basename(uri.fsPath), text: outs.length ? Lens.joinOutputs(joined, outs) : joined });
+        reply(await readTranscriptAt(picked[0]));
+      } else if (msg.type === "session:source") {
+        /* Import again (0.1.147): the file the session was imported from, read again as Choose file reads it. Only the
+           path the stored session names with the host's signature (sourceSig), never one the page sends or made up:
+           { missing: true } when it has none, its signature does not match or the file is gone */
+        await host.ready;
+        const got = await host.store.get(msg.payload.id).catch(() => null);
+        const s = got && got.session;
+        const file = sourceSigned(s) ? s.source_file : "";
+        if (!file || !path.isAbsolute(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+          reply({ missing: true });
+          return;
         }
+        reply(await readTranscriptAt(vscode.Uri.file(file)));
       } else if (/^(?:claude|codex|cursor):run$/.test(msg.type)) {
         // the user's own CLI (Claude Code, Codex, Cursor Agent), see cli.js; the path is the machine setting, never the payload's
         const kind = msg.type.slice(0, msg.type.indexOf(":")),
@@ -963,6 +949,52 @@ function wireMessages(
       inflight.clear();
     },
   };
+}
+
+/* Import again reads the file a session names (source_file, 0.1.147) only with the host's signature of its path
+   (source_sig): the page writes the sessions, and a path it made up must not become a file the host reads for it. The
+   key stays in the host's globalState, under a key the page's storage messages cannot name (validate.js). */
+const SOURCE_KEY = "sourceFileKey";
+let sourceKey = null;
+const sourceSig = (file) => (sourceKey && file ? crypto.createHmac("sha256", sourceKey).update(String(file)).digest("hex") : "");
+const sourceSigned = (s) => !!s && typeof s.source_file === "string" && typeof s.source_sig === "string" && s.source_sig === sourceSig(s.source_file);
+
+/* A transcript file as Choose file gives it to the page (0.1.121–0.1.142): a Cursor chat with what Cursor's database and
+   the hook kept of it, a Claude Code session with its subagents and the outputs it saved. `file`: its path, which the
+   session keeps (source_file), so that Import again reads it again without a dialog (0.1.147). */
+async function readTranscriptAt(uri) {
+  const file = uri.scheme === "file" ? uri.fsPath : undefined;
+  return Object.assign(await readTranscriptText(uri), file ? { file, fileSig: sourceSig(file) } : {});
+}
+async function readTranscriptText(uri) {
+  const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+  // a Cursor transcript keeps no command output; Cursor's own database may (cursor-db.js, 0.1.121)
+  if (uri.scheme === "file" && Lens.isCursorJsonl(text.trimStart())) {
+    const r = withHookLog(cursorOutputs(uri.fsPath), transcriptId(uri.fsPath));
+    host.log(r.outputs ? `cursor: the output of ${r.outputs.length} commands from the ${r.source}` : `cursor: no command output (${r.reason || "none kept"})`);
+    if (r.edits) host.log(`cursor: the file before and after ${r.edits.length} edits from the ${r.editSource || r.source}`);
+    // ~/.cursor/projects/<workspace>/agent-transcripts/…: the folder's name gives the workspace's path (0.1.122)
+    const parts = uri.fsPath.split(/[\\/]/),
+      at = parts.lastIndexOf("agent-transcripts");
+    return {
+      name: path.basename(uri.fsPath),
+      text,
+      cursorOutputs: r.outputs || undefined,
+      cursorEdits: r.edits || undefined,
+      cursorProject: at > 0 ? parts[at - 1] : undefined,
+      cursorId: transcriptId(uri.fsPath) || undefined,
+      cursorUsage: r.usage || undefined,
+    };
+  } else {
+    // a Claude Code session's subagents are in <session>/subagents/ next to its file (0.1.127)
+    const subs = uri.scheme === "file" ? claudeSubagents(uri.fsPath) : [];
+    if (subs.length) host.log(`claude: ${subs.length} subagent transcript(s) added to ${path.basename(uri.fsPath)}`);
+    const joined = subs.length ? Lens.joinSubagents(text, subs) : text;
+    // the whole of a document's output that Claude Code saved to <session>/tool-results/ (0.1.142)
+    const outs = uri.scheme === "file" ? claudeOutputs(uri.fsPath, Lens.persistedWanted(joined)) : [];
+    if (outs.length) host.log(`claude: ${outs.length} saved command output(s) added to ${path.basename(uri.fsPath)}`);
+    return { name: path.basename(uri.fsPath), text: outs.length ? Lens.joinOutputs(joined, outs) : joined };
+  }
 }
 
 // id -> the editor-tab WebviewPanel currently open for that session (at most one per session).
@@ -2267,6 +2299,9 @@ function sessionFromInbox(item) {
     importGen: Lens.IMPORT_GEN,
     group: INBOX_GROUP,
     inbox: { id: String(item.id || ""), created: String(item.created || "") },
+    // the log's path, when the orchestrator gave one: Import again reads it again (0.1.147)
+    source_file: typeof item.file === "string" && path.isAbsolute(item.file) ? item.file : undefined,
+    source_sig: typeof item.file === "string" && path.isAbsolute(item.file) ? sourceSig(item.file) : undefined,
   };
 }
 /* PR 3: what became of a session from the inbox, for the orchestrator's get_report (media/inbox.js): its state, the
@@ -2361,6 +2396,11 @@ function activate(context) {
     };
   }
   dev.context = context;
+  sourceKey = context.globalState.get(SOURCE_KEY) || null;
+  if (!sourceKey) {
+    sourceKey = crypto.randomBytes(32).toString("hex");
+    Promise.resolve(context.globalState.update(SOURCE_KEY, sourceKey)).catch(() => {});
+  }
   host.storeOpen = false;
   host.store = createStore({ dir: path.join(context.globalStorageUri.fsPath, "sessions"), log: (m) => host.log("store: " + m) });
   groupsFile = path.join(context.globalStorageUri.fsPath, "groups.json");
