@@ -220,7 +220,7 @@ export function calibStatsBySource() {
   for (const f of state.external) {
     const x = at(f.check, f.source || "external");
     x.total++;
-    if (f.verdict === "ok" || f.verdict === "fp") x[f.verdict]++;
+    if ((f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion") x[f.verdict]++;
   }
   return st;
 }

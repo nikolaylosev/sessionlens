@@ -264,6 +264,13 @@ var require_i18n = __commonJS({
           btn_later: "Later",
           btn_later_hint: 'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
           ph_note: "comment",
+          sg_label: "Suggested",
+          sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
+          sg_use: "Use",
+          sg_used: "Used",
+          sg_use_hint: "Take this verdict, and its note when you have written none. You can edit the note afterwards. A verdict taken from a suggestion is yours for the review, the rules and an orchestrator, but does not calibrate the checks.",
+          sg_final: "final code",
+          sg_not_found: "the quote is not in the session",
           empty_filter: "Nothing matches the filter.",
           empty_findings: "Formal checks found nothing. That doesn't mean the session is good — skim the timeline.",
           raw_error: "(last call failed)",
@@ -5620,6 +5627,7 @@ var require_lens = __commonJS({
         return t.slice(0, k).replace(/[\s,;:.·/—–([{=-]+$/, "") + "…";
       }
       const decided = (vd) => !!vd && (vd.v === "ok" || vd.v === "fp");
+      const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
       function sessionSummary(s) {
         const findings = Array.isArray(s.findings) ? s.findings : [], verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
         const checkStats = {}, sourceStats = {}, confirmed = [];
@@ -5628,7 +5636,7 @@ var require_lens = __commonJS({
           const per = sourceStats[f.check] = sourceStats[f.check] || {}, src = f.source || "formal";
           for (const x of [checkStats[f.check] = checkStats[f.check] || { total: 0, ok: 0, fp: 0 }, per[src] = per[src] || { total: 0, ok: 0, fp: 0 }]) {
             x.total++;
-            if (vd && (vd.v === "ok" || vd.v === "fp")) x[vd.v]++;
+            if (calibrates(vd)) x[vd.v]++;
           }
         };
         for (const f of findings) {
@@ -5805,6 +5813,7 @@ var require_lens = __commonJS({
         otherName,
         sessionSummary,
         decided,
+        calibrates,
         profileInfo,
         isValidated,
         VALIDATED_PROFILES,

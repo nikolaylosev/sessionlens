@@ -10,6 +10,7 @@ const PAGE_GLOBALS = {
   LensLint: "readonly",
   LensRules: "readonly",
   LensSpec: "readonly",
+  LensSuggest: "readonly",
   LensAnalyze: "readonly",
   LensReport: "readonly",
   LensDemo: "readonly",

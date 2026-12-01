@@ -283,6 +283,14 @@
       btn_later_hint:
         'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
       ph_note: "comment",
+      sg_label: "Suggested",
+      sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
+      sg_use: "Use",
+      sg_used: "Used",
+      sg_use_hint:
+        "Take this verdict, and its note when you have written none. You can edit the note afterwards. A verdict taken from a suggestion is yours for the review, the rules and an orchestrator, but does not calibrate the checks.",
+      sg_final: "final code",
+      sg_not_found: "the quote is not in the session",
       empty_filter: "Nothing matches the filter.",
       empty_findings: "Formal checks found nothing. That doesn't mean the session is good — skim the timeline.",
       raw_error: "(last call failed)",
