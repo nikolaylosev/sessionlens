@@ -11,6 +11,12 @@
   main agent's message is the task giver's, as its first prompt is. Such a message only answers the agent's
   questions, so the requirements it names do not narrow the task: in the owner's run it named one of twenty, and the
   other nineteen would not have been checked. A session imported before asks to be imported again.
+- **Import again reads the session's own file.** A transcript of 400,000 characters or more is not kept in the
+  session, so Import again asked for the file in a dialog, and for a session from the orchestrator the dialog showed
+  neither its folder nor its subagent's file. A session now keeps the path of the file it came from (Choose file, or
+  the log the orchestrator gave `submit_session`), and Import again reads that file again, with what the agent added
+  to it since. The dialog is shown only when the file is gone. The path stays in the session's file and goes to no
+  export, report or log; the editor reads only a path it signed itself.
 
 ## 0.1.146
 

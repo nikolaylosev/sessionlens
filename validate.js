@@ -238,6 +238,8 @@ const VALIDATORS = {
   "cursor:log": (p) => (typeof p.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.id) ? null : "bad chat id"),
   "settings:open": none,
   "session:open": (p, ctx) => (!checkId(p.id) && ctx.sessionExists(p.id) ? null : "no such session"),
+  // Import again (0.1.147): the session's id only; the host reads the file the stored session names
+  "session:source": (p, ctx) => (!checkId(p.id) && ctx.sessionExists(p.id) ? null : "no such session"),
   "session:list": none,
   "session:get": (p) => checkId(p.id),
   "session:put": checkSessionPut,

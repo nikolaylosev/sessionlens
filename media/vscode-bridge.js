@@ -156,6 +156,8 @@
   // switching the view in the current webview.
   window.__slOpenSession = (id) => call("session:open", { id });
   window.__slPickTranscript = (payload) => call("open:transcript", payload || {});
+  // Import again (0.1.147): the file the session came from, read again by the host → as above, or { missing: true }
+  window.__slReadSource = (id) => call("session:source", { id });
   // the Cursor hook's log of a chat (0.1.130): Import again of a Cursor session asks for it
   window.__slCursorLog = (id) => call("cursor:log", { id });
   // Ask the host to close this tab (the session it was showing no longer exists).
