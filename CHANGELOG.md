@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.148
+
+### Added
+- **Suggested verdicts.** **Suggest verdicts (model)**, under the semantic review, asks a model to read the session and
+  its findings and to suggest a verdict on each: Confirm, False or Later, with the reason, a quote from the step it
+  rests on and a note. A finding can get up to three suggestions, differing in the verdict or in the reason. They are
+  in a list under the finding; **Use** takes the one picked as your verdict, with its note (a note you typed stays).
+  Such a verdict counts for the review, the rules, a skill and the orchestrator like any of yours, but not for the
+  checks' calibration: that would measure the model against itself. The model has a route of its own in Settings
+  (Verdict suggestions) and its prompt is on the Prompts tab. It is sent the session: your messages, the
+  specification, every step shortened, the files as they were at the findings' steps and at the end, and the findings,
+  with secrets masked; not your verdicts or notes. On the owner's sessions and the CI lab's, Claude Code (subscription)
+  with `sonnet` caught 38 of 38 and 19 of 24 false findings and called 9 of 50 and 2 of 26 true ones false first.
+
 ## 0.1.147
 
 ### Fixed
