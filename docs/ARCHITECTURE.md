@@ -529,7 +529,9 @@ flowchart TD
   `handbackText`) reports with a `SubagentHandback({ message })` call, read as its `message`, and gets the main agent's
   messages while it works as `isMeta` records with `origin.kind: "coordinator"`. In its file imported alone (what an
   orchestrator gives `sessionlens mcp`) such a message is a `user` step with `from: "coordinator"`, without Claude Code's
-  line before it; next to the main session it is skipped, as the prompt is. `askedIds` leaves it out: it answers the
+  line before it; next to the main session it is skipped, as the prompt is. Since 0.1.148 the prompt of such a file
+  is marked `from: "main-agent"` (a sidechain user record of a file alone); the suggestions' materials say whose each
+  message is. `askedIds` leaves it out: it answers the
   agent's questions and does not narrow the task to the IDs it names.
   **Saved outputs** (since 0.1.142): Claude Code saves a command's output that is too long for the conversation to
   `<session>/tool-results/<name>.txt` and keeps only a preview of it. For a command that prints a document

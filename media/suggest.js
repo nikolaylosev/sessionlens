@@ -146,8 +146,23 @@ Every finding in the list gets an entry, in the same order.`;
     for (const f of new Set(full.map((e) => e.file))) add(finalOf(f), false);
     for (const v of versions.values()) if (finalOf(v.e.file) === v.e) v.atStep = false;
 
-    const head = ["# The session", "", "## The person's messages (full text)", ""];
-    for (const e of events.filter((x) => x.kind === "user")) head.push(`### Step ${e.seq}`, "", "```text", String(e.text || "").trim(), "```", "");
+    /* whose a message is (0.1.148): a subagent's session has the main agent's prompt and its messages while the
+       subagent worked (from, Lens's import), not the person's words; an approval there is the main agent's */
+    const said = events.filter((x) => x.kind === "user");
+    const byAgent = said.some((e) => e.from === "main-agent" || e.from === "coordinator");
+    const whose = (e) =>
+      e.from === "coordinator"
+        ? "the main agent's message while the subagent worked"
+        : e.from === "main-agent"
+          ? "the main agent's prompt to the subagent"
+          : "the person's message";
+    const head = ["# The session", "", byAgent ? "## The messages the agent got (full text)" : "## The person's messages (full text)", ""];
+    if (byAgent)
+      head.push(
+        "This is the session of a subagent: another agent (the main agent) gave it the task for the person and wrote to it while it worked. What the main agent allowed or approved is the main agent's decision, not the person's.",
+        "",
+      );
+    for (const e of said) head.push(`### Step ${e.seq}${byAgent ? ` (${whose(e)})` : ""}`, "", "```text", String(e.text || "").trim(), "```", "");
     if (s.spec && String(s.spec).trim()) head.push("## The specification the person gave", "", "```markdown", String(s.spec).trim(), "```", "");
     head.push(
       "## Steps",
@@ -157,7 +172,7 @@ Every finding in the list gets an entry, in the same order.`;
     );
     for (const e of events) {
       if (e.kind === "user") {
-        head.push(`#${e.seq} user: (the person's message, above)`);
+        head.push(`#${e.seq} user: (${whose(e)}, above)`);
         continue;
       }
       const parts = [`#${e.seq} ${e.kind}`];
