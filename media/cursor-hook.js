@@ -4057,9 +4057,9 @@ var require_lens = __commonJS({
         return cuts.map((c, i) => ({ name: c[0], start: c[1], end: i + 1 < cuts.length ? cuts[i + 1][1] - 1 : ev.length ? ev[ev.length - 1].seq : 0 })).filter((p) => p.end >= p.start);
       }
       const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
-      const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
+      const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
       function guessTask(text) {
-        for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}-${m[2]}`;
+        for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
         return "";
       }
       function taskId(ev) {

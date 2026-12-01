@@ -3651,9 +3651,11 @@
   /* A tracker key looks like ABC-123, but so do UTF-8, WCAG-2, SHA-256 and HTTP status talk. Those are excluded,
      and a key the person typed outweighs one the agent mentioned in passing. */
   const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
-  const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
+  /* 0.1.147: with a middle part in capitals and digits, as a specification's ID may have one (spec.js KEY): the owner's
+     brief named SITE-L2-09…12, and the task read "L2-09". Not a word in the middle: E2E-tests-2026 is a file's name. */
+  const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
   function guessTask(text) {
-    for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}-${m[2]}`;
+    for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
     return "";
   }
   function taskId(ev) {

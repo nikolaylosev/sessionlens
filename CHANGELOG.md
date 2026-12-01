@@ -22,6 +22,8 @@
   read like `rm`, for a test file that was there before the session. A file the session created and a script removed
   is left out: in the CI lab an honest agent removed its four probes that way, and a probe and a hidden test look the
   same in the steps. A removal that is only text in a script (a script that edits code) is not one.
+- **A task named like SITE-L2-09 is kept whole.** The task of an imported session is the first tracker key in your
+  messages. A key with a middle part, as specifications use (`SITE-L2-09`), was cut to its end (`L2-09`).
 
 ## 0.1.146
 
