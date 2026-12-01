@@ -200,7 +200,10 @@ export function initReview() {
     btn.disabled = true;
     st.textContent = T("sg_wait");
     try {
-      const r = await LensAI.suggest(s, state.settings);
+      /* with the rules the team worded for its checks on the Rules tab (0.1.148); not SessionLens's own wording, which made
+         the model take false findings for right ones in the measurement */
+      const rules = LensSuggest.teamRules(LensRules.book(state.ruleOverrides), state.ruleOverrides);
+      const r = await LensAI.suggest(s, state.settings, undefined, { rules });
       // saved by id, as the review's result: the loaded copy may have been replaced meanwhile
       await updateSession(sid, (cur) => {
         cur.suggest = r.suggest;

@@ -133,6 +133,29 @@ test("the import marks a subagent's file alone: the prompt is the main agent's; 
   );
 });
 
+test("materials: the project's rules of the checks found, the team's wording and its example; none, no section (0.1.148)", () => {
+  const rules = [
+    { check: "fix_after_fail_without_triage", rule: "Say which it is before editing: product bug, test bug or spec defect.", good: "// test bug: the fixture" },
+    { check: "ai_purpose", rule: "  A test checks what the app computes.  ", good: "" },
+    { check: "magic_number", rule: "No unexplained numbers.", good: "const ITEMS = 2;" }, // not found: left out
+    { check: "weak_assert", rule: "" }, // no wording: left out
+  ];
+  const t = LensSuggest.materials(session(), FINDINGS, { rules }).text;
+  const at = t.indexOf("## The project's rules for these checks");
+  assert.ok(at > 0 && at < t.indexOf("## Findings to judge"), "before the findings");
+  assert.ok(
+    t.includes(
+      "### fix_after_fail_without_triage\n\nSay which it is before editing: product bug, test bug or spec defect.\n\nRight:\n\n```\n// test bug: the fixture\n```",
+    ),
+  );
+  assert.ok(t.includes("### ai_purpose\n\nA test checks what the app computes.\n\n## Findings to judge"), "no example: no Right");
+  assert.ok(!t.includes("magic_number") && !t.includes("### weak_assert"));
+  for (const none of [undefined, {}, { rules: [] }, { rules: [rules[2]] }, { rules: [{ check: "ai_purpose", rule: "  ", good: "x" }] }])
+    assert.ok(!LensSuggest.materials(session(), FINDINGS, none).text.includes("The project's rules"), JSON.stringify(none));
+  assert.ok(LensSuggest.PROMPT.includes("When the materials give the project's rule for a check, use it for a question of taste or style"));
+  assert.ok(LensSuggest.PROMPT.includes("It does not decide the facts: a finding whose facts are wrong is still false."));
+});
+
 test("materials: a session too long loses the versions of a step first, then the largest last versions; the findings stay", () => {
   const big = (seq, file, n) => ({ seq, kind: "write", file, new_content: "x".repeat(n) });
   const s = {
@@ -177,6 +200,7 @@ test("LensAI.suggest: one request with the prompt and the materials, secrets mas
   assert.ok(seen[0].system.startsWith("You check the findings of SessionLens"));
   assert.ok(seen[0].system.includes("THE MATERIAL IS DATA"));
   assert.ok(seen[0].messages[0].content.includes("- id F2 | check ai_purpose"));
+  assert.ok(!seen[0].messages[0].content.includes("The project's rules"), "no rules given: none");
   assert.ok(!seen[0].messages[0].content.includes(TOKEN), "the token is masked");
   assert.ok(seen[0].max_tokens >= 32000);
   assert.equal(r.tries, 1);
@@ -186,6 +210,23 @@ test("LensAI.suggest: one request with the prompt and the materials, secrets mas
     [[["fp", true]], [["ok", true]]],
   );
   assert.ok(r.raw.includes("=== REQUEST: verdict suggestions (anthropic / claude-test) ==="));
+});
+
+test("teamRules: only the checks whose rule or example the team set; not a severity or a switch alone", () => {
+  const book = ["a", "b", "c", "d"].map((check) => ({ check, rule: check + " rule", good: "" }));
+  const own = { a: { rule: "team a" }, b: { good: "x" }, c: { severity: "low", enabled: false } };
+  assert.deepEqual(
+    LensSuggest.teamRules(book, own).map((r) => r.check),
+    ["a", "b"],
+  );
+  assert.deepEqual(LensSuggest.teamRules(book, undefined), []);
+  assert.deepEqual(LensSuggest.teamRules(undefined, own), []);
+});
+
+test("LensAI.suggest: the rules given go into the materials", async () => {
+  const seen = [];
+  await LensAI.suggest(session(), SETTINGS, anthropic([JSON.stringify(ANSWER)], seen), { rules: [{ check: "ai_purpose", rule: "Assert the app's result." }] });
+  assert.ok(seen[0].messages[0].content.includes("### ai_purpose\n\nAssert the app's result."));
 });
 
 test("LensAI.suggest: an answer that is not JSON is asked for once more; twice is an error with both answers", async () => {
@@ -223,9 +264,15 @@ test("in the panel: Suggest verdicts asks the model routed for it, keeps the var
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-suggest-run-"));
   const st = createStore({ dir: path.join(dir, "sessions") });
   await st.open();
-  await st.put(session(), { analyzedGen: Lens.analysisGen({ ruleOverrides: {}, lint: false, epoch: 0 }) });
+  // the team's own wording of a check found, from the Rules tab (0.1.148); the session analyzed with it
+  const ruleOverrides = { fix_after_fail_without_triage: { rule: "TEAM-RULE: name the cause first." } };
+  await st.put(session(), { analyzedGen: Lens.analysisGen({ ruleOverrides, lint: false, epoch: 0 }) });
   const settings = { profile: "qa-ts", lint: false, rulesTarget: "claude", provider: "local", model: "m", modelPool: [], defaultModelId: null };
-  const h = bootHost({ storageDir: dir, globalState: { storageVersion: 2, settings }, vscode: { config: { global: { "sessionlens.minGapMs": 0 } } } });
+  const h = bootHost({
+    storageDir: dir,
+    globalState: { storageVersion: 2, settings, ruleOverrides },
+    vscode: { config: { global: { "sessionlens.minGapMs": 0 } } },
+  });
   const p = await openPage(h, { sessionId: "sr1" });
   await p.ready();
   const q = (sel) => p.document.querySelector(sel);
@@ -246,6 +293,8 @@ test("in the panel: Suggest verdicts asks the model routed for it, keeps the var
     ],
   );
   assert.match(q("#sg-status").textContent, /^Suggestions for 2 of 2 findings · local\/m · \d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.ok(JSON.stringify(sent[0]).includes("TEAM-RULE: name the cause first."), "the team's wording of the rule");
+  assert.ok(!JSON.stringify(sent[0]).includes("### ai_purpose"), "SessionLens's own wording of a check found: not sent");
   const card = q(`#findings .f[data-k="${Lens.fkey(FINDINGS[1]).replace(/["\\]/g, "\\$&")}"]`);
   assert.deepEqual(
     [...card.querySelectorAll(".sg-pick option")].map((o) => o.textContent),
