@@ -5621,25 +5621,44 @@
      more steps (a subagent's, a file a command wrote) or fewer (Claude Code's own text in the person's turn) numbers
      them anew. Then it is the finding of the same check and the same wording (its numbers aside), when there are as
      many such findings as such verdicts: the first verdict to the first finding, and so on. Runs after every
-     analysis, over the findings shown and hidden. → how many moved */
+     analysis, over the findings shown and hidden. A model's suggested verdicts (s.suggest.items) move the same way.
+     → how many verdicts moved */
   function carryVerdicts(s) {
-    const verdicts = s && s.verdicts;
-    if (!verdicts || typeof verdicts !== "object") return 0;
+    if (!s) return 0;
     const all = [...(Array.isArray(s.findings) ? s.findings : []), ...(Array.isArray(s.calibHidden) ? s.calibHidden : [])];
+    /* a model's suggested verdicts (exp/verdict-suggest, 0.1.148) are stored under fkey too, and go with their finding
+       the same way; a variant whose quote was on the finding's own step points at its new step (a copy: a trial
+       analysis of Import again must leave the session's own items as they were) */
+    const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : null;
+    if (items)
+      carryKeys(items, all, (it, from, f) => {
+        const d = f.seq - from;
+        const variants = Array.isArray(it.variants)
+          ? it.variants.map((v) => (v && v.seq === from && d ? Object.assign({}, v, { seq: f.seq }) : v))
+          : it.variants;
+        return Object.assign({}, it, { variants });
+      });
+    const verdicts = s.verdicts;
+    return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all) : 0;
+  }
+  /* carryVerdicts' moves for one map keyed by fkey: to the finding of the same check and step with nothing under its
+     own key, else to one of the same check and wording elsewhere. remake(value, oldSeq, finding): what goes under the
+     new key (the value itself by default). → how many moved */
+  function carryKeys(map, all, remake) {
     const now = new Set(all.map(fkey));
     let moved = 0;
     const move = (k, f) => {
       const nk = fkey(f);
-      verdicts[nk] = verdicts[k];
-      delete verdicts[k];
+      map[nk] = remake ? remake(map[k], Number(k.split("@")[1]), f) : map[k];
+      delete map[k];
       now.add(nk);
       moved++;
     };
     // the same step, new wording
-    for (const k of Object.keys(verdicts)) {
+    for (const k of Object.keys(map)) {
       if (now.has(k)) continue;
       const [check, seq] = k.split("@");
-      const free = all.filter((f) => f.check === check && String(f.seq) === seq && !verdicts[fkey(f)]);
+      const free = all.filter((f) => f.check === check && String(f.seq) === seq && !map[fkey(f)]);
       if (free.length === 1) move(k, free[0]);
     }
     /* another step, the same check and wording (the numbers in the text, a step or a count, may have moved with it):
@@ -5651,8 +5670,8 @@
       if (!groups.has(k)) groups.set(k, { old: [], now: [] });
       return groups.get(k);
     };
-    for (const k of Object.keys(verdicts)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
-    for (const f of all) if (!verdicts[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
+    for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
+    for (const f of all) if (!map[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
     for (const g of groups.values()) {
       if (!g.old.length || g.old.length !== g.now.length) continue;
       g.old.sort((a, b) => Number(a.split("@")[1]) - Number(b.split("@")[1]));

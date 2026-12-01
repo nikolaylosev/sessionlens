@@ -2191,7 +2191,13 @@ ${en.raw}`).join("\n\n\n");
     await needEngine(s.profile);
     const keys = (x) => new Set([...x.findings || [], ...x.calibHidden || []].map(fkey).filter((k) => s.verdicts[k]));
     const gen = state.gens[sid];
-    const trial = Object.assign({}, s, { events, seg: null, findings: s.findings.filter((f) => f.source === "ai"), verdicts: Object.assign({}, s.verdicts) });
+    const trial = Object.assign({}, s, {
+      events,
+      seg: null,
+      findings: s.findings.filter((f) => f.source === "ai"),
+      verdicts: Object.assign({}, s.verdicts),
+      suggest: s.suggest && s.suggest.items ? Object.assign({}, s.suggest, { items: Object.assign({}, s.suggest.items) }) : s.suggest
+    });
     analyzeNow(trial);
     state.gens[sid] = gen;
     const kept = new Set([...trial.findings || [], ...trial.calibHidden || []].map((f) => trial.verdicts[fkey(f)]).filter(Boolean));

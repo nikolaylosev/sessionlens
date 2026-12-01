@@ -436,7 +436,10 @@ Walk-through:
   whole, the specification, one line per step, the files the agent wrote at the findings' steps and their last
   versions, and the findings numbered `F1`, `F2`…, never a verdict or a note; over `MAX_CHARS` the versions of a step
   go first, then the largest last versions. Secrets are masked as in every request (`callModel`). An answer that is not
-  JSON is asked for once more; the exchange is kept as `s.sg_raw` for the model dump.
+  JSON is asked for once more; the exchange is kept as `s.sg_raw` for the model dump. The suggestions are stored
+  under the finding's key (`s.suggest.items`) and move with it as verdicts do (`carryVerdicts`, `carryKeys`, 0.1.148):
+  to the finding of the same check and step reworded, or of the same check and wording on another step, a variant
+  whose quote was on the finding's own step then naming its new step. Import again's trial analysis works on a copy.
 - **What the UI shows** (since v0.1.112): the Calibration table has one row per check and source, with the
   status `calibrate()` really applies (`Lens.isCalibrated(check, source)`; "not calibrated" with the reason
   as a tooltip for the model, the facts of the spec, imported findings and a `calibrate: false` check; "on by hand" for an off pair the

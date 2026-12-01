@@ -332,7 +332,14 @@ export async function reimport() {
   const keys = (x) => new Set([...(x.findings || []), ...(x.calibHidden || [])].map(fkey).filter((k) => s.verdicts[k]));
   const gen = state.gens[sid];
   // a copy of the verdicts: the trial analysis moves them to the new findings (carryVerdicts), and Cancel keeps them
-  const trial = Object.assign({}, s, { events, seg: null, findings: s.findings.filter((f) => f.source === "ai"), verdicts: Object.assign({}, s.verdicts) });
+  // and of the suggested verdicts, which move the same way (0.1.148)
+  const trial = Object.assign({}, s, {
+    events,
+    seg: null,
+    findings: s.findings.filter((f) => f.source === "ai"),
+    verdicts: Object.assign({}, s.verdicts),
+    suggest: s.suggest && s.suggest.items ? Object.assign({}, s.suggest, { items: Object.assign({}, s.suggest.items) }) : s.suggest,
+  });
   analyzeNow(trial);
   state.gens[sid] = gen;
   // a verdict is lost when no finding of the new import has it, under its old key or the one it moved to (0.1.127)

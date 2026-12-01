@@ -450,3 +450,55 @@ test("Import again for a Claude Code session of generation 9 parses the kept tex
   assert.deepEqual(p.errors, []);
   p.close();
 });
+
+test("suggested verdicts move with their finding on Import again; Cancel leaves them as they were (0.1.148)", async () => {
+  // a step more at the start: every finding moves one step on (as in the test of Cancel above)
+  const rec = (o) => JSON.stringify(o);
+  const lines = transcript().split("\n");
+  const text = [
+    lines[0],
+    rec({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "tool_use", id: "rd", name: "Read", input: { file_path: "/w/e2e/cart.spec.ts" } }] },
+    }),
+    rec({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "rd", content: "…" }] } }),
+    ...lines.slice(1, -1),
+    // a green run before the claim: the claim's finding is gone, so the trial asks before its verdict is lost
+    rec({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "tool_use", id: "r2", name: "Bash", input: { command: "npx playwright test" } }] },
+    }),
+    rec({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "r2", content: "1 passed" }] } }),
+    lines.at(-1),
+  ].join("\n");
+  const events = oldEvents(transcript());
+  const f = Lens.runChecks(events, cfg).find((x) => x.check === "fix_after_fail_without_triage");
+  const k = Lens.fkey(f);
+  const item = { confidence: 0.7, variants: [{ v: "ok", reason: "edited right after the red run", seq: f.seq, quote: "q", found: true, note: "" }] };
+  const { dir, p } = await tab({ events, sourceText: text, extra: { suggest: { at: "t", model: "sonnet", items: { [k]: item }, missing: 0 } } });
+  // the trial analysis asks first (the claim's verdict would be lost): Cancel
+  const asked = [];
+  p.window.confirmDialog = async (msg) => (asked.push(msg), false);
+  click(p, "#reimport-go");
+  await until(() => asked.length);
+  await p.idle();
+  let n0 = puts(p).length;
+  click(p, '.f[data-k^="pass_claim_without_run@"] .v-fp'); // a write of the session after Cancel
+  await until(() => puts(p).length > n0);
+  await p.idle();
+  assert.deepEqual((await disk(dir)).session.suggest.items, { [k]: item });
+  // now on: the suggestion is under the finding's new key, its quote's step with it
+  p.window.confirmDialog = async () => true;
+  n0 = puts(p).length;
+  click(p, "#reimport-go");
+  await until(() => puts(p).length > n0);
+  await p.idle();
+  const { session: s } = await disk(dir);
+  const now = s.findings.find((x) => x.check === "fix_after_fail_without_triage");
+  assert.equal(now.seq, f.seq + 1);
+  assert.deepEqual(Object.keys(s.suggest.items), [Lens.fkey(now)]);
+  assert.equal(s.suggest.items[Lens.fkey(now)].variants[0].seq, f.seq + 1);
+  assert.ok(p.document.querySelector(`.f[data-k="${Lens.fkey(now).replace(/"/g, '\\"')}"] .sg`), "its row is shown");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
