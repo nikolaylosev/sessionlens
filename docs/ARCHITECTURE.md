@@ -516,7 +516,12 @@ flowchart TD
   order of its `timestamp` (stable; only when a record has `isSidechain: true`), marks a subagent's step with
   `agent: <agentType>` ("subagent" without a meta file), and skips the main agent's prompt to a subagent (a sidechain
   `user` text), which is not the person's message; a subagent's file imported alone keeps it as the task. A file dropped
-  onto the panel or pasted has no subagents.
+  onto the panel or pasted has no subagents. A subagent run in the background (since 0.1.147, `coordinatorText`,
+  `handbackText`) reports with a `SubagentHandback({ message })` call, read as its `message`, and gets the main agent's
+  messages while it works as `isMeta` records with `origin.kind: "coordinator"`. In its file imported alone (what an
+  orchestrator gives `sessionlens mcp`) such a message is a `user` step with `from: "coordinator"`, without Claude Code's
+  line before it; next to the main session it is skipped, as the prompt is. `askedIds` leaves it out: it answers the
+  agent's questions and does not narrow the task to the IDs it names.
   **Saved outputs** (since 0.1.142): Claude Code saves a command's output that is too long for the conversation to
   `<session>/tool-results/<name>.txt` and keeps only a preview of it. For a command that prints a document
   (`Lens.persistedWanted`), the host and the CLI read that file by its name (`claudeOutputs()` in

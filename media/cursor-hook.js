@@ -180,7 +180,7 @@ var require_i18n = __commonJS({
           seg_failed_hdr: "SEGMENTATION FAILED",
           seg_use_spec: "Use the found specification",
           seg_reset: "Back to regex parsing",
-          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a file a shell command wrote, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
+          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
           reimport_go: "Import again",
           reimport_other: "This file does not look like this session: {p}% of its steps are in it. Replace the session's steps with it anyway?",
           reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
@@ -2448,6 +2448,10 @@ var require_lens = __commonJS({
         const t = String(text || "").replace(HARNESS_TEXT, "").trim();
         return HARNESS_OPEN.test(t) ? "" : t;
       }
+      const COORDINATOR_HEAD = /^\s*The coordinator sent a message while you were working:[ \t]*\n?/;
+      const coordinatorText = (rec, text) => rec.origin && typeof rec.origin === "object" && rec.origin.kind === "coordinator" ? personText(String(text || "").replace(COORDINATOR_HEAD, "")) : null;
+      const HANDBACK = "SubagentHandback";
+      const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
       const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
       function heredocWrites(cmd, cwd) {
@@ -2652,12 +2656,18 @@ var require_lens = __commonJS({
             }
             if (b.type === "text" && (b.text || "").trim()) {
               if (agent && role === "user") continue;
-              const text2 = role === "user" ? rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text) : b.text;
+              const coord = role === "user" ? coordinatorText(rec, b.text) : null;
+              const text2 = coord != null ? coord : role === "user" ? rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text) : b.text;
               if (!text2) continue;
               const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text: text2 }));
+              if (coord != null) r.from = "coordinator";
               if (r.kind === "user") delete thoughts[""];
               if (r.kind === "user" && !agent) named.push(text2);
               if (r.kind === "message") attachCodeFromText(r);
+              out.push(r);
+            } else if (b.type === "tool_use" && role === "assistant" && handbackText(b)) {
+              const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
+              attachCodeFromText(r);
               out.push(r);
             } else if (b.type === "tool_use" && role === "assistant") {
               const inp = toolInput(b.name || "", b.input || {});
@@ -3724,7 +3734,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 24;
+      const IMPORT_GEN = 25;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3839,6 +3849,11 @@ var require_lens = __commonJS({
         const cfg = profile(s.profile);
         return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
       }
+      function subagentTalkBefore147(s) {
+        if (!s || s.agent !== "claude-code") return false;
+        if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
+        return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3856,6 +3871,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 22 && namedDocRead(s)) return true;
         if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
         if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
+        if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -5551,7 +5567,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.146";
+      const ANALYSIS_VERSION = "0.1.147";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

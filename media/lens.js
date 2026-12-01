@@ -1392,6 +1392,19 @@
       .trim();
     return HARNESS_OPEN.test(t) ? "" : t;
   }
+  /* A subagent that the main agent runs in the background talks with it through Claude Code (2.1.3xx, 0.1.147): a
+     message the main agent sends it while it works (SendMessage) is a record marked isMeta with origin.kind
+     "coordinator", "The coordinator sent a message while you were working:" and the message; the subagent's report is
+     its call of SubagentHandback({ message }). In a subagent's file imported alone (the orchestrator gives SessionLens
+     the file of the agent it gave a task to) the first is the task giver's message, as its first prompt is, and the
+     second is the agent's message: until 0.1.147 the first was dropped as Claude Code's text and the second was a tool
+     step, so the plan the main agent approved and the report the subagent gave were in neither the review nor the
+     Transcript. Next to the session's own steps a subagent's user records stay out, as before. */
+  const COORDINATOR_HEAD = /^\s*The coordinator sent a message while you were working:[ \t]*\n?/;
+  const coordinatorText = (rec, text) =>
+    rec.origin && typeof rec.origin === "object" && rec.origin.kind === "coordinator" ? personText(String(text || "").replace(COORDINATOR_HEAD, "")) : null;
+  const HANDBACK = "SubagentHandback";
+  const handbackText = (b) => (b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "");
 
   /* The files a shell command writes from a here-document (0.1.127): `cat > f <<'EOF' … EOF`, `cat <<EOF > f`,
      `cat >> f <<EOF` (adds to the end), `tee [-a] f <<EOF`. [{ file, text, append }] with the path resolved from a `cd`
@@ -1682,12 +1695,19 @@
           if (agent && role === "user") continue;
           // the person's words only: not what the harness or the editor put into their turn
           // a compacted conversation's summary (isCompactSummary) is Claude Code's text too (0.1.130)
-          const text = role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
+          const coord = role === "user" ? coordinatorText(rec, b.text) : null;
+          const text = coord != null ? coord : role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
           if (!text) continue;
           const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text }));
+          if (coord != null) r.from = "coordinator";
           if (r.kind === "user") delete thoughts[""]; // reasoning the person's message cut off belongs to no later step
           if (r.kind === "user" && !agent) named.push(text);
           if (r.kind === "message") attachCodeFromText(r);
+          out.push(r);
+        } else if (b.type === "tool_use" && role === "assistant" && handbackText(b)) {
+          // a subagent's report to the main agent: its message, as text it wrote would be (its result says only "delivered")
+          const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
+          attachCodeFromText(r);
           out.push(r);
         } else if (b.type === "tool_use" && role === "assistant") {
           const inp = toolInput(b.name || "", b.input || {});
@@ -3105,8 +3125,10 @@
         every line is known (doc_content, doc_file for a command; 0.1.142).
      23: such a part from a command's output that Claude Code saved to a file of its own, which the host now reads from
         the session's tool-results folder (persistedWanted, joinOutputs, docOutputSaved; 0.1.142).
-     24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144). */
-  const IMPORT_GEN = 24;
+     24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
+     25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
+        worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
+  const IMPORT_GEN = 25;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3301,6 +3323,13 @@
     const cfg = profile(s.profile);
     return s.events.some((e) => e.kind === "read" && e.tool === "Read" && e.file && e.seen_content == null && isTestFile(e.file, cfg));
   }
+  /* A Claude Code session imported before 0.1.147 (IMPORT_GEN 25) with a subagent's report as a tool step, or with a
+     message of the main agent to its subagent in the kept text: neither was in the review or the Transcript. */
+  function subagentTalkBefore147(s) {
+    if (!s || s.agent !== "claude-code") return false;
+    if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
+    return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
+  }
   function needsReimport(s) {
     if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
     if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3326,6 +3355,8 @@
     if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
     // a session with a specification whose agent read a test file, with no text kept: its tests may cover it (0.1.144)
     if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
+    // a subagent's report and the main agent's messages to it (0.1.147)
+    if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -5475,7 +5506,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.146";
+  const ANALYSIS_VERSION = "0.1.147";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
