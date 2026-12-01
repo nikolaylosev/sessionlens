@@ -253,6 +253,14 @@ test("the editor that took the session puts the suggestions into it; the panel s
   });
   const vd = (await p.window.__slSessionGet(made.id)).session.verdicts[f.key];
   assert.deepEqual([vd.v, vd.note, vd.by, vd.model, vd.variant], ["fp", "an animation", "suggestion", "orchestrator", 0]);
+  // get_report says the person took the orchestrator's suggestion
+  const personNow = async () => {
+    const r = (await call(s, "get_report", { id })).result.structuredContent;
+    const x = (r.findings || []).find((y) => y.key === f.key);
+    return x && x.person;
+  };
+  await until(async () => (await personNow()) && (await personNow()).from === "orchestrator");
+  assert.deepEqual(await personNow(), { verdict: "fp", note: "an animation", from: "orchestrator" });
   // a model's run next: its variants after the orchestrator's, which stay
   const shown = (await p.window.__slSessionGet(made.id)).session.findings;
   const answer = {
@@ -275,6 +283,8 @@ test("the editor that took the session puts the suggestions into it; the panel s
   await until(async () => (await p.window.__slSessionGet(made.id)).session.verdicts[f.key].v === "ok");
   const mv = (await p.window.__slSessionGet(made.id)).session.verdicts[f.key];
   assert.deepEqual([mv.variant, mv.model], [0, "local/m"], "the model's first, among the model's");
+  await until(async () => (await personNow()).from === "model");
+  assert.deepEqual(await personNow(), { verdict: "ok", note: "n", from: "model" });
   await call(s, "suggest_verdicts", { id, findings: [{ key: f.key, variants: [V("later", "ask the person", 1, ""), V("false", "the app animates", 1, "")] }] });
   await h.ext._test.takeInbox();
   await until(() => cardOf().querySelectorAll(".sg-pick option").length === 3);

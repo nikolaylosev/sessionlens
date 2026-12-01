@@ -437,7 +437,13 @@ function createServer(opts) {
     const context = ciContext(!!spec);
     const reqs = spec ? LensSpec.parse(spec).requirements.filter((q) => !q.auto) : [];
     const own = rep.findings.filter((f) => !context.has(f.check));
-    const personOf = (f) => (f.verdict && (f.verdict.v === "ok" || f.verdict.v === "fp") ? { verdict: f.verdict.v, note: String(f.verdict.note || "") } : null);
+    /* from (0.1.148): the suggestion the person took the verdict from with Use, the orchestrator's or a model's, or null
+       when they decided alone (or changed it after); so the orchestrator can see whether its suggestions held */
+    const fromOf = (vd) => (vd.by === "suggestion" ? (vd.model === "orchestrator" ? "orchestrator" : "model") : null);
+    const personOf = (f) =>
+      f.verdict && (f.verdict.v === "ok" || f.verdict.v === "fp")
+        ? { verdict: f.verdict.v, note: String(f.verdict.note || ""), from: fromOf(f.verdict) }
+        : null;
     const judged = (f) => {
       const r = row(f, reqs),
         person = personOf(f);
