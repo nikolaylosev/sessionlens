@@ -206,7 +206,8 @@ export function initReview() {
       const r = await LensAI.suggest(s, state.settings, undefined, { rules });
       // saved by id, as the review's result: the loaded copy may have been replaced meanwhile
       await updateSession(sid, (cur) => {
-        cur.suggest = r.suggest;
+        // the orchestrator's suggestions stay (path B, 0.1.148)
+        cur.suggest = LensSuggest.merge(cur.suggest || null, r.suggest);
         cur.sg_raw = r.raw;
       });
       devLog("suggest", {
@@ -520,16 +521,30 @@ export function renderReview() {
     : "";
   $("#ai-verify-again").hidden = !s.ai_verify_error;
   $("#sg-row").hidden = !s.findings.length;
+  // the model's run and the orchestrator's suggestions (path B, 0.1.148), each with how many findings it covers
+  const when = (t) =>
+    String(t || "")
+      .slice(0, 16)
+      .replace("T", " ");
+  const keys = new Set([...(s.findings || []), ...(s.calibHidden || [])].map(fkey));
+  const covered = (by) =>
+    Object.entries((s.suggest && s.suggest.items) || {}).filter(([k, it]) => keys.has(k) && (it.variants || []).some((v) => (by ? v.by === by : !v.by))).length;
   $("#sg-status").textContent = s.suggest
-    ? T("sg_status", {
-        n: Object.keys(s.suggest.items || {}).length,
-        total: s.findings.length,
-        m: s.suggest.model || "?",
-        at: String(s.suggest.at || "")
-          .slice(0, 16)
-          .replace("T", " "),
-        cut: s.suggest.truncated ? T("sg_cut") : "",
-      })
+    ? [
+        s.suggest.model
+          ? T("sg_status", {
+              n: covered(""),
+              total: s.findings.length,
+              m: s.suggest.model,
+              at: when(s.suggest.at),
+              cut: s.suggest.truncated ? T("sg_cut") : "",
+            })
+          : "",
+        s.suggest.orchestrator ? T("sg_status_orch", { n: covered("orchestrator"), total: s.findings.length, at: when(s.suggest.orchestrator.at) }) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+        .replace(/^./, (c) => c.toUpperCase())
     : "";
   $("#lint-note").textContent = s.lintNote || "";
   $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
@@ -642,7 +657,7 @@ export function renderReview() {
         // the person's own note stays; one taken with another variant gives way to this one's
         const typed = d.querySelector(".note").value.trim();
         const own = typed && !(vd && vd.by === "suggestion");
-        setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: (s.suggest && s.suggest.model) || "" });
+        setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: x.by === "orchestrator" ? "orchestrator" : (s.suggest && s.suggest.model) || "" });
       });
     }
   });
@@ -801,10 +816,13 @@ function sgHtml(s, k, vd) {
   const at = vd && vd.by === "suggestion" && Number.isInteger(vd.variant) && sg.variants[vd.variant] ? vd.variant : 0;
   const used = !!vd && vd.by === "suggestion" && vd.variant === at;
   const options = sg.variants
-    .map((x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc(b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`)
+    .map(
+      (x, i) =>
+        `<option value="${i}"${i === at ? " selected" : ""}>${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`,
+    )
     .join("");
   return (
-    `<div class="sg"><span class="sg-l" title="${esc(T("sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span>` +
+    `<div class="sg"><span class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span>` +
     `<select class="sg-pick">${options}</select><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button>` +
     `<div class="sg-why">${sgWhy(sg.variants[at])}</div></div>`
   );

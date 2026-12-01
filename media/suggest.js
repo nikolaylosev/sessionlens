@@ -91,6 +91,49 @@
     return { at: m.at || new Date().toISOString(), model: String(m.model || ""), items, missing };
   }
 
+  /* Path B (0.1.148): an orchestrator's suggestions over MCP (suggest_verdicts), by the key submit_session gave each
+     finding: [{ key, confidence?, variants: [{ verdict, reason, evidence: { seq, quote }, note }] }]. Each variant is
+     read as a model's (variantOf) and marked by: "orchestrator". → items, as fromAnswer's */
+  function fromKeys(list, events) {
+    /** @type {Record<string, any>} */
+    const items = {};
+    for (const x of Array.isArray(list) ? list : []) {
+      if (!x || typeof x !== "object" || typeof x.key !== "string" || !x.key) continue;
+      const variants = (Array.isArray(x.variants) ? x.variants : [])
+        .map((v) => variantOf(v, events))
+        .filter(Boolean)
+        .slice(0, MAX_VARIANTS)
+        .map((v) => Object.assign(v, { by: "orchestrator" }));
+      if (!variants.length) continue;
+      const c = Number(x.confidence);
+      items[x.key] = { confidence: x.confidence != null && Number.isFinite(c) ? Math.max(0, Math.min(1, c)) : null, variants };
+    }
+    return items;
+  }
+  /* One source's suggestions in place of its earlier ones, the other's kept: the model's (no by) or the orchestrator's
+     (by "orchestrator"). A new model run keeps what the orchestrator suggested, and the orchestrator's call the
+     model's. The orchestrator's variants come first: it gave the task. base: s.suggest or null; incoming: the model's
+     { at, model, items, missing, truncated? } (by none) or { at, items } (by "orchestrator"). → the new s.suggest; the
+     top fields are the model run's, and orchestrator: { at } the orchestrator's call */
+  function merge(/** @type {any} */ base, /** @type {any} */ incoming, /** @type {string} */ by) {
+    const old = (base && base.items) || {},
+      add = (incoming && incoming.items) || {};
+    const mine = (/** @type {any} */ v) => (by ? v.by === by : !v.by);
+    /** @type {Record<string, any>} */
+    const items = {};
+    for (const k of new Set([...Object.keys(old), ...Object.keys(add)])) {
+      const all = [...((old[k] && old[k].variants) || []).filter((/** @type {any} */ v) => v && !mine(v)), ...((add[k] && add[k].variants) || [])];
+      const variants = [...all.filter((v) => v.by === "orchestrator"), ...all.filter((v) => !v.by)];
+      if (!variants.length) continue;
+      // the confidence is the model's, in its first variant
+      const model = by ? old[k] : add[k];
+      items[k] = { confidence: model && model.confidence != null ? model.confidence : null, variants };
+    }
+    const top = by
+      ? Object.assign({ at: "", model: "", missing: 0 }, base || {}, { orchestrator: { at: String((incoming && incoming.at) || "") } })
+      : Object.assign({}, base && base.orchestrator ? { orchestrator: base.orchestrator } : {}, incoming);
+    return Object.assign(top, { items });
+  }
   /* The rules of the Rules tab the team worded itself (0.1.148): those of LensRules.book whose rule or example of the
      right way the overrides set. SessionLens's own wording is left out (see materials). */
   function teamRules(/** @type {any[]} */ book, /** @type {any} */ overrides) {
@@ -262,5 +305,5 @@ Every finding in the list gets an entry, in the same order.`;
     return it && Array.isArray(it.variants) && it.variants.length ? it : null;
   }
 
-  return { fromAnswer, quoteFound, itemFor, idOf, materials, parseAnswer, teamRules, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
+  return { fromAnswer, fromKeys, merge, quoteFound, itemFor, idOf, materials, parseAnswer, teamRules, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
 });

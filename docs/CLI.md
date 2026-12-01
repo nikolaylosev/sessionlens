@@ -536,12 +536,17 @@ const options = {
   mcpServers: {
     sessionlens: { command: "npx", args: ["-y", "sessionlens-cli@latest", "mcp", "--profile", "qa-ts"] },
   },
-  allowedTools: ["mcp__sessionlens__submit_session", "mcp__sessionlens__get_report", "mcp__sessionlens__rules"],
+  allowedTools: [
+    "mcp__sessionlens__submit_session",
+    "mcp__sessionlens__get_report",
+    "mcp__sessionlens__suggest_verdicts",
+    "mcp__sessionlens__rules",
+  ],
 };
 ```
 
-In Claude Code and the Agent SDK the tools are called `mcp__sessionlens__submit_session`, `mcp__sessionlens__get_report`
-and `mcp__sessionlens__rules`. The server starts in the folder the client starts it in, and a relative `path` is read
+In Claude Code and the Agent SDK the tools are called `mcp__sessionlens__submit_session`, `mcp__sessionlens__get_report`,
+`mcp__sessionlens__suggest_verdicts` (0.1.148) and `mcp__sessionlens__rules`. The server starts in the folder the client starts it in, and a relative `path` is read
 from there.
 
 ### How an orchestrator works with it
@@ -554,7 +559,10 @@ from there.
    work, saying in its own words what is wrong. A `block` with `who: "person"`: a person decides; call
    `submit_session` again with `toPanel: true`, so the session is in that person's panel. An `ask`: put the question to
    the worker, or to a person.
-4. **After a person's review**, `get_report` with the `panel.inbox` id tells what they decided. With `state:
+4. **Its view, for the person (optional, 0.1.148).** Once the session is in the panel (`get_report` says `open`), the
+   orchestrator can tell the person what it makes of the findings with `suggest_verdicts`: it knows the task and what
+   it told the worker. The person sees its suggestions under the findings and decides.
+5. **After a person's review**, `get_report` with the `panel.inbox` id tells what they decided. With `state:
    "reviewed"`, their verdicts decide: a finding they confirmed goes back to the worker.
 
 Where the worker's log is:
@@ -667,6 +675,25 @@ a finding they confirmed is a `block` with `who: "worker"`, so the work goes bac
 the reason; one they marked false is a `note`. `verdict` is the analysis's, `afterReview` the verdict without the
 findings marked false, and `counts` says how many findings were confirmed, marked false or not judged yet. An id
 the inbox never had, or a session the editor could not import, is an error.
+
+### `suggest_verdicts`
+
+`suggest_verdicts { id, findings }` (0.1.148) gives the person the orchestrator's suggested verdicts for a session
+handed to the panel, by the `panel.inbox` id. Each entry of `findings` names a finding by its `key` and has 1 to 3
+`variants`, the most likely first: `verdict` (`confirm`, `false` or `later`), `reason` (one sentence), `evidence`
+(`{ seq, quote }`: the step and an exact quote from the session; `seq` -1 for a file's final version) and `note` (a
+draft of the person's note); `confidence` (0 to 1) is optional.
+
+Every finding of `submit_session` and `get_report` has its `key`. Take them from `get_report` once its state is `open`:
+those are the panel's own. `submit_session`'s are the same unless the person's editor reviews with other settings (its
+linter, its rules). A finding whose key the panel does not have shows nothing.
+
+The server writes them to `~/.sessionlens/inbox/suggest/<id>.json`; a later call replaces the earlier one. The editor
+that took the session puts them into it (while it is open, within 20 seconds), next to a model's suggestions, and
+removes the file. The person sees them under each finding as **Orchestrator: …** in the list of suggestions, and takes
+one with **Use** or decides alone. A verdict taken from them counts for `get_report` like any of the person's, but
+not for the checks' calibration. An id the inbox never had, a session the person deleted, a variant without a verdict
+or a reason, or more than 3 variants, is an error.
 
 ### `rules`
 

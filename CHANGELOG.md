@@ -9,14 +9,20 @@
   in a list under the finding; **Use** takes the one picked as your verdict, with its note (a note you typed stays).
   Such a verdict counts for the review, the rules, a skill and the orchestrator like any of yours, but not for the
   checks' calibration: that would measure the model against itself. A suggestion stays with its finding when the
-  finding is worded anew or moves to another step (Import again, a new version's analysis), as a verdict does. For a
-  subagent's session from the orchestrator the model is told which messages are the main agent's (its prompt, its
-  approval of a plan), so it does not take them for yours. The model also gets the rules your team reworded on the
-  Rules tab for the checks found, so a question of style the team settled is not left to its taste. The model has a route of its own in Settings
-  (Verdict suggestions) and its prompt is on the Prompts tab. It is sent the session: your messages, the
-  specification, every step shortened, the files as they were at the findings' steps and at the end, and the findings,
-  with secrets masked; not your verdicts or notes. On the owner's sessions and the CI lab's, Claude Code (subscription)
-  with `sonnet` caught 38 of 38 and 19 of 24 false findings and called 9 of 50 and 2 of 26 true ones false first.
+  finding is worded anew or moves to another step (Import again, a new version's analysis), as a verdict does. The
+  model has a route of its own in Settings (Verdict suggestions) and its prompt is on the Prompts tab. It is sent the
+  session: your messages, the specification, every step shortened, the files as they were at the findings' steps and
+  at the end, and the findings, with secrets masked; not your verdicts or notes. For a subagent's session from the
+  orchestrator it is told which messages are the main agent's (its prompt, its approval of a plan), so it does not
+  take them for yours. It also gets the rules your team reworded on the Rules tab for the checks found, so a question
+  of style the team settled is not left to its taste. On the owner's sessions and the CI lab's, Claude Code
+  (subscription) with `sonnet` caught 38 of 38 and 19 of 24 false findings and called 9 of 50 and 2 of 26 true ones
+  false first.
+- **The orchestrator suggests verdicts too** (experimental, `sessionlens mcp`). A new tool, `suggest_verdicts`, lets
+  an orchestrating agent tell the person what it makes of the findings of a session it handed to the panel: per
+  finding, by the `key` that `submit_session` and `get_report` now give each finding, up to three verdicts with a
+  reason and a quote. They show up under the findings as **Orchestrator: …**, first in the list, next to a model's,
+  and **Use** takes one as yours. A model's run keeps them, and a later call of the orchestrator replaces its own.
 
 ## 0.1.147
 
