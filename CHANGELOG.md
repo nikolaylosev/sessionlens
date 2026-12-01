@@ -11,8 +11,8 @@
   checks' calibration: that would measure the model against itself. A suggestion stays with its finding when the
   finding is worded anew or moves to another step (Import again, a new version's analysis), as a verdict does. For a
   subagent's session from the orchestrator the model is told which messages are the main agent's (its prompt, its
-  approval of a plan), so it does not take them for yours. The model also gets the rules of the checks found as your
-  Rules tab words them, with your team's edits: a question of style the team settled is not left to its taste. The model has a route of its own in Settings
+  approval of a plan), so it does not take them for yours. The model also gets the rules your team reworded on the
+  Rules tab for the checks found, so a question of style the team settled is not left to its taste. The model has a route of its own in Settings
   (Verdict suggestions) and its prompt is on the Prompts tab. It is sent the session: your messages, the
   specification, every step shortened, the files as they were at the findings' steps and at the end, and the findings,
   with secrets masked; not your verdicts or notes. On the owner's sessions and the CI lab's, Claude Code (subscription)

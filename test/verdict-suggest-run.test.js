@@ -152,7 +152,8 @@ test("materials: the project's rules of the checks found, the team's wording and
   assert.ok(!t.includes("magic_number") && !t.includes("### weak_assert"));
   for (const none of [undefined, {}, { rules: [] }, { rules: [rules[2]] }, { rules: [{ check: "ai_purpose", rule: "  ", good: "x" }] }])
     assert.ok(!LensSuggest.materials(session(), FINDINGS, none).text.includes("The project's rules"), JSON.stringify(none));
-  assert.ok(LensSuggest.PROMPT.includes("When the materials give the project's rule for a check, the team decided that question"));
+  assert.ok(LensSuggest.PROMPT.includes("When the materials give the project's rule for a check, use it for a question of taste or style"));
+  assert.ok(LensSuggest.PROMPT.includes("It does not decide the facts: a finding whose facts are wrong is still false."));
 });
 
 test("materials: a session too long loses the versions of a step first, then the largest last versions; the findings stay", () => {
@@ -209,6 +210,17 @@ test("LensAI.suggest: one request with the prompt and the materials, secrets mas
     [[["fp", true]], [["ok", true]]],
   );
   assert.ok(r.raw.includes("=== REQUEST: verdict suggestions (anthropic / claude-test) ==="));
+});
+
+test("teamRules: only the checks whose rule or example the team set; not a severity or a switch alone", () => {
+  const book = ["a", "b", "c", "d"].map((check) => ({ check, rule: check + " rule", good: "" }));
+  const own = { a: { rule: "team a" }, b: { good: "x" }, c: { severity: "low", enabled: false } };
+  assert.deepEqual(
+    LensSuggest.teamRules(book, own).map((r) => r.check),
+    ["a", "b"],
+  );
+  assert.deepEqual(LensSuggest.teamRules(book, undefined), []);
+  assert.deepEqual(LensSuggest.teamRules(undefined, own), []);
 });
 
 test("LensAI.suggest: the rules given go into the materials", async () => {
@@ -282,6 +294,7 @@ test("in the panel: Suggest verdicts asks the model routed for it, keeps the var
   );
   assert.match(q("#sg-status").textContent, /^Suggestions for 2 of 2 findings · local\/m · \d{4}-\d\d-\d\d \d\d:\d\d$/);
   assert.ok(JSON.stringify(sent[0]).includes("TEAM-RULE: name the cause first."), "the team's wording of the rule");
+  assert.ok(!JSON.stringify(sent[0]).includes("### ai_purpose"), "SessionLens's own wording of a check found: not sent");
   const card = q(`#findings .f[data-k="${Lens.fkey(FINDINGS[1]).replace(/["\\]/g, "\\$&")}"]`);
   assert.deepEqual(
     [...card.querySelectorAll(".sg-pick option")].map((o) => o.textContent),

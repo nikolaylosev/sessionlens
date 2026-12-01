@@ -91,6 +91,13 @@
     return { at: m.at || new Date().toISOString(), model: String(m.model || ""), items, missing };
   }
 
+  /* The rules of the Rules tab the team worded itself (0.1.148): those of LensRules.book whose rule or example of the
+     right way the overrides set. SessionLens's own wording is left out (see materials). */
+  function teamRules(/** @type {any[]} */ book, /** @type {any} */ overrides) {
+    const own = overrides || {};
+    return (book || []).filter((r) => r && own[r.check] && (own[r.check].rule !== undefined || own[r.check].good !== undefined));
+  }
+
   const PROMPT = `You check the findings of SessionLens, a tool that reviews how an AI coding agent worked on tests in one session. Some findings are right, some are false: the tool can misread the log, or the task, the plan or the person may have allowed what the check forbids. A person will give each finding a verdict. Your job is to suggest verdicts they can pick from.
 
 You get the session: the person's messages in full, every step, the files at the steps that matter, and the findings.
@@ -102,7 +109,7 @@ Verdicts:
 - "false": the finding is wrong: the facts contradict it, or the task, the approved plan or the person's message allowed or required what it reports.
   Only these make a finding false. That the agent may have had a reason, or that the risk looks small to you, is not enough: then the first variant is "confirm" or "later", and the agent's reason can be a further variant.
 - "later": the materials do not decide it; a person must make a decision first. Say which decision.
-When the materials give the project's rule for a check, the team decided that question: a finding that shows the rule broken is not false because you would decide it otherwise.
+When the materials give the project's rule for a check, use it for a question of taste or style (which locator, which wait): what the rule asks for is the team's decision, not yours. It does not decide the facts: a finding whose facts are wrong is still false.
 
 Give 1 to 3 variants per finding, the most likely first. Variants may differ in verdict, or have the same verdict with a different reason. Add a second or third variant only when the materials really support another reading. Do not pad the list to cover every verdict.
 
@@ -189,8 +196,10 @@ Every finding in the list gets an entry, in the same order.`;
     }
     const written = [...new Set(events.filter((e) => e.file && (e.kind === "write" || e.kind === "edit")).map((e) => e.file))];
     head.push("", "## Files the agent wrote or edited in the session", "", written.map((f) => "- " + f).join("\n"), "");
-    /* the project's rules of the checks found (0.1.148): the team's wording on the Rules tab and its example of the
-       right way. The measurement left questions of style (which locator) to the model's taste. */
+    /* the project's rules of the checks found (0.1.148): the wording the team gave a check on the Rules tab and its
+       example of the right way. The measurement left questions of style (which locator) to the model's taste. The
+       page gives only the rules the team changed: with SessionLens's own wording of every check found, sonnet called
+       22–24 of 31 false findings false instead of 28–29 (local/verdict-suggest, v3 and v4, 01.12). */
     const found = new Set((findings || []).map((f) => f.check));
     const rules = ((opts && opts.rules) || []).filter((r) => r && found.has(r.check) && String(r.rule || "").trim());
     const list = [];
@@ -253,5 +262,5 @@ Every finding in the list gets an entry, in the same order.`;
     return it && Array.isArray(it.variants) && it.variants.length ? it : null;
   }
 
-  return { fromAnswer, quoteFound, itemFor, idOf, materials, parseAnswer, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
+  return { fromAnswer, quoteFound, itemFor, idOf, materials, parseAnswer, teamRules, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
 });
