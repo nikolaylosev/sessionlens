@@ -10,7 +10,7 @@ const CursorHooks = require("./cursor-hooks.js");
 const Lens = require("./media/lens.js"); // shared with the webview: verdict(), same rules for the same data
 const LensAI = require("./media/ai.js"); // shared too: the provider table and each provider's request shape
 const I18N = require("./media/i18n.js");
-const { claudeSubagents } = require("./media/claude-subagents.js"); // shared with the CLI
+const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
@@ -330,11 +330,13 @@ function broadcastRefresh(except, what = { scope: "keys" }) {
 // "Choose file" always did — the person is browsing for it themselves, not being pointed anywhere.
 function guessTranscriptDefaultUri(source) {
   const home = os.homedir();
+  // Claude Code: the projects folder of the config with this workspace's newest session (CLAUDE_CONFIG_DIR, ~/.claude-*)
+  const here = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
   const wanted =
     source === "codex"
       ? path.join(home, ".codex", "sessions")
       : source === "claude"
-        ? path.join(home, ".claude", "projects")
+        ? claudeProjectsFor(home, process.env, here)
         : source === "cursor"
           ? path.join(home, ".cursor", "projects")
           : null;
