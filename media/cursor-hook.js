@@ -5663,22 +5663,32 @@ var require_lens = __commonJS({
         return ("0000000" + h.toString(16)).slice(-8);
       }
       function carryVerdicts(s) {
-        const verdicts = s && s.verdicts;
-        if (!verdicts || typeof verdicts !== "object") return 0;
+        if (!s) return 0;
         const all = [...Array.isArray(s.findings) ? s.findings : [], ...Array.isArray(s.calibHidden) ? s.calibHidden : []];
+        const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : null;
+        if (items)
+          carryKeys(items, all, (it, from, f) => {
+            const d = f.seq - from;
+            const variants = Array.isArray(it.variants) ? it.variants.map((v) => v && v.seq === from && d ? Object.assign({}, v, { seq: f.seq }) : v) : it.variants;
+            return Object.assign({}, it, { variants });
+          });
+        const verdicts = s.verdicts;
+        return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all) : 0;
+      }
+      function carryKeys(map, all, remake) {
         const now = new Set(all.map(fkey));
         let moved = 0;
         const move = (k, f) => {
           const nk = fkey(f);
-          verdicts[nk] = verdicts[k];
-          delete verdicts[k];
+          map[nk] = remake ? remake(map[k], Number(k.split("@")[1]), f) : map[k];
+          delete map[k];
           now.add(nk);
           moved++;
         };
-        for (const k of Object.keys(verdicts)) {
+        for (const k of Object.keys(map)) {
           if (now.has(k)) continue;
           const [check, seq] = k.split("@");
-          const free = all.filter((f) => f.check === check && String(f.seq) === seq && !verdicts[fkey(f)]);
+          const free = all.filter((f) => f.check === check && String(f.seq) === seq && !map[fkey(f)]);
           if (free.length === 1) move(k, free[0]);
         }
         const words = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
@@ -5688,8 +5698,8 @@ var require_lens = __commonJS({
           if (!groups.has(k)) groups.set(k, { old: [], now: [] });
           return groups.get(k);
         };
-        for (const k of Object.keys(verdicts)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
-        for (const f of all) if (!verdicts[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
+        for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
+        for (const f of all) if (!map[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
         for (const g of groups.values()) {
           if (!g.old.length || g.old.length !== g.now.length) continue;
           g.old.sort((a, b) => Number(a.split("@")[1]) - Number(b.split("@")[1]));
