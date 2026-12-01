@@ -150,7 +150,9 @@ media/                everything the webview loads (also required by Node tests)
   analyze.js          the analysis of one session: every track joined, calibration, Rules overrides; shared by the
                       panel and the CLI (RA §3)
   report.js           the Report .json (sessionlens/finding@1), shared by the panel's export and the CLI's --json
-  claude-subagents.js a Claude Code session's subagent files; Node only, shared by the host and the CLI
+  claude-subagents.js a Claude Code session's subagent files, a subagent's own meta (subagentMeta), and where Claude Code
+                      keeps sessions (claudeProjectRoots: CLAUDE_CONFIG_DIR, ~/.claude, ~/.claude-<name>); Node only, shared
+                      by the host and the CLI
   claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
   inbox.js            exp/mcp: ~/.sessionlens/inbox/ (sessions sessionlens mcp hands to the panel, taken by a rename)
                       and ~/.sessionlens/verdicts/<editor>.json (the verdicts' counts), inbox/results/<id>.json

@@ -85,3 +85,33 @@ test("sessionlens analyze --latest: the review of that file, which it names; non
   assert.equal(neither.code, 2);
   assert.match(neither.err, /expected: sessionlens analyze/);
 });
+
+test("Claude Code's sessions in another config: CLAUDE_CONFIG_DIR, ~/.claude-<name> (0.1.147)", () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), "sl-latest-cfg-"));
+  const at = (rel, when) => {
+    const f = path.join(h, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, "x\n");
+    fs.utimesSync(f, when, when);
+    return f;
+  };
+  at(`.claude/projects/${SLUG}/a.jsonl`, 1_000_000);
+  const work = at(`.claude-work/projects/${SLUG}/b.jsonl`, 2_000_000);
+  assert.deepEqual(latestSession(CWD, h, {}), { file: work, agent: "Claude Code" });
+  const alt = at(`cfg/projects/${SLUG}/c.jsonl`, 3_000_000);
+  assert.equal(latestSession(CWD, h, {}).file, work, "a folder no variable names and not ~/.claude-*");
+  assert.equal(latestSession(CWD, h, { CLAUDE_CONFIG_DIR: path.join(h, "cfg") }).file, alt);
+});
+
+test("sessionlens analyze --latest reads CLAUDE_CONFIG_DIR from its environment", async () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), "sl-latest-env-"));
+  const f = path.join(h, "cfg", "projects", SLUG, "s.jsonl");
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, J({ type: "user", message: { role: "user", content: "Write a test" } }) + "\n");
+  let err = "";
+  const io = (env) => ({ stdout: { write: () => {} }, stderr: { write: (t) => (err += t) }, env, isTTY: false, cwd: CWD, home: h });
+  assert.equal(await run(["analyze", "--latest", "--profile", "qa-ts"], io({})), 2, "not without it");
+  err = "";
+  await run(["analyze", "--latest", "--profile", "qa-ts"], io({ CLAUDE_CONFIG_DIR: path.join(h, "cfg") }));
+  assert.equal(err.split("\n")[0], `sessionlens: the latest session here, Claude Code: ${f}`);
+});

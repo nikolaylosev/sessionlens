@@ -124,7 +124,7 @@ Give the CLI one `.jsonl` file for each session. Where you find that file depend
 
 | Agent | Where the log is | Notes |
 |---|---|---|
-| Claude Code | `~/.claude/projects/<project>/<id>.jsonl` | subagents are in the `<id>/subagents/` folder next to it, and the CLI reads them automatically |
+| Claude Code | `~/.claude/projects/<project>/<id>.jsonl` (with `CLAUDE_CONFIG_DIR`, `<that folder>/projects/…`) | subagents are in the `<id>/subagents/` folder next to it, and the CLI reads them automatically |
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | the folder is shared by all projects |
 | Cursor Agent CLI | the file where you saved the output of `agent -p --output-format stream-json` | the most complete Cursor log, with tool calls and their results |
 | Cursor in the editor | `~/.cursor/projects/<project>/agent-transcripts/` | the file has no command output, so test runs have no result |
@@ -155,6 +155,8 @@ The CLI names the file it took on stderr and in the report. Keep these points in
 - The newest session is the one whose file changed last. If an agent is still working, you get a review of an unfinished
   session.
 - For Codex, the CLI looks only at the 200 newest sessions across all projects. Give the path for an older session.
+- For Claude Code, the CLI looks in `~/.claude/projects`, in the folder `CLAUDE_CONFIG_DIR` names, and in any other
+  `~/.claude-<name>/projects` (since 0.1.147), for chats run with their own config.
 - You usually don't need `--latest` in CI, because you choose where to save the log there.
 
 ## Profiles

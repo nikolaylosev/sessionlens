@@ -27,6 +27,11 @@
   is now named by the description the main agent gave the subagent, with the time the orchestrator handed it over:
   `Run Kirby tests brief session 1 · 12:16`. A name the orchestrator gives is kept as it is. `sessionlens analyze` of
   a subagent's file names it by that description too.
+- **Choose file finds Claude Code's sessions in another config.** Claude Code keeps its sessions where
+  `CLAUDE_CONFIG_DIR` says, and chats can run with their own config (`~/.claude-work`) that the editor does not know
+  about. The dialog opened `~/.claude/projects` all the same. It now opens the `projects` folder of the config with
+  this workspace's newest session: `~/.claude`, the one `CLAUDE_CONFIG_DIR` names, or another `~/.claude-<name>`.
+  `sessionlens analyze --latest` looks in all of them too.
 - **A task named like SITE-L2-09 is kept whole.** The task of an imported session is the first tracker key in your
   messages. A key with a middle part, as specifications use (`SITE-L2-09`), was cut to its end (`L2-09`).
 

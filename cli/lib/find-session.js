@@ -1,19 +1,20 @@
 "use strict";
 /* --latest: the newest session of an agent that worked in this folder, so nobody has to look for its file (phase 11). Where
    each agent keeps its sessions:
-   - Claude Code: ~/.claude/projects/<the folder's path, every other character a dash>/<id>.jsonl
+   - Claude Code: ~/.claude/projects/<the folder's path, every other character a dash>/<id>.jsonl, or the same under
+     CLAUDE_CONFIG_DIR or another ~/.claude-<name> (0.1.147)
    - Cursor: ~/.cursor/projects/<the same, without the leading dash>/agent-transcripts/<id>/<id>.jsonl
    - Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl, one folder for all, each naming its cwd on its first line
 
-   latestSession(cwd, home) → { file, agent } of the file changed last, or null. sessionFiles(folder): the logs in a folder. */
+   latestSession(cwd, home, env) → { file, agent } of the file changed last, or null. sessionFiles(folder): the logs in a folder. */
 const fs = require("fs");
 const path = require("path");
+const { claudeProjectRoots, claudeSlug: slug } = require(path.join(require("./media"), "claude-subagents.js"));
 
 // Codex's folders hold every project's sessions: how many of the newest to open, and how much of each, to find the cwd
 const CODEX_NEWEST = 200;
 const HEAD_BYTES = 256 * 1024;
 
-const slug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, "-");
 const list = (dir) => {
   try {
     return fs.readdirSync(dir, { withFileTypes: true });
@@ -33,7 +34,8 @@ const changed = (file) => {
   }
 };
 
-const claude = (cwd, home) => jsonl(path.join(home, ".claude", "projects", slug(cwd)));
+// every config Claude Code may keep them in: CLAUDE_CONFIG_DIR, ~/.claude, ~/.claude-<name> (0.1.147)
+const claude = (cwd, home, env) => claudeProjectRoots(home, env).flatMap((r) => jsonl(path.join(r, slug(cwd))));
 
 function cursor(cwd, home) {
   const dir = path.join(home, ".cursor", "projects", slug(cwd).replace(/^-+/, ""), "agent-transcripts");
@@ -76,9 +78,9 @@ function codex(cwd, home) {
     .filter((f) => codexCwd(f) === cwd);
 }
 
-function latestSession(cwd, home) {
+function latestSession(cwd, home, env = process.env) {
   const found = [
-    ...claude(cwd, home).map((file) => ({ file, agent: "Claude Code" })),
+    ...claude(cwd, home, env).map((file) => ({ file, agent: "Claude Code" })),
     ...cursor(cwd, home).map((file) => ({ file, agent: "Cursor" })),
     ...codex(cwd, home).map((file) => ({ file, agent: "Codex" })),
   ];
