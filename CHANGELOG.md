@@ -23,6 +23,8 @@
   finding, by the `key` that `submit_session` and `get_report` now give each finding, up to three verdicts with a
   reason and a quote. They show up under the findings as **Orchestrator: …**, first in the list, next to a model's,
   and **Use** takes one as yours. A model's run keeps them, and a later call of the orchestrator replaces its own.
+  `get_report` says for each verdict whether the person took it from the orchestrator's suggestion, a model's, or
+  decided alone (`person.from`).
 
 ## 0.1.147
 

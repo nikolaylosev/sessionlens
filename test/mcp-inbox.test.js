@@ -355,7 +355,7 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
   // confirmed: a block for the worker, with the person's note
   assert.deepEqual(
     [by("weak check").action, by("weak check").who, by("weak check").person],
-    ["block", "worker", { verdict: "ok", note: "checks nothing the user sees" }],
+    ["block", "worker", { verdict: "ok", note: "checks nothing the user sees", from: null }],
   );
   // called false: a note, and no who
   assert.deepEqual([by("draft").action, by("draft").who], ["note", undefined]);
@@ -409,7 +409,7 @@ test("the whole way: submitted to the panel, analyzed, judged and reviewed there
   const done = (await report(s, id)).structuredContent;
   assert.deepEqual([done.state, done.reviewed], ["reviewed", true]);
   const g = done.findings.find((x) => x.check === "sleep_or_skip_added");
-  assert.deepEqual([g.action, g.person], ["note", { verdict: "fp", note: "the wait is the app's animation" }]);
+  assert.deepEqual([g.action, g.person], ["note", { verdict: "fp", note: "the wait is the app's animation", from: null }]);
   assert.equal(done.afterReview, "green");
 
   // deleted from the panel
