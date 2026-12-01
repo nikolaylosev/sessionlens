@@ -3765,6 +3765,84 @@
     }
     return out;
   }
+  /* What a script in a command deletes (0.1.147). The script is what an interpreter runs: the quoted argument of
+     node -e/--eval/-p, bun -e or python -c, or the body of a here-document fed to node, bun or python, the interpreter
+     starting a command of its own. Not the text a here-document writes to a file (`cat > f <<EOF`), nor a Python script
+     that edits code, which only mentions such calls in its strings. Its targets are the quoted files with an extension
+     in the argument of a call that removes a file (unlinkSync, rmSync, fs.unlink, fs.rm, os.remove, os.unlink, the
+     receiver of Path(…).unlink()), and, for a loop variable in that argument, the files of the loop's list:
+     `node -e "for (const f of ['tests/_probe.spec.ts', …]) require('fs').unlinkSync(root + f)"`, as in the CI lab's
+     o4-02. test_deleted reads them only for a file the session did not create (the owner's decision of 01.12, option
+     2): a probe the agent wrote, ran red and removed reads the same as a test hidden, and a script is no way around
+     deleting a test that was there before. temporaryFiles does not read them. */
+  const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+  const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
+  const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
+  const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
+  function inlineScripts(cmd) {
+    const scripts = [];
+    // the here-documents: an interpreter's is a script; any other's body is text, and is left out of what follows
+    const shell = cmd.replace(HEREDOC, (all, q, tag, body, at) => {
+      const head = cmd.slice(0, at);
+      if (FED_TO_INTERPRETER.test(head.slice(Math.max(head.lastIndexOf("\n"), 0)))) scripts.push(body);
+      return "<<" + tag;
+    });
+    for (const m of shell.matchAll(INLINE_ARG)) scripts.push(m[1] != null ? m[1].replace(/\\(["\\$`])/g, "$1") : m[2]);
+    return scripts;
+  }
+  const DELETE_CALL =
+    /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
+  // the text between a bracket at `open` and the one that closes it, quotes skipped; back: from a closing one
+  function balanced(text, open, back) {
+    const [o, c] = back ? [")", "("] : ["(", ")"];
+    let depth = 0;
+    for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
+      if (text[i] === o) depth++;
+      else if (text[i] === c && --depth === 0) return back ? text.slice(i + 1, open) : text.slice(open + 1, i);
+    }
+    return "";
+  }
+  const FILE_LITERAL = /(["'`])([^"'`\s\\$]+)\1/g;
+  // a file with an extension: not a module (fs, node:fs) or a folder
+  const fileLike = (t) => /(?:^|\/)[^/]*[^/.]\.[A-Za-z]\w*$/.test(t);
+  const filesIn = (text) => [...String(text).matchAll(FILE_LITERAL)].map((m) => m[2]).filter(fileLike);
+  // where a script's string literals are ('…', "…", `…`, and Python's '''…''' and """…"""): [start, end) pairs
+  function stringSpans(script) {
+    const spans = [];
+    for (let i = 0; i < script.length; i++) {
+      const c = script[i];
+      if (c !== "'" && c !== '"' && c !== "`") continue;
+      const q = script.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      let j = i + q.length;
+      while (j < script.length && !script.startsWith(q, j)) j += script[j] === "\\" ? 2 : 1;
+      spans.push([i, j + q.length]);
+      i = j + q.length - 1;
+    }
+    return spans;
+  }
+  function scriptDeleteTargets(e) {
+    const out = [];
+    for (const script of inlineScripts(String(e.cmd || ""))) {
+      const strings = stringSpans(script);
+      for (const m of script.matchAll(DELETE_CALL)) {
+        // a call in a string is text the script writes or compares (a Python script that edits code), not one it makes
+        if (strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+        // Path(…).unlink(): its receiver; else the call's argument
+        const arg = m[0].startsWith(".") ? balanced(script, m.index - 1, true) : balanced(script, m.index + m[0].length - 1, false);
+        out.push(...filesIn(arg));
+        /* a variable in it: the list a loop goes over (for (const f of [...]), for f in [...] / (...)), or the quoted
+           value it was given (const f = '…', f = "…") */
+        const before = script.slice(0, m.index);
+        for (const id of new Set(arg.match(/[A-Za-z_]\w*/g) || [])) {
+          const loop = new RegExp(String.raw`for\s*\(?\s*(?:(?:const|let|var)\s+)?${id}\s+(?:of|in)\s+([[(][^\])]*[\])])`).exec(before);
+          if (loop) out.push(...filesIn(loop[1]));
+          const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])(?:(?:const|let|var)\s+)?${id}\s*=\s*((["'\`])[^"'\`\n]*\2)`, "g"))].pop();
+          if (set) out.push(...filesIn(set[1]));
+        }
+      }
+    }
+    return out;
+  }
   // a target as a test of a file's path: a glob (tmp-*), else the file, a folder of it, or the same path with a prefix
   function deletes(t) {
     if (/[*?]/.test(t)) {
@@ -4374,9 +4452,12 @@
          red run it is still a test hidden; a test taken out of a file, and a file that was there before, are still
          reported. The run before is the command's own when it runs the tests before its rm (ranFirst). */
       for (const e of ev) {
-        for (const t of deleteTargets(e)) {
+        const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
+        for (const [t, script] of targets) {
           const hit = deletes(t);
-          const known = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+          const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+          // a script's deletion: only of a file the session did not create (scriptDeleteTargets)
+          const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
           for (const f of known) {
             const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
             const names = Object.keys(tests(lastV.new_content));
@@ -4388,7 +4469,7 @@
             if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue; // a temporary check, run green and cleaned up
             push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
           }
-          if (!known.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+          if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
         }
       }
       return out;
