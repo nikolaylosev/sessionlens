@@ -1727,7 +1727,9 @@ ${en.raw}`).join("\n\n\n");
         cursorEdits: r.cursorEdits,
         cursorProject: r.cursorProject,
         cursorId: r.cursorId,
-        cursorUsage: r.cursorUsage
+        cursorUsage: r.cursorUsage,
+        file: r.file,
+        fileSig: r.fileSig
       });
   }
   async function pickTranscript(source) {
@@ -1807,6 +1809,9 @@ ${en.raw}`).join("\n\n\n");
         source_project: text.length < 4e5 ? from.cursorProject : void 0,
         // the chat's id: Import again asks the Cursor hook's log for it (0.1.130)
         source_cursor_id: from.cursorId || void 0,
+        // the file's path on this machine: Import again reads it again, without a dialog (0.1.147)
+        source_file: typeof from.file === "string" && from.file ? from.file : void 0,
+        source_sig: typeof from.fileSig === "string" && from.fileSig ? from.fileSig : void 0,
         agent: origin.agent,
         project: origin.project,
         // the tokens of the whole session, from the whole text (0.1.130)
@@ -2151,10 +2156,17 @@ ${en.raw}`).join("\n\n\n");
     if (!s) return;
     const fromFile = (s.importGen || 0) < 9 && Lens.subagentsMissing(s) || (s.importGen || 0) < 10 && Lens.cursorEditsMissing(s) || (s.importGen || 0) < 14 && Lens.cursorRunsUnknown(s) && !(s.source_outputs || []).length || // (a Claude Code session with a named document in an output Claude Code saved to a file: the host reads it, 0.1.142)
     (s.importGen || 0) < 23 && Lens.docOutputSaved(s);
-    let text = fromFile ? null : s.source_text, cursorOutputs = s.source_outputs, cursorEdits = s.source_edits, cursorProject = s.source_project, cursorId = s.source_cursor_id, cursorUsage = null, fromLog = false;
-    if (!text) {
-      const r = await pickTranscript(AGENT_SOURCE[s.agent] || transcriptSource());
+    let text = fromFile ? null : s.source_text, cursorOutputs = s.source_outputs, cursorEdits = s.source_edits, cursorProject = s.source_project, cursorId = s.source_cursor_id, cursorUsage = null, fromLog = false, how = text ? "kept" : "dialog";
+    let r = null;
+    if (!text && s.source_file && window.__slReadSource) {
+      const back = await window.__slReadSource(sid);
+      if (back && typeof back.text === "string") [r, how] = [back, "saved"];
+    }
+    if (!text && !r) {
+      r = await pickTranscript(AGENT_SOURCE[s.agent] || transcriptSource());
       if (!r) return;
+    }
+    if (r) {
       text = r.text;
       cursorOutputs = r.cursorOutputs;
       cursorEdits = r.cursorEdits;
@@ -2203,6 +2215,7 @@ ${en.raw}`).join("\n\n\n");
         x.source_edits = keptEdits(cursorEdits);
       }
       if (cursorId) x.source_cursor_id = cursorId;
+      if (how === "dialog" && r && r.file) [x.source_file, x.source_sig] = [r.file, r.fileSig];
       const usage = Lens.usageOf(text, { cursorUsage });
       if (usage) x.usage = usage;
       Object.assign(x, Lens.transcriptOrigin(text, { cursorProject }));
@@ -2214,6 +2227,7 @@ ${en.raw}`).join("\n\n\n");
       session: sid,
       name: now && now.name,
       fromFile: !!fromFile || !s.source_text,
+      from: how,
       fromHookLog: fromLog,
       match: Math.round(match * 100) / 100,
       lost,

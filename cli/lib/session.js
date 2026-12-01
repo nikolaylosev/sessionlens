@@ -6,7 +6,8 @@
    ciContext(hasSpec): the checks --ci and the MCP server set aside as context.
    reviewText(text, o) → { s, subagents, noToolCalls, text } or { reason } when the text cannot be reviewed; text: the
    log with its subagents and saved outputs joined in, as the panel would import it.
-   o: { file, label, cfg, spec, task, overrides, calibStats, warn }. file: the log's absolute path, for the files next
+   o: { file, label, name, cfg, spec, task, overrides, calibStats, warn }. name: the session's; without it, a
+   subagent's description (subagentMeta) or the log's file name. file: the log's absolute path, for the files next
    to it (none for a text that came without a file); label: how the reasons and warnings name the log; warn(msg): a
    note about the review that does not stop it (subagents missing, no tool calls). */
 const path = require("path");
@@ -14,7 +15,7 @@ const path = require("path");
 const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
-const { claudeSubagents } = require(path.join(MEDIA, "claude-subagents.js"));
+const { claudeSubagents, subagentMeta } = require(path.join(MEDIA, "claude-subagents.js"));
 const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
 
 /* In CI nobody can approve a plan, and nobody can be asked for a specification: these describe where the session ran,
@@ -44,8 +45,10 @@ function reviewText(raw, o) {
   const noToolCalls = events.every((e) => e.kind === "user" || e.kind === "message");
   if (Lens.unreadToolCalls(text, events)) warn(`${log}: its tool calls are in a format SessionLens does not read; the review has only the messages`);
   else if (noToolCalls) warn(`${log}: no tool calls in this log; the review has only the messages`);
+  // a subagent's own file: the description its main agent gave it, not agent-<id>.jsonl (0.1.147)
+  const about = o.file ? subagentMeta(o.file).description : "";
   const s = {
-    name: o.name || path.basename(log),
+    name: o.name || (typeof about === "string" && about.trim() ? about.trim().slice(0, 200) : path.basename(log)),
     task: o.task || "",
     profile: o.cfg.profile,
     created: new Date().toISOString(),

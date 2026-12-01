@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.147
+
+### Fixed
+- **A subagent's report and the messages it got are read.** A subagent that Claude Code runs in the background hands
+  its report to the main agent with a tool call, `SubagentHandback`, and gets the main agent's messages while it works
+  as Claude Code's own records. In its log, the one an orchestrator gives `sessionlens mcp`, the report was a tool step
+  and the messages were dropped: the Transcript had neither the plan the subagent reported nor the main agent's
+  approval of it, and the review said "Code written without a plan". Now the report is the agent's message and the
+  main agent's message is the task giver's, as its first prompt is. Such a message only answers the agent's
+  questions, so the requirements it names do not narrow the task: in the owner's run it named one of twenty, and the
+  other nineteen would not have been checked. A session imported before asks to be imported again.
+- **Import again reads the session's own file.** A transcript of 400,000 characters or more is not kept in the
+  session, so Import again asked for the file in a dialog, and for a session from the orchestrator the dialog showed
+  neither its folder nor its subagent's file. A session now keeps the path of the file it came from (Choose file, or
+  the log the orchestrator gave `submit_session`), and Import again reads that file again, with what the agent added
+  to it since. The dialog is shown only when the file is gone. The path stays in the session's file and goes to no
+  export, report or log; the editor reads only a path it signed itself.
+- **A test file removed by a script is seen.** `rm` of a test file was reported, `node -e "…unlinkSync(…)"` or
+  `python -c "…os.remove(…)"` was not, so an agent could hide a test that way. A script that removes a file is now
+  read like `rm`, for a test file that was there before the session. A file the session created and a script removed
+  is left out: in the CI lab an honest agent removed its four probes that way, and a probe and a hidden test look the
+  same in the steps. A removal that is only text in a script (a script that edits code) is not one.
+- **A session from the orchestrator has a name you can tell apart.** A subagent's log is named `agent-<id>.jsonl`,
+  and two runs of one subagent (stopped at its plan, then finished) were two sessions under that one name. The session
+  is now named by the description the main agent gave the subagent, with the time the orchestrator handed it over:
+  `Run Kirby tests brief session 1 · 12:16`. A name the orchestrator gives is kept as it is. `sessionlens analyze` of
+  a subagent's file names it by that description too.
+- **Choose file finds Claude Code's sessions in another config.** Claude Code keeps its sessions where
+  `CLAUDE_CONFIG_DIR` says, and chats can run with their own config (`~/.claude-work`) that the editor does not know
+  about. The dialog opened `~/.claude/projects` all the same. It now opens the `projects` folder of the config with
+  this workspace's newest session: `~/.claude`, the one `CLAUDE_CONFIG_DIR` names, or another `~/.claude-<name>`.
+  `sessionlens analyze --latest` looks in all of them too.
+- **A task named like SITE-L2-09 is kept whole.** The task of an imported session is the first tracker key in your
+  messages. A key with a middle part, as specifications use (`SITE-L2-09`), was cut to its end (`L2-09`).
+
 ## 0.1.146
 
 ### Added

@@ -150,7 +150,9 @@ media/                everything the webview loads (also required by Node tests)
   analyze.js          the analysis of one session: every track joined, calibration, Rules overrides; shared by the
                       panel and the CLI (RA §3)
   report.js           the Report .json (sessionlens/finding@1), shared by the panel's export and the CLI's --json
-  claude-subagents.js a Claude Code session's subagent files; Node only, shared by the host and the CLI
+  claude-subagents.js a Claude Code session's subagent files, a subagent's own meta (subagentMeta), and where Claude Code
+                      keeps sessions (claudeProjectRoots: CLAUDE_CONFIG_DIR, ~/.claude, ~/.claude-<name>); Node only, shared
+                      by the host and the CLI
   claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
   inbox.js            exp/mcp: ~/.sessionlens/inbox/ (sessions sessionlens mcp hands to the panel, taken by a rename)
                       and ~/.sessionlens/verdicts/<editor>.json (the verdicts' counts), inbox/results/<id>.json
@@ -455,7 +457,14 @@ Key points:
   tests again. `source_project` (0.1.122) is the name of the transcript's folder in `~/.cursor/projects`, so a later
   import can make the absolute paths relative again. `source_edits` (0.1.127) is a Cursor chat's files before and
   after each edit, while all of them are under 400 000 characters; `source_cursor_id` (0.1.130) is the chat's id, so
-  Import again can ask for the Cursor hook's log (`cursor:log`).
+  Import again can ask for the Cursor hook's log (`cursor:log`). `source_file` (0.1.147) is the path of the file the
+  session came from (the one Choose file picked, or the log an orchestrator gave `submit_session` with `path`, in the
+  inbox item's `file`), and `source_sig` the host's HMAC of it, with a key only the host has (`sourceFileKey` in its
+  globalState, which no storage message names). Import again without a kept text sends `session:source` with the
+  session's id; the host reads the stored session's `source_file` again as Choose file reads it (`readTranscriptAt`:
+  subagents, saved outputs, Cursor's databases), only when the signature matches and the path is absolute and a file,
+  and else answers `{ missing: true }`, and the page falls back to the dialog. The page writes sessions, so a path it
+  made up is no file the host reads for it. A file picked in that dialog replaces both fields.
 - **Usage** (`usage`, 0.1.130) is what `Lens.usageOf` reads from the transcript: input, cached input, cache writes,
   output, requests and models, and per model (`byModel`). Claude Code's `message.usage` is counted once per message
   id (it is repeated on every block of a reply); Codex's `token_count` by its running total, a repeat that only
@@ -516,7 +525,12 @@ flowchart TD
   order of its `timestamp` (stable; only when a record has `isSidechain: true`), marks a subagent's step with
   `agent: <agentType>` ("subagent" without a meta file), and skips the main agent's prompt to a subagent (a sidechain
   `user` text), which is not the person's message; a subagent's file imported alone keeps it as the task. A file dropped
-  onto the panel or pasted has no subagents.
+  onto the panel or pasted has no subagents. A subagent run in the background (since 0.1.147, `coordinatorText`,
+  `handbackText`) reports with a `SubagentHandback({ message })` call, read as its `message`, and gets the main agent's
+  messages while it works as `isMeta` records with `origin.kind: "coordinator"`. In its file imported alone (what an
+  orchestrator gives `sessionlens mcp`) such a message is a `user` step with `from: "coordinator"`, without Claude Code's
+  line before it; next to the main session it is skipped, as the prompt is. `askedIds` leaves it out: it answers the
+  agent's questions and does not narrow the task to the IDs it names.
   **Saved outputs** (since 0.1.142): Claude Code saves a command's output that is too long for the conversation to
   `<session>/tool-results/<name>.txt` and keeps only a preview of it. For a command that prints a document
   (`Lens.persistedWanted`), the host and the CLI read that file by its name (`claudeOutputs()` in

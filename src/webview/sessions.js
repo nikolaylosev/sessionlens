@@ -139,6 +139,8 @@ export async function pickAndImport() {
       cursorProject: r.cursorProject,
       cursorId: r.cursorId,
       cursorUsage: r.cursorUsage,
+      file: r.file,
+      fileSig: r.fileSig,
     });
 }
 
@@ -237,6 +239,9 @@ export async function importText(text, name, from = {}) {
       source_project: text.length < 400000 ? from.cursorProject : undefined,
       // the chat's id: Import again asks the Cursor hook's log for it (0.1.130)
       source_cursor_id: from.cursorId || undefined,
+      // the file's path on this machine: Import again reads it again, without a dialog (0.1.147)
+      source_file: typeof from.file === "string" && from.file ? from.file : undefined,
+      source_sig: typeof from.fileSig === "string" && from.fileSig ? from.fileSig : undefined,
       agent: origin.agent,
       project: origin.project,
       // the tokens of the whole session, from the whole text (0.1.130)

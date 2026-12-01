@@ -42,7 +42,9 @@ function writeAtomic(/** @type {string} */ file, /** @type {string} */ text) {
   fs.renameSync(tmp, file);
 }
 
-/** @param {string} home @param {{ name?: string, task?: string, profile: string, spec?: string, text: string }} item */
+/* file (0.1.147): the log's absolute path, when the orchestrator gave one; the session keeps it (source_file), so that
+   Import again reads the log again, with what was added to it since, without a dialog */
+/** @param {string} home @param {{ name?: string, task?: string, profile: string, spec?: string, text: string, file?: string }} item */
 function put(home, item) {
   const id = newId();
   const file = path.join(inboxDir(home), id + ".json");
@@ -54,6 +56,7 @@ function put(home, item) {
     task: String(item.task || ""),
     profile: String(item.profile),
     spec: String(item.spec || ""),
+    ...(typeof item.file === "string" && path.isAbsolute(item.file) ? { file: item.file } : {}),
     text: String(item.text),
   };
   writeAtomic(file, JSON.stringify(body));

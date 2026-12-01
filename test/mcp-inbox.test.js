@@ -254,7 +254,8 @@ test("the server: toPanel puts one session in the inbox; the editors' counts cal
   const r = (await call({ path: "a.jsonl", toPanel: true, task: "TODO-1", spec: "R1. A todo can be added." })).structuredContent;
   const [item] = Inbox.claim(home, "test-1");
   assert.equal(r.panel.inbox, item.id);
-  assert.deepEqual([item.item.name, item.item.task, item.item.profile, item.item.spec], ["a.jsonl", "TODO-1", "qa-ts", "R1. A todo can be added."]);
+  assert.deepEqual([item.item.task, item.item.profile, item.item.spec], ["TODO-1", "qa-ts", "R1. A todo can be added."]);
+  assert.match(item.item.name, /^a\.jsonl · \d\d:\d\d$/, "no name given: the file's, and when it was handed over (0.1.147)");
   assert.equal(item.item.text, LOG, "the log as the panel would import it");
   assert.equal((await call({ text: LOG })).structuredContent.panel, undefined, "without toPanel, nothing goes there");
   assert.equal(ls(Inbox.inboxDir(home)).filter((n) => n.endsWith(".json")).length, 0);
