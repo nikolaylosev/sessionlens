@@ -440,6 +440,9 @@ Walk-through:
   under the finding's key (`s.suggest.items`) and move with it as verdicts do (`carryVerdicts`, `carryKeys`, 0.1.148):
   to the finding of the same check and step reworded, or of the same check and wording on another step, a variant
   whose quote was on the finding's own step then naming its new step. Import again's trial analysis works on a copy.
+  A verdict taken with **Use** keeps `variant`, the variant's number among those of its source (`model` "orchestrator"
+  or the model's name; `LensSuggest.sourceIndex`, `variantIndex`), since the orchestrator's variants come first in the
+  list and arrive at any time.
   In a subagent's session (a step marked `from: "main-agent"` or `"coordinator"`, 0.1.148) the materials call those
   messages the main agent's prompt and its messages while the subagent worked, and say that what the main agent
   approved is its decision, not the person's. The materials also carry the project's rules of the checks found
