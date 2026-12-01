@@ -10,7 +10,7 @@ const path = require("path");
 const { fakeVscode, loadExtension, fakeContext, fakeWebviewView } = require("./fake-vscode");
 
 // the folder the dialog was opened at, for `source`, with these workspace folders, in the home `h`
-async function dialogFolder(h, source, folders, configDir) {
+async function dialogFolder(h, source, folders, configDir, config) {
   const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
   process.env.HOME = h; // os.homedir() reads these
   process.env.USERPROFILE = h;
@@ -19,6 +19,7 @@ async function dialogFolder(h, source, folders, configDir) {
   try {
     const { vscode, registered, calls } = fakeVscode({
       workspaceFolders: folders && folders.map((p) => ({ uri: { scheme: "file", fsPath: p } })),
+      config,
     });
     loadExtension(vscode).activate(fakeContext({ globalState: { settings: {}, sessions: {} } }));
     const wv = fakeWebviewView();
@@ -107,4 +108,15 @@ test("Claude Code: CLAUDE_CONFIG_DIR before ~/.claude, with ~ in it too; only a 
   const h2 = home();
   const work = mk(h2, ".claude-work", "projects");
   assert.equal(await dialogFolder(h2, "claude", ["/Users/me/shop"]), work);
+});
+
+/* 0.1.149: an editor profile gives Claude Code CLAUDE_CONFIG_DIR in claudeCode.environmentVariables, not the editor's
+   process: the user's value counts as the variable would, a workspace's does not */
+test("Claude Code: CLAUDE_CONFIG_DIR from Claude Code's settings of the user, not of the workspace", async () => {
+  const h = home();
+  const main = mk(h, ".claude", "projects");
+  const alt = mk(h, "cfg", "alt", "projects");
+  const vars = [{ name: "CLAUDE_CONFIG_DIR", value: path.join(h, "cfg", "alt") }];
+  assert.equal(await dialogFolder(h, "claude", ["/Users/me/shop"], undefined, { global: { "claudeCode.environmentVariables": vars } }), alt);
+  assert.equal(await dialogFolder(h, "claude", ["/Users/me/shop"], undefined, { workspace: { "claudeCode.environmentVariables": vars } }), main);
 });

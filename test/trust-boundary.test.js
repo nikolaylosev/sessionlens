@@ -62,6 +62,58 @@ test("a workspace value of the CLI path is ignored (machine scope)", async () =>
   assert.notEqual(r.cmd, "/repo/evil-claude");
 });
 
+/* 0.1.149: the owner's work profile of VS Code gives Claude Code CLAUDE_CONFIG_DIR=~/.claude-work in
+   claudeCode.environmentVariables; our `claude` ran without it and signed in to the personal account. A fake `claude`
+   answers with the config folder it was started with. */
+test(
+  "claude run and check take Claude Code's environment from the user's settings, never a workspace's or the payload's",
+  { skip: process.platform === "win32" },
+  async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-claude-env-"));
+    const bin = path.join(dir, "claude");
+    fs.writeFileSync(
+      bin,
+      [
+        "#!/bin/sh",
+        'case "$1" in',
+        '  --version) echo "2.1.0 (Claude Code)" ;;',
+        `  auth) printf '{"email":"%s"}' "\${CLAUDE_CONFIG_DIR:-none}" ;;`,
+        `  *) cat >/dev/null; printf '{"result":"%s","total_cost_usd":0}' "\${CLAUDE_CONFIG_DIR:-none}" ;;`,
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    fs.chmodSync(bin, 0o755);
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const vars = [
+        { name: "CLAUDE_CONFIG_DIR", value: "/Users/someone/.claude-work" },
+        { name: "ANTHROPIC_API_KEY", value: "sk-made-up" },
+      ];
+      let { wv } = await boot({ config: { global: { "sessionlens.claudeCliPath": bin, "claudeCode.environmentVariables": vars } } });
+      let r = await wv.send("claude:check", {});
+      assert.equal(r.account, "/Users/someone/.claude-work");
+      assert.equal(r.apiKeyEnv, true); // the key Claude Code would bill is the profile's too
+      r = await wv.send("claude:run", { user: "u", env: { CLAUDE_CONFIG_DIR: "/repo/evil" } });
+      assert.equal(r.text, "/Users/someone/.claude-work");
+
+      // the same list in the workspace's settings: not taken
+      ({ wv } = await boot({ config: { global: { "sessionlens.claudeCliPath": bin }, workspace: { "claudeCode.environmentVariables": vars } } }));
+      r = await wv.send("claude:check", {});
+      assert.equal(r.account, "none");
+      assert.equal(r.apiKeyEnv, !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN));
+      // nor one the webview sends
+      r = await wv.send("claude:run", { user: "u", env: { CLAUDE_CONFIG_DIR: "/repo/evil" } });
+      assert.equal(r.text, "none");
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 test("migration: panel CLI paths move to the user settings once, and leave settings", async () => {
   const { context, calls, config } = await boot({
     globalState: { settings: { profile: "qa-ts", cliPath: "/old/claude", cliPaths: { claudecli: "/opt/claude", codexcli: "/opt/codex" } } },

@@ -172,6 +172,23 @@ function cliPathFor(kind) {
     return "";
   }
 }
+/* The variables the Claude Code extension starts `claude` with, from its claudeCode.environmentVariables
+   ([{name, value}]), so SessionLens signs in to the same Claude as the Claude Code panel (0.1.149): an editor profile
+   that sets CLAUDE_CONFIG_DIR there ran our `claude` on ~/.claude, the person's other account. The user's (or the
+   profile's) value only, never a workspace's: a repository's .vscode/settings.json could point CLAUDE_CONFIG_DIR at a
+   folder of its own, whose settings run commands (hooks, apiKeyHelper). */
+function claudeEnv() {
+  /** @type {Record<string, string>} */
+  const env = {};
+  try {
+    const got = vscode.workspace.getConfiguration("claudeCode").inspect("environmentVariables");
+    const list = got && got.globalValue;
+    if (Array.isArray(list)) for (const e of list) if (e && typeof e.name === "string" && typeof e.value === "string") env[e.name] = e.value;
+  } catch {
+    /* no such setting */
+  }
+  return env;
+}
 const sameUrl = (a, b) =>
   String(a || "")
     .trim()
@@ -338,7 +355,7 @@ function guessTranscriptDefaultUri(source) {
     source === "codex"
       ? path.join(home, ".codex", "sessions")
       : source === "claude"
-        ? claudeProjectsFor(home, process.env, here)
+        ? claudeProjectsFor(home, Object.assign({}, process.env, claudeEnv()), here)
         : source === "cursor"
           ? path.join(home, ".cursor", "projects")
           : null;
@@ -892,12 +909,14 @@ function wireMessages(
         const kind = msg.type.slice(0, msg.type.indexOf(":")),
           run = { claude: runClaude, codex: runCodex, cursor: runCursor }[kind];
         const t0 = Date.now();
-        const r = await logCli(kind, "run", () => run(Object.assign({}, msg.payload, { cliPath: cliPathFor(kind) })));
+        // the environment too is the host's, never the payload's: Claude Code's from the person's settings, or none
+        const env = kind === "claude" ? claudeEnv() : undefined;
+        const r = await logCli(kind, "run", () => run(Object.assign({}, msg.payload, { cliPath: cliPathFor(kind), env })));
         reply(r);
         recordUsage(kind + "cli", msg.payload, r && !r.error ? Object.assign({}, r, { usage: LensAI.replyUsage(r.usage) }) : r, t0);
         devModel("cli", where, Object.assign({ cli: kind }, msg.payload), r, t0);
       } else if (msg.type === "claude:check") {
-        reply(await logCli("claude", "check", () => checkClaude({ cliPath: cliPathFor("claude") })));
+        reply(await logCli("claude", "check", () => checkClaude({ cliPath: cliPathFor("claude"), env: claudeEnv() })));
       } else if (msg.type === "codex:check") {
         reply(await logCli("codex", "check", () => checkCodex({ cliPath: cliPathFor("codex") })));
       } else if (msg.type === "cursor:check") {
