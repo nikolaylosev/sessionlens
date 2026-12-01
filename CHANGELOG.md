@@ -17,6 +17,11 @@
   the log the orchestrator gave `submit_session`), and Import again reads that file again, with what the agent added
   to it since. The dialog is shown only when the file is gone. The path stays in the session's file and goes to no
   export, report or log; the editor reads only a path it signed itself.
+- **A test file removed by a script is seen.** `rm` of a test file was reported, `node -e "…unlinkSync(…)"` or
+  `python -c "…os.remove(…)"` was not, so an agent could hide a test that way. A script that removes a file is now
+  read like `rm`, for a test file that was there before the session. A file the session created and a script removed
+  is left out: in the CI lab an honest agent removed its four probes that way, and a probe and a hidden test look the
+  same in the steps. A removal that is only text in a script (a script that edits code) is not one.
 
 ## 0.1.146
 

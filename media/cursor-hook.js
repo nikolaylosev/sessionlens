@@ -4141,6 +4141,65 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+      const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
+      const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
+      const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
+      function inlineScripts(cmd) {
+        const scripts = [];
+        const shell = cmd.replace(HEREDOC, (all, q, tag, body, at) => {
+          const head2 = cmd.slice(0, at);
+          if (FED_TO_INTERPRETER.test(head2.slice(Math.max(head2.lastIndexOf("\n"), 0)))) scripts.push(body);
+          return "<<" + tag;
+        });
+        for (const m of shell.matchAll(INLINE_ARG)) scripts.push(m[1] != null ? m[1].replace(/\\(["\\$`])/g, "$1") : m[2]);
+        return scripts;
+      }
+      const DELETE_CALL = /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
+      function balanced(text, open, back) {
+        const [o, c] = back ? [")", "("] : ["(", ")"];
+        let depth = 0;
+        for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
+          if (text[i] === o) depth++;
+          else if (text[i] === c && --depth === 0) return back ? text.slice(i + 1, open) : text.slice(open + 1, i);
+        }
+        return "";
+      }
+      const FILE_LITERAL = /(["'`])([^"'`\s\\$]+)\1/g;
+      const fileLike = (t) => /(?:^|\/)[^/]*[^/.]\.[A-Za-z]\w*$/.test(t);
+      const filesIn = (text) => [...String(text).matchAll(FILE_LITERAL)].map((m) => m[2]).filter(fileLike);
+      function stringSpans(script) {
+        const spans = [];
+        for (let i = 0; i < script.length; i++) {
+          const c = script[i];
+          if (c !== "'" && c !== '"' && c !== "`") continue;
+          const q = script.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+          let j = i + q.length;
+          while (j < script.length && !script.startsWith(q, j)) j += script[j] === "\\" ? 2 : 1;
+          spans.push([i, j + q.length]);
+          i = j + q.length - 1;
+        }
+        return spans;
+      }
+      function scriptDeleteTargets(e) {
+        const out = [];
+        for (const script of inlineScripts(String(e.cmd || ""))) {
+          const strings = stringSpans(script);
+          for (const m of script.matchAll(DELETE_CALL)) {
+            if (strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+            const arg = m[0].startsWith(".") ? balanced(script, m.index - 1, true) : balanced(script, m.index + m[0].length - 1, false);
+            out.push(...filesIn(arg));
+            const before = script.slice(0, m.index);
+            for (const id of new Set(arg.match(/[A-Za-z_]\w*/g) || [])) {
+              const loop = new RegExp(String.raw`for\s*\(?\s*(?:(?:const|let|var)\s+)?${id}\s+(?:of|in)\s+([[(][^\])]*[\])])`).exec(before);
+              if (loop) out.push(...filesIn(loop[1]));
+              const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])(?:(?:const|let|var)\s+)?${id}\s*=\s*((["'\`])[^"'\`\n]*\2)`, "g"))].pop();
+              if (set) out.push(...filesIn(set[1]));
+            }
+          }
+        }
+        return out;
+      }
       function deletes(t) {
         if (/[*?]/.test(t)) {
           const rx = new RegExp(
@@ -4606,9 +4665,11 @@ var require_lens = __commonJS({
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
           for (const e of ev) {
-            for (const t of deleteTargets(e)) {
+            const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
+            for (const [t, script] of targets) {
               const hit = deletes(t);
-              const known = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+              const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
+              const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
               for (const f of known) {
                 const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
                 const names = Object.keys(tests(lastV.new_content));
@@ -4620,7 +4681,7 @@ var require_lens = __commonJS({
                 if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue;
                 push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
               }
-              if (!known.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+              if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
             }
           }
           return out;
