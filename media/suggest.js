@@ -134,6 +134,23 @@
       : Object.assign({}, base && base.orchestrator ? { orchestrator: base.orchestrator } : {}, incoming);
     return Object.assign(top, { items });
   }
+  /* Which variant a verdict was taken from (0.1.148). The verdict keeps the variant's number among those of its source,
+     the model's or the orchestrator's (vd.model "orchestrator"), since the list puts the orchestrator's first and a
+     later call of one source moves the other's: with the number in the whole list, a model's variant taken before the
+     orchestrator's came would show the orchestrator's as the one used. A verdict of a session with one source has the
+     same number either way. variantIndex(item, vd) → its index in item.variants, or -1; sourceIndex(item, i) → the
+     number of variant i among its source's */
+  const sourceOf = (/** @type {any} */ v) => (v && v.by === "orchestrator" ? "orchestrator" : "");
+  function variantIndex(/** @type {any} */ item, /** @type {any} */ vd) {
+    if (!item || !Array.isArray(item.variants) || !vd || vd.by !== "suggestion" || !Number.isInteger(vd.variant)) return -1;
+    const src = vd.model === "orchestrator" ? "orchestrator" : "";
+    const at = item.variants.map((v, i) => (sourceOf(v) === src ? i : -1)).filter((i) => i >= 0);
+    return at[vd.variant] !== undefined ? at[vd.variant] : -1;
+  }
+  function sourceIndex(/** @type {any} */ item, /** @type {number} */ i) {
+    const v = item.variants[i];
+    return item.variants.slice(0, i).filter((x) => sourceOf(x) === sourceOf(v)).length;
+  }
   /* The rules of the Rules tab the team worded itself (0.1.148): those of LensRules.book whose rule or example of the
      right way the overrides set. SessionLens's own wording is left out (see materials). */
   function teamRules(/** @type {any[]} */ book, /** @type {any} */ overrides) {
@@ -305,5 +322,21 @@ Every finding in the list gets an entry, in the same order.`;
     return it && Array.isArray(it.variants) && it.variants.length ? it : null;
   }
 
-  return { fromAnswer, fromKeys, merge, quoteFound, itemFor, idOf, materials, parseAnswer, teamRules, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
+  return {
+    fromAnswer,
+    fromKeys,
+    merge,
+    quoteFound,
+    itemFor,
+    idOf,
+    materials,
+    parseAnswer,
+    teamRules,
+    variantIndex,
+    sourceIndex,
+    PROMPT,
+    MAX_CHARS,
+    VERDICT,
+    MAX_VARIANTS,
+  };
 });

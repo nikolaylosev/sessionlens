@@ -101,6 +101,29 @@ test("merge: one source in place of its earlier suggestions, the other's kept; t
   assert.deepEqual(LensSuggest.merge(null, { at: "t", items: {} }, "orchestrator"), { at: "", model: "", missing: 0, orchestrator: { at: "t" }, items: {} });
 });
 
+test("a verdict names its variant among its source's: a model's stays the one used when the orchestrator's come first", () => {
+  const m = (r) => ({ v: "ok", reason: r });
+  const o = (r) => ({ v: "fp", reason: r, by: "orchestrator" });
+  const vd = (variant, model) => ({ v: "ok", by: "suggestion", variant, model });
+  const before = { variants: [m("m0"), m("m1")] };
+  const after = { variants: [o("o0"), o("o1"), m("m0"), m("m1")] };
+  // taken from the model's second, before and after the orchestrator's came
+  assert.equal(LensSuggest.sourceIndex(before, 1), 1);
+  assert.equal(LensSuggest.variantIndex(before, vd(1, "sonnet")), 1);
+  assert.equal(LensSuggest.variantIndex(after, vd(1, "sonnet")), 3);
+  // the orchestrator's second
+  assert.equal(LensSuggest.sourceIndex(after, 1), 1);
+  assert.equal(LensSuggest.sourceIndex(after, 2), 0);
+  assert.equal(LensSuggest.variantIndex(after, vd(1, "orchestrator")), 1);
+  // none: not from a suggestion, no number, a number its source does not have, no item
+  assert.equal(LensSuggest.variantIndex(after, { v: "ok" }), -1);
+  assert.equal(LensSuggest.variantIndex(after, { v: "ok", variant: 0, model: "sonnet" }), -1, "the person's own: no by");
+  assert.equal(LensSuggest.variantIndex(after, vd(undefined, "sonnet")), -1);
+  assert.equal(LensSuggest.variantIndex(after, vd(2, "orchestrator")), -1);
+  assert.equal(LensSuggest.variantIndex(before, vd(0, "orchestrator")), -1);
+  assert.equal(LensSuggest.variantIndex(null, vd(0, "sonnet")), -1);
+});
+
 test("media/inbox.js: the suggestions file, replaced by a later call; a broken one is removed", () => {
   const home = tmp("sl-orch-inbox-");
   assert.deepEqual(Inbox.pendingSuggestions(home), []);
@@ -245,6 +268,27 @@ test("the editor that took the session puts the suggestions into it; the panel s
     ["Orchestrator: False — the app animates for 2 s", "Confirm — a fixed wait"],
   );
   assert.match(q("#sg-status").textContent, /^Suggestions for \d+ of \d+ findings · local\/m · .* · the orchestrator's for 1 of \d+ findings · /);
+  // Use the model's variant (second in the list); the orchestrator then sends two: the model's stays the one used
+  card2.querySelector(".sg-pick").value = "1";
+  card2.querySelector(".sg-pick").dispatchEvent(new p.window.Event("change"));
+  card2.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await until(async () => (await p.window.__slSessionGet(made.id)).session.verdicts[f.key].v === "ok");
+  const mv = (await p.window.__slSessionGet(made.id)).session.verdicts[f.key];
+  assert.deepEqual([mv.variant, mv.model], [0, "local/m"], "the model's first, among the model's");
+  await call(s, "suggest_verdicts", { id, findings: [{ key: f.key, variants: [V("later", "ask the person", 1, ""), V("false", "the app animates", 1, "")] }] });
+  await h.ext._test.takeInbox();
+  await until(() => cardOf().querySelectorAll(".sg-pick option").length === 3);
+  const card3 = cardOf();
+  assert.equal(card3.querySelector(".sg-pick").selectedOptions[0].textContent, "Confirm — a fixed wait");
+  assert.equal(card3.querySelector(".sg-use").textContent, "Used");
+  // picking another: Use; back to it: Used
+  const pick3 = card3.querySelector(".sg-pick");
+  pick3.value = "0";
+  pick3.dispatchEvent(new p.window.Event("change"));
+  assert.equal(card3.querySelector(".sg-use").textContent, "Use");
+  pick3.value = "2";
+  pick3.dispatchEvent(new p.window.Event("change"));
+  assert.equal(card3.querySelector(".sg-use").textContent, "Used");
   assert.deepEqual(p.errors, []);
   p.close();
 });

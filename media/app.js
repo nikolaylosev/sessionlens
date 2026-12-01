@@ -2411,7 +2411,7 @@ ${en.raw}`).join("\n\n\n");
         const sg = LensSuggest.itemFor(s, k);
         const isUsed = (i) => {
           const vd = s.verdicts[k];
-          return !!vd && vd.by === "suggestion" && vd.variant === i;
+          return LensSuggest.variantIndex(sg, vd) === i;
         };
         pick.addEventListener("change", () => {
           const i = Number(pick.value);
@@ -2422,7 +2422,10 @@ ${en.raw}`).join("\n\n\n");
           const i = Number(pick.value), x = sg.variants[i], vd = s.verdicts[k];
           const typed = d.querySelector(".note").value.trim();
           const own = typed && !(vd && vd.by === "suggestion");
-          setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: x.by === "orchestrator" ? "orchestrator" : s.suggest && s.suggest.model || "" });
+          setVerdict(k, x.v, own ? typed : x.note, {
+            variant: LensSuggest.sourceIndex(sg, i),
+            model: x.by === "orchestrator" ? "orchestrator" : s.suggest && s.suggest.model || ""
+          });
         });
       }
     });
@@ -2530,8 +2533,9 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const sg = LensSuggest.itemFor(s, k);
     if (!sg) return "";
     const b = sgButtons();
-    const at = vd && vd.by === "suggestion" && Number.isInteger(vd.variant) && sg.variants[vd.variant] ? vd.variant : 0;
-    const used = !!vd && vd.by === "suggestion" && vd.variant === at;
+    const taken = LensSuggest.variantIndex(sg, vd);
+    const at = taken >= 0 ? taken : 0;
+    const used = taken >= 0;
     const options = sg.variants.map(
       (x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`
     ).join("");
