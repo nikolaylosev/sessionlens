@@ -2301,6 +2301,20 @@ async function takeSuggestions(why) {
     }
     fs.rmSync(w.file, { force: true });
     host.log(`inbox: the orchestrator's suggestions for ${n} finding(s) of "${(host.store.meta(id) || {}).name || id}" (${why})`);
+    // for the developer's log (0.1.148): how many it sent and how many name a finding the session has, no text
+    if (dev.log) {
+      const r = await host.store.get(id).catch(() => null);
+      const keys = new Set(r ? [...(r.session.findings || []), ...(r.session.calibHidden || [])].map((f) => Lens.fkey(f)) : []);
+      const sent = (w.body.findings || []).filter((x) => x && typeof x.key === "string");
+      devWrite("suggest-orchestrator", {
+        inbox: w.id,
+        session: id,
+        name: (host.store.meta(id) || {}).name || "",
+        findings: sent.length,
+        matched: sent.filter((x) => keys.has(x.key)).length,
+        variants: n ? sent.reduce((t, x) => t + (Array.isArray(x.variants) ? x.variants.length : 0), 0) : 0,
+      });
+    }
   }
 }
 // the session that came from inbox item `inboxId`: the group From orchestrator first, then the others (moved by hand)
