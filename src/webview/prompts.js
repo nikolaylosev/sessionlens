@@ -35,6 +35,7 @@ export function renderPrompts() {
     compress: T("p_compress"),
     generate_skill: T("p_gen_skill"),
     update_skill: T("p_update_skill"),
+    suggest: T("p_suggest"),
   };
   const sub = {
     segment: T("p_segment_sub"),
@@ -45,6 +46,7 @@ export function renderPrompts() {
     compress: T("p_compress_sub", { f: rulesTargetLabel() }),
     generate_skill: T("p_gen_skill_sub"),
     update_skill: T("p_update_skill_sub"),
+    suggest: T("p_suggest_sub"),
   };
   const openMap = state.settings.promptsOpen || {};
   $("#prompts-list").innerHTML = Object.keys(def)

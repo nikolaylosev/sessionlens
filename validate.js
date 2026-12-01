@@ -31,10 +31,10 @@ const TABS = ["sessions", "review", "calib", "rules", "prompts", "settings"];
 // log:timing (phase 6): where app.js ran analyze()
 const TIMING_EVENTS = ["import", "reanalyze", "background"];
 // what a request to a model is for (0.1.142, the host counts its tokens): = LensAI.USAGE_TASKS (a test compares)
-const USAGE_TASKS = ["segment", "review", "verify", "compress", "skill", "skill-update"];
+const USAGE_TASKS = ["segment", "review", "verify", "compress", "skill", "suggest", "skill-update"];
 const checkTask = (t) => (t == null || USAGE_TASKS.includes(t) ? null : "unknown task");
 // dev:event (0.1.141): what a page tells the developer's log (devlog.js); kept only while the log is on
-const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "error"];
+const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "suggest", "error"];
 const MAX_DEV_EVENT = 2 * 1024 * 1024;
 const PROFILE_RX = /^[a-z][a-z0-9#-]{0,30}$/;
 

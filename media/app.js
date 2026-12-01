@@ -1092,7 +1092,8 @@ ${en.raw}`).join("\n\n\n");
       verify: T("p_verify"),
       compress: T("p_compress"),
       generate_skill: T("p_gen_skill"),
-      update_skill: T("p_update_skill")
+      update_skill: T("p_update_skill"),
+      suggest: T("p_suggest")
     };
     const sub = {
       segment: T("p_segment_sub"),
@@ -1102,7 +1103,8 @@ ${en.raw}`).join("\n\n\n");
       verify: T("p_verify_sub"),
       compress: T("p_compress_sub", { f: rulesTargetLabel() }),
       generate_skill: T("p_gen_skill_sub"),
-      update_skill: T("p_update_skill_sub")
+      update_skill: T("p_update_skill_sub"),
+      suggest: T("p_suggest_sub")
     };
     const openMap = state.settings.promptsOpen || {};
     $("#prompts-list").innerHTML = Object.keys(def).map(
@@ -1235,7 +1237,8 @@ ${en.raw}`).join("\n\n\n");
       ["review", "p_review", "p_review_sub"],
       ["verify", "p_verify", "p_verify_sub"],
       ["compress", "p_compress", "p_compress_sub"],
-      ["skill", "p_gen_skill", "p_gen_skill_sub"]
+      ["skill", "p_gen_skill", "p_gen_skill_sub"],
+      ["suggest", "p_suggest", "p_suggest_sub"]
     ];
     $("#s-addmodel-d").addEventListener("toggle", async () => {
       state.settings.addModelOpen = $("#s-addmodel-d").open;
@@ -1515,7 +1518,8 @@ ${en.raw}`).join("\n\n\n");
     segment: "st_task_segment",
     compress: "st_task_compress",
     skill: "st_task_skill",
-    "skill-update": "st_task_skill_update"
+    "skill-update": "st_task_skill_update",
+    suggest: "st_task_suggest"
   };
   var num = (n) => `<td class="n" title="${esc(T("st_full", { n: (n || 0).toLocaleString("en-US") }))}">${compact(n)}</td>`;
   var tokenCells = (r) => num(r.input) + num(r.cached) + num(r.output);
@@ -2085,6 +2089,44 @@ ${en.raw}`).join("\n\n\n");
       }
       if (state.current === sid) btn.disabled = false;
     });
+    $("#sg-run").addEventListener("click", async () => {
+      const sid = state.current, s = curS(), btn = $("#sg-run"), st = $("#sg-status");
+      const miss = LensAI.missingKey(state.settings, "suggest");
+      if (miss) {
+        st.textContent = T("err_no_key_for", { p: miss });
+        return;
+      }
+      btn.disabled = true;
+      st.textContent = T("sg_wait");
+      try {
+        const r = await LensAI.suggest(s, state.settings);
+        await updateSession(sid, (cur) => {
+          cur.suggest = r.suggest;
+          cur.sg_raw = r.raw;
+        });
+        devLog("suggest", {
+          session: sid,
+          name: s.name,
+          model: r.suggest.model,
+          findings: s.findings.length,
+          suggested: Object.keys(r.suggest.items).length,
+          missing: r.suggest.missing,
+          tries: r.tries,
+          truncated: !!r.suggest.truncated
+        });
+        if (state.current === sid) renderReview();
+      } catch (e) {
+        if (state.current === sid) st.textContent = T("error") + e.message;
+        if (e.raw) {
+          const raw = e.raw;
+          await updateSession(sid, (cur) => {
+            cur.sg_raw = raw;
+          });
+          if (state.current === sid && curS()) renderRaw(curS());
+        }
+      }
+      if (state.current === sid) btn.disabled = false;
+    });
     $("#ai-verify-again").addEventListener("click", async () => {
       const sid = state.current;
       const btn = $("#ai-verify-again"), st = $("#ai-status");
@@ -2280,6 +2322,14 @@ ${en.raw}`).join("\n\n\n");
     renderCoverage(s);
     $("#ai-status").textContent = s.ai_at ? T("ai_last", { at: s.ai_at.slice(0, 16).replace("T", " ") }) + (s.ai_truncated ? T("ai_truncated") : "") + (s.ai_partial ? " · " + s.ai_partial : "") + (s.ai_verify_error ? " · " + s.ai_verify_error : "") : "";
     $("#ai-verify-again").hidden = !s.ai_verify_error;
+    $("#sg-row").hidden = !s.findings.length;
+    $("#sg-status").textContent = s.suggest ? T("sg_status", {
+      n: Object.keys(s.suggest.items || {}).length,
+      total: s.findings.length,
+      m: s.suggest.model || "?",
+      at: String(s.suggest.at || "").slice(0, 16).replace("T", " "),
+      cut: s.suggest.truncated ? T("sg_cut") : ""
+    }) : "";
     $("#lint-note").textContent = s.lintNote || "";
     $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
     $("#mark-reviewed").classList.toggle("on", !!s.reviewed);
@@ -2433,7 +2483,7 @@ ${en.raw}`).join("\n\n\n");
     const lintDump = s.lintLog && s.lintLog.length || s.lintWhy && s.lintWhy.length ? "=== ESLint ===\n" + (s.lintLog || []).join("\n") + ((s.lintWhy || []).length ? "\n-- errors --\n" + s.lintWhy.join("\n") : "") : null;
     const segDump = s.seg_raw ? `=== ${T("seg_failed_hdr")}: ${s.seg_error || ""} ===
 ${s.seg_raw}` : s.seg && s.seg.raw;
-    const parts = [lintDump, segDump, s.ai_raw].filter(Boolean);
+    const parts = [lintDump, segDump, s.ai_raw, s.sg_raw].filter(Boolean);
     if (!parts.length) {
       d.hidden = true;
       return;

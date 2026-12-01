@@ -186,6 +186,7 @@ var require_i18n = __commonJS({
           reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
           req_review: "=== REQUEST: review ({provider} / {model}) ===",
           req_verify: "=== REQUEST: verification ({provider} / {model}) ===",
+          req_suggest: "=== REQUEST: verdict suggestions ({provider} / {model}) ===",
           req_compress: "=== REQUEST: compress rules.md ({provider} / {model}) ===",
           req_generate_skill: "=== REQUEST: generate skill ({provider} / {model}) ===",
           resp: "=== RESPONSE ===",
@@ -271,6 +272,12 @@ var require_i18n = __commonJS({
           sg_use_hint: "Take this verdict, and its note when you have written none. You can edit the note afterwards. A verdict taken from a suggestion is yours for the review, the rules and an orchestrator, but does not calibrate the checks.",
           sg_final: "final code",
           sg_not_found: "the quote is not in the session",
+          sg_run: "Suggest verdicts (model)",
+          sg_wait: "asking the model for verdicts…",
+          sg_status: "Suggestions for {n} of {total} {total|finding|findings} · {m} · {at}{cut}",
+          sg_cut: " · some file versions left out, the session is long",
+          sg_no_findings: "There are no findings to suggest verdicts for.",
+          sg_unparsed: "The model's answer could not be read as suggestions, twice. With Debug on, the exchange is under the model dump.",
           empty_filter: "Nothing matches the filter.",
           empty_findings: "Formal checks found nothing. That doesn't mean the session is good — skim the timeline.",
           raw_error: "(last call failed)",
@@ -484,6 +491,8 @@ var require_i18n = __commonJS({
           p_compress_sub: "Turns the proposed {f} rules into one short numbered policy with ❌/✅ examples.",
           p_gen_skill: "Generate skill",
           p_gen_skill_sub: "Turns confirmed rules into an Agent Skill package (SKILL.md, references/rules.md and an optional check script).",
+          p_suggest: "Verdict suggestions",
+          p_suggest_sub: "One to three verdicts for each finding, with a quote from the session. The person picks one, or decides alone.",
           prompts_reset: "Reset to built-in",
           prompts_saved: "saved · used on the next run",
           drop_title: "Drop a transcript here",
@@ -717,6 +726,7 @@ var require_i18n = __commonJS({
           cli_no_host_cursor: "The Cursor provider works only in the editor extension of SessionLens (VS Code, Cursor).",
           // 0.1.116: what each model call sends, on its button (README, "Your data")
           send_seg: "Sends to the model: the session's steps as numbered lines, up to the code limit in ⚙ Settings, with secrets masked.",
+          send_suggest: "Sends to the model: the person's messages, the specification, every step in short (commands, the agent's reasoning and messages, the end of each output), the files the agent wrote, and the findings, with secrets masked. Not your verdicts or notes.",
           send_review: "Sends to the model: the specification, the regex findings, the test code the agent wrote (up to the code limit in ⚙ Settings) and a shortened transcript, with secrets masked. Verification sends the same plus the model's findings.",
           send_compress: "Sends to the model: the rules you picked, each with one line of code from your sessions and its evidence (session names, steps, your notes), with secrets masked. No whole files.",
           send_skill: "Sends to the model: the same as Compress rules.md, plus the names of the example files. Their content is not sent: it is written to the folder you pick, with secrets masked.",
@@ -778,6 +788,7 @@ var require_i18n = __commonJS({
           st_task_compress: "Compress rules.md",
           st_task_skill: "Generate skill",
           st_task_skill_update: "Update a skill",
+          st_task_suggest: "Verdict suggestions",
           st_task_other: "Other",
           st_no_model: "unknown model",
           st_own_none: "No request to a model in this period.",
@@ -5635,7 +5646,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.147";
+      const ANALYSIS_VERSION = "0.1.148";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

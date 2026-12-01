@@ -431,7 +431,12 @@ Walk-through:
   `verdicts.json` row keeps `by`; the panel's import keeps it on the verdict and on an external row
   (`calibStatsBySource()` skips it), and the CLI's `--verdicts` skips the row. Editing the note keeps `by`; a verdict
   button drops it. A variant's quote is checked against the step it names (`quoteFound`); one the session does not
-  have is shown as such.
+  have is shown as such. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
+  in Statistics, its instructions on the Prompts tab) sends `LensSuggest.materials(s, findings)`: the person's messages
+  whole, the specification, one line per step, the files the agent wrote at the findings' steps and their last
+  versions, and the findings numbered `F1`, `F2`…, never a verdict or a note; over `MAX_CHARS` the versions of a step
+  go first, then the largest last versions. Secrets are masked as in every request (`callModel`). An answer that is not
+  JSON is asked for once more; the exchange is kept as `s.sg_raw` for the model dump.
 - **What the UI shows** (since v0.1.112): the Calibration table has one row per check and source, with the
   status `calibrate()` really applies (`Lens.isCalibrated(check, source)`; "not calibrated" with the reason
   as a tooltip for the model, the facts of the spec, imported findings and a `calibrate: false` check; "on by hand" for an off pair the

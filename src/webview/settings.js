@@ -125,6 +125,7 @@ export function initSettings() {
     ["verify", "p_verify", "p_verify_sub"],
     ["compress", "p_compress", "p_compress_sub"],
     ["skill", "p_gen_skill", "p_gen_skill_sub"],
+    ["suggest", "p_suggest", "p_suggest_sub"],
   ];
   $("#s-addmodel-d").addEventListener("toggle", async () => {
     state.settings.addModelOpen = $("#s-addmodel-d").open;
@@ -452,6 +453,7 @@ const TASK_LABEL = {
   compress: "st_task_compress",
   skill: "st_task_skill",
   "skill-update": "st_task_skill_update",
+  suggest: "st_task_suggest",
 };
 const num = (n) => `<td class="n" title="${esc(T("st_full", { n: (n || 0).toLocaleString("en-US") }))}">${compact(n)}</td>`;
 const tokenCells = (r) => num(r.input) + num(r.cached) + num(r.output);
