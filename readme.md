@@ -488,6 +488,8 @@ If you have a Claude plan (Pro, Max, Team or Enterprise) but no API key, choose 
 
 SessionLens finds `claude` itself, including the usual install folders that a VS Code started from the Dock or the Start menu does not have on its PATH. Only if it is installed somewhere unusual, set its full path in the VS Code setting `sessionlens.claudeCliPath` (the **Open settings** button in Add a model goes there). It is a machine setting: a project's `.vscode/settings.json` cannot change it, so opening someone else's repository cannot make SessionLens start a different program.
 
+SessionLens signs in to the same Claude as the Claude Code extension in your editor: it starts `claude` with the variables you set in Claude Code's own setting `claudeCode.environmentVariables`. If an editor profile for work sets `CLAUDE_CONFIG_DIR` there (for example `~/.claude-work`, signed in to your company's account), SessionLens uses that account in that profile and your own in the others. Only your user or profile settings count; a project's `.vscode/settings.json` is ignored, so a repository cannot point `claude` at a configuration of its own. **Check Claude Code** shows the account it is signed in to.
+
 **How it stays safe**
 
 - Your login is never read, copied or sent anywhere by SessionLens. The `claude` command signs itself in.

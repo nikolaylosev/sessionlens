@@ -15,6 +15,18 @@
    - `--no-session-persistence` keeps the reviewed transcript out of Claude Code's session history.
    - `--bare` is NOT used: bare mode never reads the subscription login. */
 
+/* The variables a run adds to the editor's own environment (0.1.149): the Claude Code extension's
+   claudeCode.environmentVariables, which the host reads from the user's (or the editor profile's) settings. The owner's
+   work profile sets CLAUDE_CONFIG_DIR=~/.claude-work there; the editor's process does not have it, so `claude` signed
+   in from ~/.claude, the personal account. Only names a shell would take and string values. */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** @param {Record<string, string>} [extra] */
+function runEnv(extra) {
+  const env = Object.assign({}, process.env);
+  if (extra && typeof extra === "object") for (const [k, v] of Object.entries(extra)) if (ENV_NAME.test(k) && typeof v === "string") env[k] = v;
+  return env;
+}
+
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -203,8 +215,8 @@ function sumUsage(a, b) {
 
 /* One request: prompt in on stdin, answer out. Resolves {text, costUsd, ms, usage} or {error: {code, message}}; never
    throws. */
-/** @param {{ system?: string, user?: string, model?: string, cliPath?: string, timeoutMs?: number }} [opts] */
-async function runClaude({ system, user, model, cliPath, timeoutMs } = {}) {
+/** @param {{ system?: string, user?: string, model?: string, cliPath?: string, timeoutMs?: number, env?: Record<string, string> }} [opts] */
+async function runClaude({ system, user, model, cliPath, timeoutMs, env } = {}) {
   const started = Date.now();
   if (model && !MODEL_RX.test(String(model))) return { error: { code: "model", message: String(model).slice(0, 60) } };
   const bin = resolveCli(cliPath);
@@ -237,7 +249,7 @@ async function runClaude({ system, user, model, cliPath, timeoutMs } = {}) {
       };
       let child;
       try {
-        child = launch(bin, args, { cwd: dir, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+        child = launch(bin, args, { cwd: dir, env: runEnv(env), stdio: ["pipe", "pipe", "pipe"] });
       } catch (e) {
         return finish({ error: { code: e && e.code === "ENOENT" ? "notfound" : "failed", message: clean(e && e.message) } });
       }
@@ -293,7 +305,7 @@ async function runClaude({ system, user, model, cliPath, timeoutMs } = {}) {
   }
 }
 
-function capture(bin, args, timeout) {
+function capture(bin, args, timeout, env) {
   return new Promise((resolve) => {
     let out = "",
       err = "",
@@ -307,7 +319,7 @@ function capture(bin, args, timeout) {
     };
     let child;
     try {
-      child = launch(bin, args, { cwd: os.tmpdir(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+      child = launch(bin, args, { cwd: os.tmpdir(), env: env || process.env, stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
       return finish({ code: -1, out: "", err: String(e && e.message), missing: !!(e && e.code === "ENOENT") });
     }
@@ -329,14 +341,15 @@ function capture(bin, args, timeout) {
 }
 
 /* Is Claude Code installed, and is it signed in? `claude auth status` exits 0 when signed in and 1 when not. */
-/** @param {{ cliPath?: string }} [opts] */
-async function checkClaude({ cliPath } = {}) {
+/** @param {{ cliPath?: string, env?: Record<string, string> }} [opts] */
+async function checkClaude({ cliPath, env: extra } = {}) {
   const bin = resolveCli(cliPath);
   if (!PATH_RX.test(bin)) return { installed: false, cmd: bin.slice(0, 80) };
-  const v = await capture(bin, ["--version"], 20000);
+  const env = runEnv(extra);
+  const v = await capture(bin, ["--version"], 20000, env);
   if (v.missing || (v.code !== 0 && !v.out.trim())) return { installed: false, cmd: bin };
   const version = (v.out.match(/\d+\.\d+\.\d+/) || [""])[0];
-  const a = await capture(bin, ["auth", "status"], 20000);
+  const a = await capture(bin, ["auth", "status"], 20000, env);
   let info = null;
   try {
     info = JSON.parse(a.out);
@@ -354,7 +367,7 @@ async function checkClaude({ cliPath } = {}) {
     loggedIn: a.code === 0,
     account: pick("email", "account", "user"),
     plan: pick("subscriptionType", "plan", "subscription"),
-    apiKeyEnv: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), // Claude Code would bill that key, not the subscription
+    apiKeyEnv: !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN), // Claude Code would bill that key, not the subscription
   };
 }
 

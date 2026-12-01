@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.149
+
+### Fixed
+- **Claude Code (subscription) in another editor profile.** SessionLens started `claude` with the editor's own
+  environment, so in a VS Code profile whose Claude Code signs in to another account (`CLAUDE_CONFIG_DIR` in
+  `claudeCode.environmentVariables`, say a work account in `~/.claude-work`) the reviews, the suggested verdicts and
+  **Check Claude Code** still used the personal account in `~/.claude`. It now starts `claude` with the variables of that
+  setting, from your user or profile settings only (a project's `.vscode/settings.json` cannot set them). The transcript
+  dialog opens that configuration's sessions first, too.
+
 ## 0.1.148
 
 ### Added
