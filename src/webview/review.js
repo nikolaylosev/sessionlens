@@ -544,7 +544,7 @@ export function renderReview() {
           const ai = f.source === "ai",
             sp = f.source === "spec",
             src = f.source || "formal";
-          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${f.seq >= 0 ? ` · <a href="#e${esc(f.seq)}">seq ${esc(f.seq)}</a>` : ""}</div>
+          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${f.seq >= 0 ? ` · <a href="#e${esc(f.seq)}">seq ${esc(f.seq)}</a>` : ""}</div>${sgHtml(s, k, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><input class="note" placeholder="${T("ph_note")}" value="${esc(vd.note || "")}"></div></div>`;
         })
         .join("")
@@ -555,20 +555,44 @@ export function renderReview() {
     d.querySelector(".v-fp").addEventListener("click", () => setVerdict(k, "fp", d.querySelector(".note").value));
     d.querySelector(".v-later").addEventListener("click", () => setVerdict(k, "later", d.querySelector(".note").value));
     d.querySelector(".note").addEventListener("change", (e) => {
-      if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, e.target.value);
+      if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, e.target.value, fromOf(s.verdicts[k]));
     });
+    // a model's variants (exp/verdict-suggest): picking one shows its reason; Use takes it as the verdict
+    const pick = d.querySelector(".sg-pick");
+    if (pick) {
+      const sg = LensSuggest.itemFor(s, k);
+      const isUsed = (i) => {
+        const vd = s.verdicts[k];
+        return !!vd && vd.by === "suggestion" && vd.variant === i;
+      };
+      pick.addEventListener("change", () => {
+        const i = Number(pick.value);
+        d.querySelector(".sg-why").innerHTML = sgWhy(sg.variants[i]);
+        d.querySelector(".sg-use").textContent = isUsed(i) ? T("sg_used") : T("sg_use");
+      });
+      d.querySelector(".sg-use").addEventListener("click", () => {
+        const i = Number(pick.value),
+          x = sg.variants[i],
+          vd = s.verdicts[k];
+        // the person's own note stays; one taken with another variant gives way to this one's
+        const typed = d.querySelector(".note").value.trim();
+        const own = typed && !(vd && vd.by === "suggestion");
+        setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: (s.suggest && s.suggest.model) || "" });
+      });
+    }
   });
-  fl.querySelectorAll("a[href^='#e']").forEach((a) =>
-    a.addEventListener("click", (e) => {
-      e.preventDefault();
-      const t = document.getElementById(a.getAttribute("href").slice(1));
-      if (t) {
-        t.closest("details").open = true;
-        t.scrollIntoView({ block: "center" });
-        t.classList.add("flag");
-      }
-    }),
-  );
+  // a step's link, in a finding or in a suggestion's reason (shown again when another variant is picked): one handler
+  fl.onclick = (e) => {
+    const a = /** @type {HTMLElement} */ (e.target).closest && /** @type {HTMLElement} */ (e.target).closest("a[href^='#e']");
+    if (!a) return;
+    e.preventDefault();
+    const t = document.getElementById(a.getAttribute("href").slice(1));
+    if (t) {
+      t.closest("details").open = true;
+      t.scrollIntoView({ block: "center" });
+      t.classList.add("flag");
+    }
+  };
   renderRaw(s);
   const dr = s.dropped || [];
   const dups = dr.filter((f) => f.duplicate).length;
@@ -697,8 +721,39 @@ export function renderCoverage(s) {
     .join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;
 }
 
-export async function setVerdict(k, v, note) {
-  const vd = { v, note: note || "", at: new Date().toISOString() };
+/* The suggestion for a finding (exp/verdict-suggest): its variants in a list, the picked one's reason and quote under it,
+   and Use. Shown first: the variant the verdict was taken from, else the model's first. */
+const sgButtons = () => ({ ok: T("btn_ok"), fp: T("btn_fp"), later: T("btn_later") });
+function sgWhy(x) {
+  const at = x.seq >= 0 ? `<a href="#e${esc(x.seq)}">seq ${esc(x.seq)}</a>` : esc(T("sg_final"));
+  const quote = x.quote ? ` · «${esc(x.quote)}» · ${at}${x.found ? "" : ` <span class="warn">${esc(T("sg_not_found"))}</span>`}` : "";
+  return esc(x.reason) + quote;
+}
+function sgHtml(s, k, vd) {
+  const sg = LensSuggest.itemFor(s, k);
+  if (!sg) return "";
+  const b = sgButtons();
+  const at = vd && vd.by === "suggestion" && Number.isInteger(vd.variant) && sg.variants[vd.variant] ? vd.variant : 0;
+  const used = !!vd && vd.by === "suggestion" && vd.variant === at;
+  const options = sg.variants
+    .map((x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc(b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`)
+    .join("");
+  return (
+    `<div class="sg"><span class="sg-l" title="${esc(T("sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span>` +
+    `<select class="sg-pick">${options}</select><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button>` +
+    `<div class="sg-why">${sgWhy(sg.variants[at])}</div></div>`
+  );
+}
+// what a verdict taken from a suggestion keeps when its note is edited
+const fromOf = (vd) => (vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null);
+
+/* from: the suggested variant the verdict is taken from ({ variant, model }), or none when the person decides alone;
+   then the verdict is by "suggestion", which Lens.calibrates leaves out of calibration */
+export async function setVerdict(k, v, note, from) {
+  const vd = Object.assign(
+    { v, note: note || "", at: new Date().toISOString() },
+    from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {},
+  );
   let before = null,
     f = null;
   await updateSession(state.current, (s) => {

@@ -32,6 +32,7 @@ const SCRIPT_FILES = [
   "analyze.js",
   "report.js",
   "ai.js",
+  "suggest.js",
   "segment.js",
   "dialogs.js",
   "demo-session.js",

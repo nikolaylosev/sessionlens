@@ -74,6 +74,8 @@ function readVerdicts(paths, cwd) {
       if (!r || !r.check || !r.message) continue;
       const raw = r.verdict && (r.verdict.v || r.verdict);
       if (raw !== "ok" && raw !== "fp") continue; // what the panel gives; anything else is no verdict
+      // taken from a model's suggestion (exp/verdict-suggest): the person's verdict, but no calibration (Lens.calibrates)
+      if (r.by === "suggestion") continue;
       const source = r.source || "external";
       // a finding as the panel keys its verdict (Lens.fkey): check, step, the start of its text, in its session
       const key = [r.check, source, r.session || "", r.seq ?? "", String(r.message).slice(0, 40)].join("|");

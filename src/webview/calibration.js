@@ -840,6 +840,8 @@ export async function exportVerdicts() {
             verdict: vd.v,
             note: vd.note,
             at: vd.at,
+            // taken from a model's suggestion (exp/verdict-suggest): the CLI's --verdicts does not calibrate with it either
+            ...(vd.by ? { by: vd.by } : {}),
             ...(hidden.has(f) ? { hidden: true } : {}),
           });
       }
@@ -884,7 +886,13 @@ export async function importVerdicts(text) {
     if (s && f && v) {
       const k = fkey(f);
       if (!s.verdicts[k]) {
-        s.verdicts[k] = { v, note: r.note || (r.verdict && r.verdict.note) || "", at: r.at || new Date().toISOString(), imported: true };
+        s.verdicts[k] = {
+          v,
+          note: r.note || (r.verdict && r.verdict.note) || "",
+          at: r.at || new Date().toISOString(),
+          imported: true,
+          ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
+        };
         (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
         merged++;
       }
@@ -896,6 +904,7 @@ export async function importVerdicts(text) {
         session: r.session,
         source: r.source || "external",
         verdict: v,
+        ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
       };
       if (known.has(extKey(row))) {
         dup++;

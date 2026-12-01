@@ -421,6 +421,17 @@ Walk-through:
   verdict, and the PR report lists it under "No verdict" with its note. An exported `verdicts.json` keeps it; an
   import and the CLI's `--verdicts` read it as no verdict. A rule's evidence names a finding's step, or quotes a
   finding that has none (the model's, `seq -1`: `LensRules.where`).
+- **A verdict taken from a suggestion does not calibrate** (`Lens.calibrates`, exp/verdict-suggest). A model's variants
+  of a verdict for a finding are kept on the session as `s.suggest` (`media/suggest.js`: `fromAnswer`, `itemFor`); the
+  finding's card lists them, and **Use** saves the picked one as the person's verdict with `by: "suggestion"`, the
+  variant's number and the model (`setVerdict(k, v, note, from)` in `src/webview/review.js`). It decides the finding,
+  counts as confirmed for the rules and the skill, and goes to an orchestrator's `get_report` as any verdict, but
+  `sessionSummary` counts it in no check's `ok`/`fp`: otherwise the checks would be calibrated by the model's answers,
+  and a measurement of the suggestions against the person's verdicts would compare the model with itself. An exported
+  `verdicts.json` row keeps `by`; the panel's import keeps it on the verdict and on an external row
+  (`calibStatsBySource()` skips it), and the CLI's `--verdicts` skips the row. Editing the note keeps `by`; a verdict
+  button drops it. A variant's quote is checked against the step it names (`quoteFound`); one the session does not
+  have is shown as such.
 - **What the UI shows** (since v0.1.112): the Calibration table has one row per check and source, with the
   status `calibrate()` really applies (`Lens.isCalibrated(check, source)`; "not calibrated" with the reason
   as a tooltip for the model, the facts of the spec, imported findings and a `calibrate: false` check; "on by hand" for an off pair the

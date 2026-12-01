@@ -5705,6 +5705,11 @@
      them as from confirmed ones. It counts for nothing (calibration, rules, a skill, the report's lists) and leaves the
      finding under "no verdict". */
   const decided = (vd) => !!vd && (vd.v === "ok" || vd.v === "fp");
+  /* A verdict that calibrates a check: True or False the person gave on their own. One taken from a model's suggestion
+     (by "suggestion", exp/verdict-suggest) is still the person's verdict for the review, the rules and the orchestrator,
+     but not for calibration: otherwise the checks would be calibrated by the model's answers, and a later measurement
+     of the suggestions against the person's verdicts would compare the model with itself. */
+  const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
   function sessionSummary(s) {
     const findings = Array.isArray(s.findings) ? s.findings : [],
       verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
@@ -5717,7 +5722,7 @@
         src = f.source || "formal";
       for (const x of [(checkStats[f.check] = checkStats[f.check] || { total: 0, ok: 0, fp: 0 }), (per[src] = per[src] || { total: 0, ok: 0, fp: 0 })]) {
         x.total++;
-        if (vd && (vd.v === "ok" || vd.v === "fp")) x[vd.v]++;
+        if (calibrates(vd)) x[vd.v]++;
       }
     };
     for (const f of findings) {
@@ -5940,6 +5945,7 @@
     otherName,
     sessionSummary,
     decided,
+    calibrates,
     profileInfo,
     isValidated,
     VALIDATED_PROFILES,

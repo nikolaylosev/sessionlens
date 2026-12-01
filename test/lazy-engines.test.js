@@ -58,6 +58,7 @@ test("the page lists only the core scripts; extension.js hands over every engine
     "analyze.js", // the analysis of a session, shared with the CLI (phase 11)
     "report.js", // the Report .json, shared with the CLI
     "ai.js",
+    "suggest.js", // the verdict suggestions (exp/verdict-suggest)
     "segment.js",
     "dialogs.js",
     "demo-session.js", // 0.1.110: the "Try a demo session" transcript, a few KB of text

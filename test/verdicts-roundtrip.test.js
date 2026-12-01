@@ -114,3 +114,44 @@ test("an imported verdict lands on a finding an off check hides, in the session 
   );
   p.close();
 });
+
+test("a verdict taken from a suggestion keeps its source through Export and Import (exp/verdict-suggest)", async () => {
+  // exported: by "suggestion" on its row
+  const s = session();
+  const shownKey = Lens.fkey(s.findings[0]);
+  s.verdicts[shownKey] = { v: "ok", note: "taken", at, by: "suggestion", variant: 1, model: "sonnet" };
+  const { p } = await host([s]);
+  p.document.querySelector("#export-verdicts").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await until(() => p.sent.some((m) => m.type === "save:file"));
+  const rows = JSON.parse(p.sent.find((m) => m.type === "save:file").payload.content);
+  assert.deepEqual(
+    rows.map((r) => [r.verdict, r.by]).sort(),
+    [
+      ["fp", undefined],
+      ["ok", "suggestion"],
+    ].sort(),
+  );
+  p.close();
+  // imported into a session without verdicts: merged with its source; a row that matches nothing stays external with it
+  const { dir, p: q } = await host([session(false)]);
+  const shown = session().findings[0];
+  const back = [
+    { session: "round trip", check: shown.check, source: "formal", message: shown.message, verdict: "ok", by: "suggestion" },
+    { session: "elsewhere", check: "weak_assert", source: "formal", message: "e2e/b.spec.ts: weak assert", verdict: "fp", by: "suggestion" },
+  ];
+  assert.match(await importFile(q, back), /verdicts merged: 1, external findings added: 1$/);
+  assert.equal(external(q)[0].by, "suggestion");
+  const st = createStore({ dir: path.join(dir, "sessions") });
+  await st.open();
+  const vd = (await st.get("rt1")).session.verdicts[Lens.fkey(shown)];
+  assert.deepEqual([vd.v, vd.by], ["ok", "suggestion"]);
+  // and the Calibration table counts neither as confirmed or false
+  q.document.querySelector('.tab[data-view="calib"]').dispatchEvent(new q.window.MouseEvent("click", { bubbles: true }));
+  await q.idle();
+  const row = (check) =>
+    [...q.document.querySelectorAll("#precision tr")].map((tr) => [...tr.children].map((td) => td.textContent)).find((r) => r[0] === check);
+  assert.deepEqual(row("weak_assert").slice(2, 5), ["1", "0", "0"], "the external row: counted, neither confirmed nor false");
+  assert.deepEqual(row(shown.check).slice(2, 5), ["1", "0", "0"], "the merged verdict: the same");
+  assert.deepEqual(q.errors, []);
+  q.close();
+});
