@@ -49,7 +49,7 @@ test("a subagent's file alone: its reports are the agent's messages, the main ag
   assert.deepEqual(
     ev.map((e) => [e.seq, e.kind, e.from || "", e.tool || ""]),
     [
-      [0, "user", "", ""],
+      [0, "user", "main-agent", ""], // the main agent's prompt (0.1.148)
       [1, "message", "", ""],
       [2, "user", "coordinator", ""],
       [3, "write", "", "Write"],

@@ -89,6 +89,50 @@ test("materials: the person's messages whole, the specification, the steps, the 
   assert.ok(early.text.includes("### tests/cart.spec.ts after step 2\n"));
 });
 
+test("materials: in a subagent's session the main agent's prompt and messages are said to be its, not the person's (0.1.148)", () => {
+  // the person's own session: no label, no note
+  const own = LensSuggest.materials(session(), FINDINGS).text;
+  assert.ok(own.includes("## The person's messages (full text)\n\n### Step 0\n"));
+  assert.ok(own.includes("#0 user: (the person's message, above)"));
+  assert.ok(!own.includes("main agent"));
+  // a subagent's file alone, as the import marks it
+  const s = session();
+  s.events = [
+    Object.assign({}, EVENTS[0], { from: "main-agent" }),
+    ...EVENTS.slice(1, 3),
+    { seq: 3, kind: "user", text: "The plan is approved, go on.", from: "coordinator" },
+    ...EVENTS.slice(3).map((e) => Object.assign({}, e, { seq: e.seq + 1 })),
+  ];
+  const t = LensSuggest.materials(s, FINDINGS).text;
+  assert.ok(t.includes("## The messages the agent got (full text)"));
+  assert.ok(t.includes("What the main agent allowed or approved is the main agent's decision, not the person's."));
+  assert.ok(t.includes("### Step 0 (the main agent's prompt to the subagent)"));
+  assert.ok(t.includes("### Step 3 (the main agent's message while the subagent worked)\n\n```text\nThe plan is approved, go on."));
+  assert.ok(t.includes("#0 user: (the main agent's prompt to the subagent, above)"));
+  assert.ok(t.includes("#3 user: (the main agent's message while the subagent worked, above)"));
+  assert.ok(!t.includes("The person's messages"));
+  // only the coordinator's message marked (a session imported with 0.1.147): still a subagent's
+  s.events[0] = EVENTS[0];
+  const mixed = LensSuggest.materials(s, FINDINGS).text;
+  assert.ok(mixed.includes("### Step 0 (the person's message)"));
+  assert.ok(mixed.includes("## The messages the agent got (full text)"));
+});
+
+test("the import marks a subagent's file alone: the prompt is the main agent's; the person's own session has no mark", () => {
+  const J = JSON.stringify;
+  const side = { isSidechain: true, agentId: "a1" };
+  const sub = [J({ type: "user", ...side, message: { role: "user", content: "Read docs/brief.md and do it." } })].join("\n");
+  assert.deepEqual(
+    Lens.importAny(sub, Lens.profile("qa-ts")).map((e) => [e.kind, e.from]),
+    [["user", "main-agent"]],
+  );
+  const own = J({ type: "user", message: { role: "user", content: "Write the tests." } });
+  assert.deepEqual(
+    Lens.importAny(own, Lens.profile("qa-ts")).map((e) => [e.kind, e.from]),
+    [["user", undefined]],
+  );
+});
+
 test("materials: a session too long loses the versions of a step first, then the largest last versions; the findings stay", () => {
   const big = (seq, file, n) => ({ seq, kind: "write", file, new_content: "x".repeat(n) });
   const s = {

@@ -2679,6 +2679,7 @@ var require_lens = __commonJS({
               if (!text2) continue;
               const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text: text2 }));
               if (coord != null) r.from = "coordinator";
+              else if (role === "user" && rec.isSidechain === true) r.from = "main-agent";
               if (r.kind === "user") delete thoughts[""];
               if (r.kind === "user" && !agent) named.push(text2);
               if (r.kind === "message") attachCodeFromText(r);

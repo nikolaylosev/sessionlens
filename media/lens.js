@@ -1699,7 +1699,10 @@
           const text = coord != null ? coord : role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
           if (!text) continue;
           const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text }));
+          /* a subagent's file alone: its prompt is the main agent's too, written for the person's task (0.1.148; the
+             materials of suggested verdicts say whose a message is) */
           if (coord != null) r.from = "coordinator";
+          else if (role === "user" && rec.isSidechain === true) r.from = "main-agent";
           if (r.kind === "user") delete thoughts[""]; // reasoning the person's message cut off belongs to no later step
           if (r.kind === "user" && !agent) named.push(text);
           if (r.kind === "message") attachCodeFromText(r);

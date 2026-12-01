@@ -440,6 +440,9 @@ Walk-through:
   under the finding's key (`s.suggest.items`) and move with it as verdicts do (`carryVerdicts`, `carryKeys`, 0.1.148):
   to the finding of the same check and step reworded, or of the same check and wording on another step, a variant
   whose quote was on the finding's own step then naming its new step. Import again's trial analysis works on a copy.
+  In a subagent's session (a step marked `from: "main-agent"` or `"coordinator"`, 0.1.148) the materials call those
+  messages the main agent's prompt and its messages while the subagent worked, and say that what the main agent
+  approved is its decision, not the person's.
 - **What the UI shows** (since v0.1.112): the Calibration table has one row per check and source, with the
   status `calibrate()` really applies (`Lens.isCalibrated(check, source)`; "not calibrated" with the reason
   as a tooltip for the model, the facts of the spec, imported findings and a `calibrate: false` check; "on by hand" for an off pair the
