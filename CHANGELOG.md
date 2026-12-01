@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.147
+
+### Fixed
+- **A subagent's report and the messages it got are read.** A subagent that Claude Code runs in the background hands
+  its report to the main agent with a tool call, `SubagentHandback`, and gets the main agent's messages while it works
+  as Claude Code's own records. In its log, the one an orchestrator gives `sessionlens mcp`, the report was a tool step
+  and the messages were dropped: the Transcript had neither the plan the subagent reported nor the main agent's
+  approval of it, and the review said "Code written without a plan". Now the report is the agent's message and the
+  main agent's message is the task giver's, as its first prompt is. Such a message only answers the agent's
+  questions, so the requirements it names do not narrow the task: in the owner's run it named one of twenty, and the
+  other nineteen would not have been checked. A session imported before asks to be imported again.
+
 ## 0.1.146
 
 ### Added
