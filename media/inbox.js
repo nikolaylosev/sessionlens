@@ -178,7 +178,54 @@ function stateOf(/** @type {string} */ home, /** @type {string} */ id) {
   return null;
 }
 
+/* ~/.sessionlens/inbox/suggest/<id>.json (0.1.148, path B): the verdicts an orchestrator suggests for the findings of
+   an item it handed over (suggest_verdicts), { schema, id, at, findings: [{ key, confidence?, variants }] }. A later
+   call replaces it. The editor that has the session takes it into the session's suggestions and removes it. */
+const SUGGEST = "sessionlens/inbox-suggest@1";
+const suggestDir = (/** @type {string} */ home) => path.join(inboxDir(home), "suggest");
+function putSuggestions(/** @type {string} */ home, /** @type {string} */ id, /** @type {any[]} */ findings) {
+  if (!validId(id)) throw new Error("no such inbox id");
+  const file = path.join(suggestDir(home), id + ".json");
+  writeAtomic(file, JSON.stringify({ schema: SUGGEST, id, at: new Date().toISOString(), findings }));
+  return file;
+}
+// what is waiting: [{ id, body, file }]; a file that cannot be read is removed
+function pendingSuggestions(/** @type {string} */ home) {
+  const out = [];
+  let names = [];
+  try {
+    names = fs.readdirSync(suggestDir(home));
+  } catch {
+    return out;
+  }
+  for (const n of names.sort()) {
+    const m = /^([a-z0-9-]+)\.json$/.exec(n);
+    if (!m || !validId(m[1])) continue;
+    const file = path.join(suggestDir(home), n);
+    let body = null;
+    try {
+      body = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      body = null;
+    }
+    if (!body || body.schema !== SUGGEST || body.id !== m[1] || !Array.isArray(body.findings)) {
+      try {
+        fs.rmSync(file, { force: true });
+      } catch {
+        /* gone */
+      }
+      continue;
+    }
+    out.push({ id: m[1], body, file });
+  }
+  return out;
+}
+
 module.exports = {
+  putSuggestions,
+  pendingSuggestions,
+  suggestDir,
+  SUGGEST,
   inboxDir,
   verdictsDir,
   resultsDir,

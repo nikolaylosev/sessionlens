@@ -2101,7 +2101,7 @@ ${en.raw}`).join("\n\n\n");
       try {
         const r = await LensAI.suggest(s, state.settings, void 0, { rules: LensRules.book(state.ruleOverrides) });
         await updateSession(sid, (cur) => {
-          cur.suggest = r.suggest;
+          cur.suggest = LensSuggest.merge(cur.suggest || null, r.suggest);
           cur.sg_raw = r.raw;
         });
         devLog("suggest", {
@@ -2329,13 +2329,19 @@ ${en.raw}`).join("\n\n\n");
     $("#ai-status").textContent = s.ai_at ? T("ai_last", { at: s.ai_at.slice(0, 16).replace("T", " ") }) + (s.ai_truncated ? T("ai_truncated") : "") + (s.ai_partial ? " · " + s.ai_partial : "") + (s.ai_verify_error ? " · " + s.ai_verify_error : "") : "";
     $("#ai-verify-again").hidden = !s.ai_verify_error;
     $("#sg-row").hidden = !s.findings.length;
-    $("#sg-status").textContent = s.suggest ? T("sg_status", {
-      n: Object.keys(s.suggest.items || {}).length,
-      total: s.findings.length,
-      m: s.suggest.model || "?",
-      at: String(s.suggest.at || "").slice(0, 16).replace("T", " "),
-      cut: s.suggest.truncated ? T("sg_cut") : ""
-    }) : "";
+    const when = (t) => String(t || "").slice(0, 16).replace("T", " ");
+    const keys = new Set([...s.findings || [], ...s.calibHidden || []].map(fkey));
+    const covered = (by) => Object.entries(s.suggest && s.suggest.items || {}).filter(([k, it]) => keys.has(k) && (it.variants || []).some((v2) => by ? v2.by === by : !v2.by)).length;
+    $("#sg-status").textContent = s.suggest ? [
+      s.suggest.model ? T("sg_status", {
+        n: covered(""),
+        total: s.findings.length,
+        m: s.suggest.model,
+        at: when(s.suggest.at),
+        cut: s.suggest.truncated ? T("sg_cut") : ""
+      }) : "",
+      s.suggest.orchestrator ? T("sg_status_orch", { n: covered("orchestrator"), total: s.findings.length, at: when(s.suggest.orchestrator.at) }) : ""
+    ].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase()) : "";
     $("#lint-note").textContent = s.lintNote || "";
     $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
     $("#mark-reviewed").classList.toggle("on", !!s.reviewed);
@@ -2415,7 +2421,7 @@ ${en.raw}`).join("\n\n\n");
           const i = Number(pick.value), x = sg.variants[i], vd = s.verdicts[k];
           const typed = d.querySelector(".note").value.trim();
           const own = typed && !(vd && vd.by === "suggestion");
-          setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: s.suggest && s.suggest.model || "" });
+          setVerdict(k, x.v, own ? typed : x.note, { variant: i, model: x.by === "orchestrator" ? "orchestrator" : s.suggest && s.suggest.model || "" });
         });
       }
     });
@@ -2525,8 +2531,10 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const b = sgButtons();
     const at = vd && vd.by === "suggestion" && Number.isInteger(vd.variant) && sg.variants[vd.variant] ? vd.variant : 0;
     const used = !!vd && vd.by === "suggestion" && vd.variant === at;
-    const options = sg.variants.map((x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc(b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`).join("");
-    return `<div class="sg"><span class="sg-l" title="${esc(T("sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span><select class="sg-pick">${options}</select><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button><div class="sg-why">${sgWhy(sg.variants[at])}</div></div>`;
+    const options = sg.variants.map(
+      (x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`
+    ).join("");
+    return `<div class="sg"><span class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span><select class="sg-pick">${options}</select><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button><div class="sg-why">${sgWhy(sg.variants[at])}</div></div>`;
   }
   var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null;
   async function setVerdict(k, v, note, from) {

@@ -156,7 +156,8 @@ media/                everything the webview loads (also required by Node tests)
   claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
   inbox.js            exp/mcp: ~/.sessionlens/inbox/ (sessions sessionlens mcp hands to the panel, taken by a rename)
                       and ~/.sessionlens/verdicts/<editor>.json (the verdicts' counts), inbox/results/<id>.json
-                      (what became of a session, for get_report); Node only, host and CLI
+                      (what became of a session, for get_report), inbox/suggest/<id>.json (the orchestrator's
+                      suggested verdicts, suggest_verdicts, 0.1.148); Node only, host and CLI
   ai.js               model review: providers table, prompts, tasks, verify, queue
   segment.js          model-based segmentation of a session
   dialogs.js          in-page dialogs (the webview has no modal dialogs)

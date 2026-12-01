@@ -13,6 +13,7 @@ const I18N = require("./media/i18n.js");
 const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
+const LensSuggest = require("./media/suggest.js"); // the orchestrator's suggested verdicts into a session (0.1.148)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
 const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
@@ -2249,6 +2250,7 @@ async function takeInboxNow(why) {
       host.log(`inbox: ${t.id} could not be imported and is kept as ${t.id}.bad: ${String((e && e.message) || e)}`);
     }
   }
+  await takeSuggestions(why);
   if (!made.length) return made;
   broadcastRefresh(null, { scope: "index" });
   if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -2268,6 +2270,47 @@ async function takeInboxNow(why) {
     () => {},
   );
   return made;
+}
+/* 0.1.148, path B: the verdicts an orchestrator suggested (suggest_verdicts, inbox/suggest/<id>.json) into the session
+   of its inbox item, next to a model's (LensSuggest.fromKeys, merge): only by the editor that took the item, so VS Code
+   and Cursor open at once do not race. A session not taken yet keeps the file; one deleted, or gone, drops it. */
+async function takeSuggestions(why) {
+  const home = inboxHome();
+  for (const w of Inbox.pendingSuggestions(home)) {
+    const at = Inbox.stateOf(home, w.id);
+    if (at && at.state === "waiting") continue;
+    if (at && at.result && at.result.editor && at.result.editor !== editorTag()) continue; // the other editor's
+    const id = at && at.state !== "deleted" ? await sessionOfInbox(w.id) : null;
+    if (!id) {
+      fs.rmSync(w.file, { force: true });
+      host.log(`inbox: suggestions for ${w.id}, whose session is not here, dropped`);
+      continue;
+    }
+    let n = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await host.store.get(id);
+      if (!r) break;
+      const items = LensSuggest.fromKeys(w.body.findings, r.session.events || []);
+      n = Object.keys(items).length;
+      r.session.suggest = LensSuggest.merge(r.session.suggest || null, { at: String(w.body.at || ""), items }, "orchestrator");
+      const put = await host.store.put(r.session, { baseRev: r.rev });
+      if (put.ok) {
+        broadcastRefresh(null, { scope: "session", sessionId: id, meta: put.meta });
+        break;
+      }
+    }
+    fs.rmSync(w.file, { force: true });
+    host.log(`inbox: the orchestrator's suggestions for ${n} finding(s) of "${(host.store.meta(id) || {}).name || id}" (${why})`);
+  }
+}
+// the session that came from inbox item `inboxId`: the group From orchestrator first, then the others (moved by hand)
+async function sessionOfInbox(inboxId) {
+  const metas = host.store.list();
+  for (const m of [...metas.filter((x) => x.group === INBOX_GROUP), ...metas.filter((x) => x.group !== INBOX_GROUP)]) {
+    const r = await host.store.get(m.id).catch(() => null);
+    if (r && r.session && r.session.inbox && r.session.inbox.id === inboxId) return m.id;
+  }
+  return null;
 }
 // as the sidebar's importText builds a session, without its analysis (the page's, see above)
 function sessionFromInbox(item) {

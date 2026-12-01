@@ -286,6 +286,10 @@
       ph_note: "comment",
       sg_label: "Suggested",
       sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
+      sg_label_hint_orch:
+        "Variants of a verdict for this finding: the orchestrator's first (the agent that gave the task), then a model's ({m}). Read the reason and the quote: the decision is yours.",
+      sg_by_orch: "Orchestrator",
+      sg_status_orch: "the orchestrator's for {n} of {total} {total|finding|findings} · {at}",
       sg_use: "Use",
       sg_used: "Used",
       sg_use_hint:

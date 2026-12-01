@@ -85,7 +85,8 @@ function actionOf(f, stats) {
 const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
 Each finding has an action. block: do not accept the work as it is; its who says what to do. who "worker": the test is one of a requirement of the specification you gave (requirement names it), so return the work to the agent. who "person": nothing says whether the test was needed, so hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
 When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.
-When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note.`;
+When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note.
+You can tell the person what you make of the findings with suggest_verdicts: per finding (its key), a verdict you suggest and why, with a quote from the session. You know the task and what you told the agent; the person sees your suggestions under the findings and decides.`;
 
 const TOOLS = [
   {
@@ -130,6 +131,54 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "suggest_verdicts",
+    title: "Suggest verdicts to the person",
+    description:
+      "For a session handed to the panel (toPanel): your suggested verdicts on its findings, by each finding's key. Take the keys from get_report once its state is open: they are the panel's own; submit_session's are the same unless the person's editor reviews with other settings (its linter, its rules). The person sees them under the finding, marked as yours, next to any a model suggested, and takes one with Use or decides alone. Up to 3 variants per finding, the most likely first: verdict confirm (the finding is right), false (the facts contradict it, or the task or an approved plan allowed it) or later (a person must decide something first); reason, one sentence; evidence, the step and an exact quote from the session; note, a draft of the person's note. A later call replaces your earlier suggestions for that session.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "The id from submit_session's panel.inbox" },
+        findings: {
+          type: "array",
+          description: "One entry per finding you have a view on",
+          items: {
+            type: "object",
+            properties: {
+              key: { type: "string", description: "The finding's key, as submit_session or get_report gave it" },
+              confidence: { type: "number", minimum: 0, maximum: 1, description: "How sure you are of the first variant" },
+              variants: {
+                type: "array",
+                minItems: 1,
+                maxItems: 3,
+                items: {
+                  type: "object",
+                  properties: {
+                    verdict: { type: "string", enum: ["confirm", "false", "later"] },
+                    reason: { type: "string", description: "One sentence, plain words" },
+                    evidence: {
+                      type: "object",
+                      properties: {
+                        seq: { type: "integer", description: "The step the quote is from; -1 for a file's final version" },
+                        quote: { type: "string", description: "Copied exactly, at most 200 characters" },
+                      },
+                    },
+                    note: { type: "string", description: "A draft of the person's note" },
+                  },
+                  required: ["verdict", "reason"],
+                },
+              },
+            },
+            required: ["key", "variants"],
+          },
+        },
+      },
+      required: ["id", "findings"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: "rules",
@@ -199,6 +248,8 @@ function createServer(opts) {
     const pr = precisionOf(f, stats);
     const action = actionOf(f, stats);
     return {
+      // the finding's key, for suggest_verdicts (0.1.148): the panel's own, from its check, step and wording
+      key: Lens.fkey(f),
       check: f.check,
       severity: f.severity,
       seq: f.seq,
@@ -414,7 +465,52 @@ function createServer(opts) {
     };
   }
 
-  const handlers = { submit_session: submitSession, get_report: getReport, rules };
+  /* suggest_verdicts (0.1.148, path B): the orchestrator's suggested verdicts for a session it handed to the panel, to
+     ~/.sessionlens/inbox/suggest/<id>.json (media/inbox.js); the editor that has the session takes them into it. */
+  const VERDICTS = ["confirm", "false", "later"];
+  function suggestVerdicts(a) {
+    const id = str(a, "id");
+    const at = Inbox.stateOf(home, id);
+    if (!at) throw new ToolError(`no session was handed to the panel with id ${JSON.stringify(id)}`);
+    if (at.state === "deleted") throw new ToolError("the person deleted that session from the panel");
+    if (at.state === "bad") throw new ToolError(`the editor could not import session ${id}`);
+    const list = a.findings;
+    if (!Array.isArray(list) || !list.length || list.length > 500) throw new ToolError("findings: 1 to 500 entries");
+    const findings = list.map((f, i) => {
+      const where = `findings[${i}]`;
+      if (!f || typeof f !== "object" || typeof f.key !== "string" || !f.key.trim() || f.key.length > 500)
+        throw new ToolError(`${where}.key: the finding's key`);
+      if (!Array.isArray(f.variants) || !f.variants.length || f.variants.length > 3) throw new ToolError(`${where}.variants: 1 to 3`);
+      const variants = f.variants.map((v, j) => {
+        if (!v || typeof v !== "object" || !VERDICTS.includes(v.verdict)) throw new ToolError(`${where}.variants[${j}].verdict: confirm, false or later`);
+        if (typeof v.reason !== "string" || !v.reason.trim()) throw new ToolError(`${where}.variants[${j}].reason: one sentence`);
+        const ev = v.evidence && typeof v.evidence === "object" ? v.evidence : {};
+        return {
+          verdict: v.verdict,
+          reason: v.reason.slice(0, 2000),
+          evidence: { seq: Number.isInteger(ev.seq) ? ev.seq : -1, quote: typeof ev.quote === "string" ? ev.quote.slice(0, 2000) : "" },
+          note: typeof v.note === "string" ? v.note.slice(0, 4000) : "",
+        };
+      });
+      const c = Number(f.confidence);
+      return { key: f.key, ...(f.confidence != null && Number.isFinite(c) ? { confidence: c } : {}), variants };
+    });
+    Inbox.putSuggestions(home, id, findings);
+    return {
+      schema: "sessionlens/mcp-suggest@1",
+      sessionlens: version,
+      id,
+      state: at.state,
+      findings: findings.length,
+      variants: findings.reduce((n, f) => n + f.variants.length, 0),
+      says:
+        at.state === "waiting"
+          ? "Kept until an editor takes the session; then the person sees them under its findings."
+          : "The person sees them under the findings once their editor picks them up (at once while it is open, else when it starts). A finding whose key the panel does not have is left out.",
+    };
+  }
+
+  const handlers = { submit_session: submitSession, get_report: getReport, suggest_verdicts: suggestVerdicts, rules };
 
   async function callTool(p) {
     const name = p && p.name;
