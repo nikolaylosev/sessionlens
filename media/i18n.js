@@ -201,6 +201,7 @@
       reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
       req_review: "=== REQUEST: review ({provider} / {model}) ===",
       req_verify: "=== REQUEST: verification ({provider} / {model}) ===",
+      req_suggest: "=== REQUEST: verdict suggestions ({provider} / {model}) ===",
       req_compress: "=== REQUEST: compress rules.md ({provider} / {model}) ===",
       req_generate_skill: "=== REQUEST: generate skill ({provider} / {model}) ===",
       resp: "=== RESPONSE ===",
@@ -291,6 +292,12 @@
         "Take this verdict, and its note when you have written none. You can edit the note afterwards. A verdict taken from a suggestion is yours for the review, the rules and an orchestrator, but does not calibrate the checks.",
       sg_final: "final code",
       sg_not_found: "the quote is not in the session",
+      sg_run: "Suggest verdicts (model)",
+      sg_wait: "asking the model for verdicts…",
+      sg_status: "Suggestions for {n} of {total} {total|finding|findings} · {m} · {at}{cut}",
+      sg_cut: " · some file versions left out, the session is long",
+      sg_no_findings: "There are no findings to suggest verdicts for.",
+      sg_unparsed: "The model's answer could not be read as suggestions, twice. With Debug on, the exchange is under the model dump.",
       empty_filter: "Nothing matches the filter.",
       empty_findings: "Formal checks found nothing. That doesn't mean the session is good — skim the timeline.",
       raw_error: "(last call failed)",
@@ -520,6 +527,8 @@
       p_compress_sub: "Turns the proposed {f} rules into one short numbered policy with ❌/✅ examples.",
       p_gen_skill: "Generate skill",
       p_gen_skill_sub: "Turns confirmed rules into an Agent Skill package (SKILL.md, references/rules.md and an optional check script).",
+      p_suggest: "Verdict suggestions",
+      p_suggest_sub: "One to three verdicts for each finding, with a quote from the session. The person picks one, or decides alone.",
       prompts_reset: "Reset to built-in",
       prompts_saved: "saved · used on the next run",
 
@@ -788,6 +797,8 @@
       cli_no_host_cursor: "The Cursor provider works only in the editor extension of SessionLens (VS Code, Cursor).",
       // 0.1.116: what each model call sends, on its button (README, "Your data")
       send_seg: "Sends to the model: the session's steps as numbered lines, up to the code limit in ⚙ Settings, with secrets masked.",
+      send_suggest:
+        "Sends to the model: the person's messages, the specification, every step in short (commands, the agent's reasoning and messages, the end of each output), the files the agent wrote, and the findings, with secrets masked. Not your verdicts or notes.",
       send_review:
         "Sends to the model: the specification, the regex findings, the test code the agent wrote (up to the code limit in ⚙ Settings) and a shortened transcript, with secrets masked. Verification sends the same plus the model's findings.",
       send_compress:
@@ -856,6 +867,7 @@
       st_task_compress: "Compress rules.md",
       st_task_skill: "Generate skill",
       st_task_skill_update: "Update a skill",
+      st_task_suggest: "Verdict suggestions",
       st_task_other: "Other",
       st_no_model: "unknown model",
       st_own_none: "No request to a model in this period.",

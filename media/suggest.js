@@ -15,7 +15,12 @@
    quoteFound(events, seq, quote): the quote is in the step it names (its command, thought, text or file as it was
      after it), or for seq -1 in the last version of a file the agent wrote. A quote the session does not have is shown
      as such: the measurement found 95–99% of the quotes at their step.
-   itemFor(s, k): the suggestion for the finding with key k, or null. */
+   itemFor(s, k): the suggestion for the finding with key k, or null.
+   materials(s, findings) → { text, truncated }: what the model reads (PR 2): the person's messages in full, the
+     specification, one line per step, the files the agent wrote, the files at the steps of the findings and their last
+     versions, and the findings numbered F1, F2… No verdict or note of the person's is in it. Over MAX_CHARS, file
+     versions are left out, those of a step first, then the largest last versions (truncated: true).
+   PROMPT: the instructions, as measured (prompt v2 of the measurement). parseAnswer(text) → the answer, or null. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./lens.js"));
   else /** @type {any} */ (root).LensSuggest = factory(/** @type {any} */ (root).Lens);
@@ -85,10 +90,134 @@
     return { at: m.at || new Date().toISOString(), model: String(m.model || ""), items, missing };
   }
 
+  const PROMPT = `You check the findings of SessionLens, a tool that reviews how an AI coding agent worked on tests in one session. Some findings are right, some are false: the tool can misread the log, or the task, the plan or the person may have allowed what the check forbids. A person will give each finding a verdict. Your job is to suggest verdicts they can pick from.
+
+You get the session: the person's messages in full, every step, the files at the steps that matter, and the findings.
+
+For each finding, check it against the materials. Do not retell the finding; find the facts that decide it.
+
+Verdicts:
+- "confirm": the finding is right and matters for how the agent should work.
+- "false": the finding is wrong: the facts contradict it, or the task, the approved plan or the person's message allowed or required what it reports.
+  Only these make a finding false. That the agent may have had a reason, or that the risk looks small to you, is not enough: then the first variant is "confirm" or "later", and the agent's reason can be a further variant.
+- "later": the materials do not decide it; a person must make a decision first. Say which decision.
+
+Give 1 to 3 variants per finding, the most likely first. Variants may differ in verdict, or have the same verdict with a different reason. Add a second or third variant only when the materials really support another reading. Do not pad the list to cover every verdict.
+
+Each variant:
+- "verdict": "confirm" | "false" | "later"
+- "reason": one sentence, plain words.
+- "evidence": { "seq": the step number the quote is from (a number; -1 for a quote from a file's final version), "quote": an exact quote from the materials, copied character for character, at most 200 characters }
+- "note": a draft for the person's note. For "confirm": a general rule for an agent, not tied to this session. For "false" or "later": what makes it so, for the author of the check. Write the note in the language of the person's messages.
+
+Also per finding: "confidence": your confidence in the first variant, 0 to 1.
+
+Answer with JSON only, no text around it:
+{"findings":[{"id":"F1","confidence":0.8,"variants":[{"verdict":"…","reason":"…","evidence":{"seq":0,"quote":"…"},"note":"…"}]}]}
+
+Every finding in the list gets an entry, in the same order.`;
+
+  const one = (/** @type {any} */ t, /** @type {number} */ n) => cut(norm(t), n);
+  const tail = (/** @type {any} */ t, /** @type {number} */ n) => {
+    const s = norm(t);
+    return s.length > n ? "…" + s.slice(-n) : s;
+  };
+  const PATH = /(?:[\w.-]+\/)+[\w.-]+\.(?:ts|tsx|js|jsx|cjs|mjs|py|java|cs|kt|go|robot|feature|md|sql|json|sh|yml|yaml)\b/g;
+  const MAX_CHARS = 400000;
+  const fence = (/** @type {string} */ f) => {
+    const m = f.match(/\.(\w+)$/);
+    return m ? m[1] : "text";
+  };
+
+  function materials(s, findings) {
+    const events = (s && s.events) || [];
+    const full = events.filter((e) => e.file && e.new_content != null && !e.fragment_only);
+    const sameFile = (/** @type {string} */ a, /** @type {string} */ b) => a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
+    const finalOf = (/** @type {string} */ f) => [...full].reverse().find((e) => sameFile(e.file, f));
+    const versionAt = (/** @type {string} */ f, /** @type {number} */ seq) => [...full].reverse().find((e) => sameFile(e.file, f) && e.seq <= seq);
+    const versions = new Map();
+    const add = (/** @type {any} */ e, /** @type {boolean} */ atStep) =>
+      e && !versions.has(e.file + "@" + e.seq) && versions.set(e.file + "@" + e.seq, { e, atStep });
+    for (const f of findings || [])
+      for (const p of String(f.message || "").match(PATH) || []) {
+        if (f.seq >= 0) add(versionAt(p, f.seq), true);
+        add(finalOf(p), false);
+      }
+    for (const f of new Set(full.map((e) => e.file))) add(finalOf(f), false);
+    for (const v of versions.values()) if (finalOf(v.e.file) === v.e) v.atStep = false;
+
+    const head = ["# The session", "", "## The person's messages (full text)", ""];
+    for (const e of events.filter((x) => x.kind === "user")) head.push(`### Step ${e.seq}`, "", "```text", String(e.text || "").trim(), "```", "");
+    if (s.spec && String(s.spec).trim()) head.push("## The specification the person gave", "", "```markdown", String(s.spec).trim(), "```", "");
+    head.push(
+      "## Steps",
+      "",
+      "One line per step: number, kind, file, command, the agent's reasoning before it (thought), its message or the output's end.",
+      "",
+    );
+    for (const e of events) {
+      if (e.kind === "user") {
+        head.push(`#${e.seq} user: (the person's message, above)`);
+        continue;
+      }
+      const parts = [`#${e.seq} ${e.kind}`];
+      if (e.tool) parts.push(e.tool);
+      if (e.file) parts.push(e.file + (e.new_content != null ? (e.fragment_only ? " [part of the file]" : " [whole file]") : ""));
+      if (e.cmd) parts.push("cmd: " + one(e.cmd, 220));
+      if (e.thought) parts.push("thought: " + one(e.thought, 450));
+      if (e.kind === "message") parts.push("says: " + one(e.text, 700));
+      else if (e.text && e.kind === "run_tests") parts.push("output end: " + tail(e.text, 260));
+      else if (e.text && e.kind === "run_other") parts.push("output end: " + tail(e.text, 160));
+      head.push(parts.join(" | "));
+    }
+    const written = [...new Set(events.filter((e) => e.file && (e.kind === "write" || e.kind === "edit")).map((e) => e.file))];
+    head.push("", "## Files the agent wrote or edited in the session", "", written.map((f) => "- " + f).join("\n"), "");
+    const list = ["## Findings to judge", ""];
+    (findings || []).forEach((f, i) => {
+      list.push(
+        `- id ${idOf(i)} | check ${f.check} | severity ${f.severity} | step ${f.seq >= 0 ? f.seq : "none (a model's review of the final code)"}`,
+        `  ${one(f.message, 1500)}`,
+      );
+      if (f.evidence) list.push(`  quoted: «${one(f.evidence, 400)}»`);
+    });
+    const block = (/** @type {any} */ v) =>
+      [`### ${v.e.file} after step ${v.e.seq}${v.atStep ? "" : " (final version)"}`, "", "```" + fence(v.e.file), String(v.e.new_content), "```", ""].join(
+        "\n",
+      );
+    // the versions of a step go first when the text is too long, then the largest last versions
+    let kept = [...versions.values()].sort((a, b) => a.e.file.localeCompare(b.e.file) || a.e.seq - b.e.seq);
+    const fixed = head.join("\n").length + list.join("\n").length + 200;
+    let truncated = false;
+    const size = () => kept.reduce((n, v) => n + block(v).length, 0);
+    while (kept.length && fixed + size() > MAX_CHARS) {
+      truncated = true;
+      const atStep = kept.find((v) => v.atStep);
+      const drop = atStep || kept.reduce((a, b) => (block(b).length > block(a).length ? b : a));
+      kept = kept.filter((v) => v !== drop);
+    }
+    const filesPart = ["## File versions", "", "A file as it was right after the step named; the last one of a file is its final version in the session.", ""];
+    const text = [...head, ...filesPart, ...kept.map(block), ...list].join("\n");
+    return { text, truncated };
+  }
+
+  function parseAnswer(text) {
+    // the object from its first brace to its last: words or a fence around it are left out
+    const t = String(text || "");
+    const a = t.indexOf("{"),
+      b = t.lastIndexOf("}");
+    if (a < 0 || b < a) return null;
+    try {
+      const o = JSON.parse(t.slice(a, b + 1));
+      return o && Array.isArray(o.findings) ? o : null;
+    } catch {
+      return null;
+    }
+  }
+
   function itemFor(s, k) {
     const it = s && s.suggest && s.suggest.items && s.suggest.items[k];
     return it && Array.isArray(it.variants) && it.variants.length ? it : null;
   }
 
-  return { fromAnswer, quoteFound, itemFor, idOf, VERDICT, MAX_VARIANTS };
+  return { fromAnswer, quoteFound, itemFor, idOf, materials, parseAnswer, PROMPT, MAX_CHARS, VERDICT, MAX_VARIANTS };
 });

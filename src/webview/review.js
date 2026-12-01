@@ -186,6 +186,49 @@ export function initReview() {
     }
     if (state.current === sid) btn.disabled = false;
   });
+  // verdict suggestions (exp/verdict-suggest): the model routed for "suggest" reads the session and its findings
+  $("#sg-run").addEventListener("click", async () => {
+    const sid = state.current,
+      s = curS(),
+      btn = $("#sg-run"),
+      st = $("#sg-status");
+    const miss = LensAI.missingKey(state.settings, "suggest");
+    if (miss) {
+      st.textContent = T("err_no_key_for", { p: miss });
+      return;
+    }
+    btn.disabled = true;
+    st.textContent = T("sg_wait");
+    try {
+      const r = await LensAI.suggest(s, state.settings);
+      // saved by id, as the review's result: the loaded copy may have been replaced meanwhile
+      await updateSession(sid, (cur) => {
+        cur.suggest = r.suggest;
+        cur.sg_raw = r.raw;
+      });
+      devLog("suggest", {
+        session: sid,
+        name: s.name,
+        model: r.suggest.model,
+        findings: s.findings.length,
+        suggested: Object.keys(r.suggest.items).length,
+        missing: r.suggest.missing,
+        tries: r.tries,
+        truncated: !!r.suggest.truncated,
+      });
+      if (state.current === sid) renderReview();
+    } catch (e) {
+      if (state.current === sid) st.textContent = T("error") + e.message;
+      if (e.raw) {
+        const raw = e.raw;
+        await updateSession(sid, (cur) => {
+          cur.sg_raw = raw;
+        });
+        if (state.current === sid && curS()) renderRaw(curS());
+      }
+    }
+    if (state.current === sid) btn.disabled = false;
+  });
   // The review call can succeed while the (separately routed, possibly different) verification model
   // fails — e.g. rate-limited or briefly overloaded. Retry just that step, on the findings already here,
   // instead of re-running the whole (often slower and costlier) review.
@@ -452,6 +495,18 @@ export function renderReview() {
       (s.ai_verify_error ? " · " + s.ai_verify_error : "")
     : "";
   $("#ai-verify-again").hidden = !s.ai_verify_error;
+  $("#sg-row").hidden = !s.findings.length;
+  $("#sg-status").textContent = s.suggest
+    ? T("sg_status", {
+        n: Object.keys(s.suggest.items || {}).length,
+        total: s.findings.length,
+        m: s.suggest.model || "?",
+        at: String(s.suggest.at || "")
+          .slice(0, 16)
+          .replace("T", " "),
+        cut: s.suggest.truncated ? T("sg_cut") : "",
+      })
+    : "";
   $("#lint-note").textContent = s.lintNote || "";
   $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
   $("#mark-reviewed").classList.toggle("on", !!s.reviewed);
@@ -666,7 +721,7 @@ export function renderRaw(s) {
       ? "=== ESLint ===\n" + (s.lintLog || []).join("\n") + ((s.lintWhy || []).length ? "\n-- errors --\n" + s.lintWhy.join("\n") : "")
       : null;
   const segDump = s.seg_raw ? `=== ${T("seg_failed_hdr")}: ${s.seg_error || ""} ===\n${s.seg_raw}` : s.seg && s.seg.raw;
-  const parts = [lintDump, segDump, s.ai_raw].filter(Boolean);
+  const parts = [lintDump, segDump, s.ai_raw, s.sg_raw].filter(Boolean);
   if (!parts.length) {
     d.hidden = true;
     return;

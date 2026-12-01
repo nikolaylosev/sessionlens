@@ -625,7 +625,7 @@ If you find nothing, reply exactly: []`;
   /* Which provider and model answer which kind of request. settings.routes = { segment, review, verify, compress, skill },
      each {provider, model}; a missing entry, or one without a provider, means the provider chosen at the top of
      Settings. Every public entry point below routes itself, so a caller just passes the settings it has. */
-  const TASKS = ["segment", "review", "verify", "compress", "skill"];
+  const TASKS = ["segment", "review", "verify", "compress", "skill", "suggest"];
   /* 0.1.142: what each request is for, as the host counts its tokens (Settings → Statistics): the tasks above, and an
      update of a skill apart from a new one. validate.js keeps the same list. */
   const USAGE_TASKS = [...TASKS, "skill-update"];
@@ -1132,6 +1132,44 @@ in full. Update that skill with the rules above instead of writing a new one:
     return { findings: out, exchanges, files: files.length, errors };
   }
 
+  /* Verdict suggestions (exp/verdict-suggest): the session and its findings to the model routed for "suggest"
+     (media/suggest.js builds what it reads and reads its answer), one to three variants of a verdict per finding back,
+     as s.suggest. An answer that is not JSON is asked for once more: in the measurement one answer of 36 was cut off
+     midway by the provider and the second came whole. → { suggest, raw, tries } */
+  const Sg = () => (typeof LensSuggest !== "undefined" ? LensSuggest : require("./suggest.js"));
+  async function suggest(session, settings, fetchImpl) {
+    settings = settingsFor(settings, "suggest");
+    {
+      const miss = missingKey(settings, "suggest");
+      if (miss) throw new Error(T("err_no_key_for", { p: miss }));
+    }
+    const findings = (session && session.findings) || [];
+    if (!findings.length) throw new Error(T("sg_no_findings"));
+    const m = Sg().materials(session, findings);
+    const system = guard(pick("suggest", Sg().PROMPT));
+    const reqText = `${T("req_suggest", used(settings))}\n--- system ---\n${system}\n\n--- user ---\n${m.text}`;
+    /** @type {any} */
+    let text = "";
+    let answer = null,
+      tries = 0;
+    const exchanges = [];
+    while (!answer && tries < 2) {
+      tries++;
+      try {
+        text = await callModel(settings, { system, user: m.text, maxTokens: 32000, task: "suggest" }, fetchImpl);
+      } catch (e) {
+        e.raw = reqText + "\n\n" + T("resp") + "\n" + [...exchanges, T("call_error", { msg: e.message })].join("\n\n");
+        throw e;
+      }
+      exchanges.push(text);
+      answer = Sg().parseAnswer(text);
+    }
+    const raw = reqText + "\n\n" + T("resp") + "\n" + exchanges.join("\n\n" + T("resp") + "\n");
+    if (!answer) throw Object.assign(new Error(T("sg_unparsed")), { raw });
+    const out = Sg().fromAnswer(answer, findings, session.events, { model: modelLabel(settings) });
+    return { suggest: Object.assign(out, m.truncated ? { truncated: true } : {}), raw, tries };
+  }
+
   async function review(session, settings, fetchImpl) {
     const routed = settings; // verification is routed on its own, from the same settings
     settings = settingsFor(settings, "review");
@@ -1210,9 +1248,14 @@ in full. Update that skill with the rules above instead of writing a new one:
       compress: COMPRESS_TPL,
       generate_skill: GENERATE_SKILL_TPL,
       update_skill: UPDATE_SKILL_TPL,
+      // the suggestions' instructions, as measured (exp/verdict-suggest); editable on the Prompts tab like the others
+      get suggest() {
+        return Sg().PROMPT;
+      },
     },
     buildPrompt,
     parseFindings,
+    suggest,
     AI_CATEGORIES,
     parseArray,
     lenientParse,
