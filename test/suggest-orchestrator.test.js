@@ -214,7 +214,8 @@ test("the editor that took the session puts the suggestions into it; the panel s
   await p.ready();
   const q = (sel) => p.document.querySelector(sel);
   const cardOf = () => q(`#findings .f[data-k="${f.key.replace(/["\\]/g, "\\$&")}"]`);
-  assert.equal(cardOf().querySelector(".sg-pick"), null);
+  assert.equal(cardOf().querySelector(".sg-v"), null);
+  const shownOf = (c) => [...c.querySelectorAll(".sg-v")].map((v) => v.querySelector(".sg-verdict").textContent + " — " + v.querySelector(".sg-r").textContent);
   await call(s, "suggest_verdicts", {
     id,
     findings: [{ key: f.key, variants: [V("false", "the app animates for 2 s", 1, "waitForTimeout(2000)", "an animation")] }],
@@ -238,12 +239,9 @@ test("the editor that took the session puts the suggestions into it; the panel s
   sb.close();
 
   // the tab: the orchestrator's variant, its status, and Use names it
-  await until(() => cardOf() && cardOf().querySelector(".sg-pick"));
+  await until(() => cardOf() && cardOf().querySelector(".sg-v"));
   const card = cardOf();
-  assert.deepEqual(
-    [...card.querySelectorAll(".sg-pick option")].map((o) => o.textContent),
-    ["Orchestrator: False — the app animates for 2 s"],
-  );
+  assert.deepEqual(shownOf(card), ["Orchestrator: False — the app animates for 2 s"]);
   assert.match(card.querySelector(".sg-l").title, /the orchestrator's first/);
   assert.match(q("#sg-status").textContent, /^The orchestrator's for 1 of \d+ findings · \d{4}-\d\d-\d\d \d\d:\d\d$/);
   card.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
@@ -271,15 +269,13 @@ test("the editor that took the session puts the suggestions into it; the panel s
   await until(() => !q("#sg-run").disabled && /local\/m/.test(q("#sg-status").textContent));
   await p.idle();
   const card2 = q(`#findings .f[data-k="${f.key.replace(/["\\]/g, "\\$&")}"]`);
-  assert.deepEqual(
-    [...card2.querySelectorAll(".sg-pick option")].map((o) => o.textContent),
-    ["Orchestrator: False — the app animates for 2 s", "Confirm — a fixed wait"],
-  );
+  assert.deepEqual(shownOf(card2), ["Orchestrator: False — the app animates for 2 s", "Confirm — a fixed wait"]);
   assert.match(q("#sg-status").textContent, /^Suggestions for \d+ of \d+ findings · local\/m · .* · the orchestrator's for 1 of \d+ findings · /);
   // Use the model's variant (second in the list); the orchestrator then sends two: the model's stays the one used
-  card2.querySelector(".sg-pick").value = "1";
-  card2.querySelector(".sg-pick").dispatchEvent(new p.window.Event("change"));
-  card2.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  card2
+    .querySelectorAll(".sg-v")[1]
+    .querySelector(".sg-use")
+    .dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
   await until(async () => (await p.window.__slSessionGet(made.id)).session.verdicts[f.key].v === "ok");
   const mv = (await p.window.__slSessionGet(made.id)).session.verdicts[f.key];
   assert.deepEqual([mv.variant, mv.model], [0, "local/m"], "the model's first, among the model's");
@@ -287,18 +283,15 @@ test("the editor that took the session puts the suggestions into it; the panel s
   assert.deepEqual(await personNow(), { verdict: "ok", note: "n", from: "model" });
   await call(s, "suggest_verdicts", { id, findings: [{ key: f.key, variants: [V("later", "ask the person", 1, ""), V("false", "the app animates", 1, "")] }] });
   await h.ext._test.takeInbox();
-  await until(() => cardOf().querySelectorAll(".sg-pick option").length === 3);
+  await until(() => cardOf().querySelectorAll(".sg-v").length === 3);
   const card3 = cardOf();
-  assert.equal(card3.querySelector(".sg-pick").selectedOptions[0].textContent, "Confirm — a fixed wait");
-  assert.equal(card3.querySelector(".sg-use").textContent, "Used");
-  // picking another: Use; back to it: Used
-  const pick3 = card3.querySelector(".sg-pick");
-  pick3.value = "0";
-  pick3.dispatchEvent(new p.window.Event("change"));
-  assert.equal(card3.querySelector(".sg-use").textContent, "Use");
-  pick3.value = "2";
-  pick3.dispatchEvent(new p.window.Event("change"));
-  assert.equal(card3.querySelector(".sg-use").textContent, "Used");
+  // the one used stays marked among the orchestrator's new two
+  const used3 = card3.querySelector(".sg-v.used");
+  assert.equal(used3.querySelector(".sg-verdict").textContent + " — " + used3.querySelector(".sg-r").textContent, "Confirm — a fixed wait");
+  assert.deepEqual(
+    [...card3.querySelectorAll(".sg-use")].map((b) => b.textContent),
+    ["Use", "Use", "Used"],
+  );
   assert.deepEqual(p.errors, []);
   p.close();
 });

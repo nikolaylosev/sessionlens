@@ -1,6 +1,6 @@
 "use strict";
 /* Verdict suggestions (exp/verdict-suggest): a model's variants of a verdict for each finding (media/suggest.js), shown
-   in the finding's card as a list with Use; a verdict taken from one is the person's, by "suggestion", and does not
+   in the finding's card, each with its reason, note and Use; a verdict taken from one is the person's, by "suggestion", and does not
    calibrate the checks (Lens.calibrates), in the panel, in an exported verdicts.json and in the CLI's --verdicts.
    Made-up content only. */
 const test = require("node:test");
@@ -154,7 +154,7 @@ async function sessionWithSuggestions() {
             },
             {
               verdict: "confirm",
-              reason: "The cause is only in a thought, not said.",
+              reason: "The cause is only in a thought, not said in a message, so whoever reads the session later cannot tell why the total changed.",
               evidence: { seq: 2, quote: "no such text" },
               note: "Say the cause before editing.",
             },
@@ -183,47 +183,59 @@ async function sessionWithSuggestions() {
   return { h, s, saved };
 }
 
-test("in the panel: the variants in a list, the picked one's reason and quote, and Use takes it", async () => {
+test("in the panel: each variant with its whole reason, quote and note, and Use on it takes it", async () => {
   const { h, s, saved } = await sessionWithSuggestions();
   const k = Lens.fkey(FINDINGS[0]);
   const sel = `#findings .f[data-k="${k.replace(/["\\]/g, "\\$&")}"]`;
   const p = await openPage(h, { sessionId: s.id });
   await p.ready();
   const card = p.document.querySelector(sel);
-  const pick = card.querySelector(".sg-pick");
+  const vs = (c) => [...c.querySelectorAll(".sg-v")];
+  // the reason whole, past the 90 characters the drop-down kept (0.1.150)
   assert.deepEqual(
-    [...pick.options].map((o) => o.textContent),
-    ["False — The cause is named in the thought before the edit.", "Confirm — The cause is only in a thought, not said."],
+    vs(card).map((v) => v.querySelector(".sg-verdict").textContent + " — " + v.querySelector(".sg-r").textContent),
+    [
+      "False — The cause is named in the thought before the edit.",
+      "Confirm — The cause is only in a thought, not said in a message, so whoever reads the session later cannot tell why the total changed.",
+    ],
   );
   assert.ok(card.querySelector(".sg-l").title.includes("sonnet"));
-  const why = () => card.querySelector(".sg-why");
-  assert.ok(why().textContent.includes("«the test expects the wrong total»"));
-  assert.ok(why().querySelector('a[href="#e3"]'), "a link to the step");
-  assert.ok(!why().querySelector(".warn"), "the quote is in the session");
-  // the second variant: its reason, and its quote is not in the session
-  pick.value = "1";
-  pick.dispatchEvent(new p.window.Event("change", { bubbles: true }));
-  assert.ok(why().textContent.includes("The cause is only in a thought"));
-  assert.ok(why().querySelector(".warn"));
+  const [v0, v1] = vs(card);
+  assert.ok(v0.querySelector(".sg-why").textContent.includes("«the test expects the wrong total»"));
+  assert.ok(v0.querySelector('.sg-why a[href="#e3"]'), "a link to the step");
+  assert.ok(!v0.querySelector(".warn"), "the quote is in the session");
+  assert.ok(v1.querySelector(".sg-why .warn"), "the second's quote is not in the session");
+  // the note Use would take, before it is taken
+  assert.deepEqual(
+    vs(card).map((v) => v.querySelector(".sg-note").textContent),
+    ["Note: Triage was in the thought.", "Note: Say the cause before editing."],
+  );
+  assert.deepEqual(
+    vs(card).map((v) => v.querySelector(".sg-use").textContent),
+    ["Use", "Use"],
+  );
+  assert.equal(card.querySelector(".sg-v.used"), null);
   // no suggestion for the other finding: no list
   const other = p.document.querySelector(`#findings .f[data-k="${Lens.fkey(FINDINGS[1]).replace(/["\\]/g, "\\$&")}"]`);
   assert.equal(other.querySelector(".sg"), null);
-  // Use: the verdict, the variant's note, by suggestion
-  card.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  // Use on the second: the verdict, its note, by suggestion
+  v1.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
   await p.idle();
   const again = await openPage(h, { sessionId: s.id });
   await again.ready();
   const c2 = again.document.querySelector(sel);
   assert.ok(c2.querySelector(".v-ok.on"), "saved as Confirm");
   assert.equal(c2.querySelector(".note").value, "Say the cause before editing.");
-  assert.equal(c2.querySelector(".sg-pick").value, "1", "the variant it was taken from is shown");
-  assert.equal(c2.querySelector(".sg-use").textContent, "Used");
+  assert.equal(c2.querySelector(".sg-v.used").dataset.i, "1", "the variant it was taken from is marked");
+  assert.deepEqual(
+    vs(c2).map((v) => v.querySelector(".sg-use").textContent),
+    ["Use", "Used"],
+  );
   assert.ok(c2.classList.contains("done"));
-  // another variant taken instead: its note replaces the one taken with the first
-  const p2 = c2.querySelector(".sg-pick");
-  p2.value = "0";
-  p2.dispatchEvent(new again.window.Event("change", { bubbles: true }));
-  c2.querySelector(".sg-use").dispatchEvent(new again.window.MouseEvent("click", { bubbles: true }));
+  // the first taken instead: its note replaces the one taken with the second
+  vs(c2)[0]
+    .querySelector(".sg-use")
+    .dispatchEvent(new again.window.MouseEvent("click", { bubbles: true }));
   await again.idle();
   let vd = (await saved())[k];
   assert.deepEqual([vd.v, vd.by, vd.variant, vd.note], ["fp", "suggestion", 0, "Triage was in the thought."]);
@@ -244,6 +256,37 @@ test("in the panel: the variants in a list, the picked one's reason and quote, a
   assert.deepEqual([...p.errors, ...again.errors], []);
   p.close();
   again.close();
+});
+
+test("in the panel: the note is a field of many lines; Enter saves it, Shift+Enter breaks the line", async () => {
+  const { h, s, saved } = await sessionWithSuggestions();
+  const k = Lens.fkey(FINDINGS[0]);
+  const sel = `#findings .f[data-k="${k.replace(/["\\]/g, "\\$&")}"]`;
+  const p = await openPage(h, { sessionId: s.id });
+  await p.ready();
+  p.document
+    .querySelector(sel)
+    .querySelector(".v-fp")
+    .dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await p.idle();
+  const note = p.document.querySelector(sel).querySelector(".note");
+  assert.equal(note.tagName, "TEXTAREA");
+  const key = (o) => {
+    const e = new p.window.KeyboardEvent("keydown", Object.assign({ key: "Enter", bubbles: true, cancelable: true }, o));
+    note.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  note.focus();
+  note.value = "first line";
+  assert.equal(key({ shiftKey: true }), false, "Shift+Enter: a new line");
+  assert.equal(p.document.activeElement, note, "still typing");
+  assert.equal(key({}), true, "Enter: no new line");
+  assert.notEqual(p.document.activeElement, note, "Enter leaves the field, which saves it");
+  note.dispatchEvent(new p.window.Event("change", { bubbles: true }));
+  await p.idle();
+  assert.deepEqual([(await saved())[k].v, (await saved())[k].note], ["fp", "first line"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
 });
 
 test("in the panel: Use keeps a note the person wrote", async () => {

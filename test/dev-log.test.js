@@ -667,9 +667,10 @@ test("in the panel: a verdict's line has the verdicts suggested for the finding,
   const p = await openPage(host, { sessionId: "s-sg" });
   await p.ready();
   const card = p.document.querySelector(".f .sg");
-  card.querySelector(".sg-pick").value = "1";
-  card.querySelector(".sg-pick").dispatchEvent(new p.window.Event("change"));
-  card.querySelector(".sg-use").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  card
+    .querySelectorAll(".sg-v")[1]
+    .querySelector(".sg-use")
+    .dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
   const d = host.ext._test.dev();
   let line = null;
   for (const t = Date.now(); !line; await new Promise((r) => setTimeout(r, 20))) {

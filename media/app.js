@@ -2396,38 +2396,41 @@ ${en.raw}`).join("\n\n\n");
       const k = fkey(f), vd = s.verdicts[k] || {};
       const ai = f.source === "ai", sp = f.source === "spec", src = f.source || "formal";
       return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${f.seq >= 0 ? ` · <a href="#e${esc(f.seq)}">seq ${esc(f.seq)}</a>` : ""}</div>${sgHtml(s, k, vd)}
-        <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><input class="note" placeholder="${T("ph_note")}" value="${esc(vd.note || "")}"></div></div>`;
+        <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
     }).join("") : `<div class="empty">${s.findings.length ? T("empty_filter") : T("empty_findings")}</div>`;
     fl.querySelectorAll(".f").forEach((d) => {
       const k = d.dataset.k;
       d.querySelector(".v-ok").addEventListener("click", () => setVerdict(k, "ok", d.querySelector(".note").value));
       d.querySelector(".v-fp").addEventListener("click", () => setVerdict(k, "fp", d.querySelector(".note").value));
       d.querySelector(".v-later").addEventListener("click", () => setVerdict(k, "later", d.querySelector(".note").value));
-      d.querySelector(".note").addEventListener("change", (e) => {
-        if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, e.target.value, fromOf(s.verdicts[k]));
+      const note = (
+        /** @type {HTMLTextAreaElement} */
+        d.querySelector(".note")
+      );
+      note.addEventListener("change", () => {
+        if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, note.value, fromOf(s.verdicts[k]));
       });
-      const pick = d.querySelector(".sg-pick");
-      if (pick) {
-        const sg = LensSuggest.itemFor(s, k);
-        const isUsed = (i) => {
-          const vd = s.verdicts[k];
-          return LensSuggest.variantIndex(sg, vd) === i;
-        };
-        pick.addEventListener("change", () => {
-          const i = Number(pick.value);
-          d.querySelector(".sg-why").innerHTML = sgWhy(sg.variants[i]);
-          d.querySelector(".sg-use").textContent = isUsed(i) ? T("sg_used") : T("sg_use");
-        });
-        d.querySelector(".sg-use").addEventListener("click", () => {
-          const i = Number(pick.value), x = sg.variants[i], vd = s.verdicts[k];
-          const typed = d.querySelector(".note").value.trim();
+      note.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          note.blur();
+        }
+      });
+      const sg = LensSuggest.itemFor(s, k);
+      d.querySelectorAll(".sg-v").forEach((v2) => {
+        v2.querySelector(".sg-use").addEventListener("click", () => {
+          const i = Number(
+            /** @type {HTMLElement} */
+            v2.dataset.i
+          ), x = sg.variants[i], vd = s.verdicts[k];
+          const typed = note.value.trim();
           const own = typed && !(vd && vd.by === "suggestion");
           setVerdict(k, x.v, own ? typed : x.note, {
             variant: LensSuggest.sourceIndex(sg, i),
             model: x.by === "orchestrator" ? "orchestrator" : s.suggest && s.suggest.model || ""
           });
         });
-      }
+      });
     });
     fl.onclick = (e) => {
       const a = (
@@ -2527,19 +2530,17 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
   function sgWhy(x) {
     const at = x.seq >= 0 ? `<a href="#e${esc(x.seq)}">seq ${esc(x.seq)}</a>` : esc(T("sg_final"));
     const quote = x.quote ? ` · «${esc(x.quote)}» · ${at}${x.found ? "" : ` <span class="warn">${esc(T("sg_not_found"))}</span>`}` : "";
-    return esc(x.reason) + quote;
+    return `<span class="sg-r">${esc(x.reason)}</span>` + quote;
   }
   function sgHtml(s, k, vd) {
     const sg = LensSuggest.itemFor(s, k);
     if (!sg) return "";
     const b = sgButtons();
     const taken = LensSuggest.variantIndex(sg, vd);
-    const at = taken >= 0 ? taken : 0;
-    const used = taken >= 0;
-    const options = sg.variants.map(
-      (x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v] + " — " + Lens.clip(x.reason, 90))}</option>`
+    const variants = sg.variants.map(
+      (x, i) => `<div class="sg-v${i === taken ? " used" : ""}" data-i="${i}"><div class="sg-h"><b class="sg-verdict ${esc(x.v)}">${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v])}</b><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${i === taken ? T("sg_used") : T("sg_use")}</button></div><div class="sg-why">${sgWhy(x)}</div>${x.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(x.note)}</div>` : ""}</div>`
     ).join("");
-    return `<div class="sg"><span class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</span><select class="sg-pick">${options}</select><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button><div class="sg-why">${sgWhy(sg.variants[at])}</div></div>`;
+    return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
   }
   var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null;
   async function setVerdict(k, v, note, from) {

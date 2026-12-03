@@ -291,6 +291,7 @@
         "Variants of a verdict for this finding: the orchestrator's first (the agent that gave the task), then a model's ({m}). Read the reason and the quote: the decision is yours.",
       sg_by_orch: "Orchestrator",
       sg_status_orch: "the orchestrator's for {n} of {total} {total|finding|findings} · {at}",
+      sg_note: "Note",
       sg_use: "Use",
       sg_used: "Used",
       sg_use_hint:
