@@ -423,7 +423,7 @@ Walk-through:
   finding that has none (the model's, `seq -1`: `LensRules.where`).
 - **A verdict taken from a suggestion does not calibrate** (`Lens.calibrates`, exp/verdict-suggest). A model's variants
   of a verdict for a finding are kept on the session as `s.suggest` (`media/suggest.js`: `fromAnswer`, `itemFor`); the
-  finding's card lists them, and **Use** saves the picked one as the person's verdict with `by: "suggestion"`, the
+  finding's card shows each in a block of its own (reason, quote, note; a drop-down until 0.1.150), and its **Use** saves it as the person's verdict with `by: "suggestion"`, the
   variant's number and the model (`setVerdict(k, v, note, from)` in `src/webview/review.js`). It decides the finding,
   counts as confirmed for the rules and the skill, and goes to an orchestrator's `get_report` as any verdict, but
   `sessionSummary` counts it in no check's `ok`/`fp`: otherwise the checks would be calibrated by the model's answers,

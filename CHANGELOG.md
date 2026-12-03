@@ -3,6 +3,11 @@
 ## 0.1.150
 
 ### Changed
+- **Suggested verdicts in full.** A finding's suggested verdicts were a drop-down that cut each reason at 90
+  characters and showed a variant's note only once **Use** had put it into the comment box, a field of one line. Each
+  variant now has a block of its own under the finding: the verdict, the whole reason, the quote with its step, the
+  note it would take, and its own **Use**; the one your verdict was taken from is marked **Used**. The comment box of
+  every finding wraps and grows with its text; Enter saves it as before, Shift+Enter starts a new line.
 - **Where your token prices go.** The hints for a session's cost and for the Statistics' **Cost** column now say
   where to put `sessionlens.tokenPrices`: in your user `settings.json` (**Preferences: Open User Settings (JSON)**),
   with editor profiles in the Default profile's file. A project's `.vscode/settings.json` and another profile's file are

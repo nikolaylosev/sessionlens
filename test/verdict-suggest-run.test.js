@@ -297,7 +297,7 @@ test("in the panel: Suggest verdicts asks the model routed for it, keeps the var
   assert.ok(!JSON.stringify(sent[0]).includes("### ai_purpose"), "SessionLens's own wording of a check found: not sent");
   const card = q(`#findings .f[data-k="${Lens.fkey(FINDINGS[1]).replace(/["\\]/g, "\\$&")}"]`);
   assert.deepEqual(
-    [...card.querySelectorAll(".sg-pick option")].map((o) => o.textContent),
+    [...card.querySelectorAll(".sg-v")].map((v) => v.querySelector(".sg-verdict").textContent + " — " + v.querySelector(".sg-r").textContent),
     ["Confirm — The total is the fixture's."],
   );
   const stored = (
