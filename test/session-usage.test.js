@@ -212,7 +212,7 @@ test("the import keeps them; the session's tab shows them, with the details on h
       "2,000 output tokens",
       "3 requests to the model",
       "model: claude-sonnet-5-5, claude-opus-5-5",
-      "Cost: put your prices per million tokens in sessionlens.tokenPrices (settings.json)",
+      "Cost: put your prices per million tokens in sessionlens.tokenPrices in your user settings.json (Preferences: Open User Settings (JSON), in the Default profile)",
     ].join("\n"),
   );
   assert.deepEqual(tab.errors, []);
@@ -385,7 +385,7 @@ test("with the person's prices the tab and the report show the cost; a model wit
   assert.equal(/sessionlens\.tokenPrices/.test(all.tokensTip), false, "prices set: no hint on the tokens");
   const part = await open({ "claude-sonnet-*": PRICES["claude-sonnet-*"] });
   assert.equal(part.chip.textContent, "cost —");
-  assert.equal(part.chip.getAttribute("title"), "No price for: claude-opus-5-5. Add it to sessionlens.tokenPrices in settings.json");
+  assert.equal(part.chip.getAttribute("title"), "No price for: claude-opus-5-5. Add it to sessionlens.tokenPrices in your user settings.json");
   assert.equal(/^Cost:/m.test(part.md), false, "a part of the cost is not the cost");
   // less than a hundredth
   const tiny = await open({ "claude-*": { input: 0.001, output: 0.001 } });

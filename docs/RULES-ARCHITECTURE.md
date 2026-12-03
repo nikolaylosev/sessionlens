@@ -1380,7 +1380,8 @@ The panel (`app.js`) does not know about VS Code settings; it sees them inside `
 and a change of it from anywhere redraws the tree.
 
 `tokenPrices` (0.1.130, an object of model name or `prefix*` → prices per million tokens, `scope: "application"`) is not
-one of the five either: it is edited in `settings.json` only. `storage:get` adds it to `settings`, normalised by
+one of the five either: it is edited in the user `settings.json` only, and with editor profiles in the Default
+profile's (VS Code reads an application-scoped setting from nowhere else; the hints say so since 0.1.150). `storage:get` adds it to `settings`, normalised by
 `Lens.normPrices`, only when it is not empty (so a page with none sees no field); `storage:set` drops it from what the
 page saves, so a page can never write it. A change of it sends `__slRefresh { scope: "keys" }`: the open pages redraw
 the cost, nothing is reanalysed.

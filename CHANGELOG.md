@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.150
+
+### Changed
+- **Where your token prices go.** The hints for a session's cost and for the Statistics' **Cost** column now say
+  where to put `sessionlens.tokenPrices`: in your user `settings.json` (**Preferences: Open User Settings (JSON)**),
+  with editor profiles in the Default profile's file. A project's `.vscode/settings.json` and another profile's file are
+  not read for it, and the hint did not say so. The setting's description and the readme also say that the longest
+  matching `prefix*` wins, and which price to put in `cacheWrite` when your provider has two (Anthropic's 5-minute
+  and 1-hour cache writes).
+
 ## 0.1.149
 
 ### Fixed

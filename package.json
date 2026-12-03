@@ -2,7 +2,7 @@
   "name": "sessionlens-vscode",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.149",
+  "version": "0.1.150",
   "license": "MIT",
   "publisher": "nikolaylosev",
   "engines": {
