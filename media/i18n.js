@@ -238,9 +238,10 @@
       md_tokens: "Tokens: {in} in ({p}% from the cache), {out} out{req}.",
       m_cost: "cost",
       m_cost_tip: "With your prices per million tokens (sessionlens.tokenPrices), in their money",
-      m_cost_missing: "No price for: {m}. Add it to sessionlens.tokenPrices in settings.json",
+      m_cost_missing: "No price for: {m}. Add it to sessionlens.tokenPrices in your user settings.json",
       m_cost_nomodel: "replies that name no model",
-      m_cost_hint: "Cost: put your prices per million tokens in sessionlens.tokenPrices (settings.json)",
+      m_cost_hint:
+        "Cost: put your prices per million tokens in sessionlens.tokenPrices in your user settings.json (Preferences: Open User Settings (JSON), in the Default profile)",
       md_cost: "Cost: {c}, with your prices per million tokens.",
       m_limits: "limits",
       m_limit_week: "week",
@@ -884,7 +885,8 @@
       st_cost: "Cost",
       st_cost_missing: "No price for {m} in sessionlens.tokenPrices",
       st_cost_note: "Cost with your prices per million tokens{l}, from sessionlens.tokenPrices, as in a session's header.",
-      st_cost_hint: "Put your prices per million tokens into the setting sessionlens.tokenPrices to see the cost here too.",
+      st_cost_hint:
+        "To see the cost here too, put your prices per million tokens into sessionlens.tokenPrices in your user settings.json: the command Preferences: Open User Settings (JSON) opens it. With editor profiles, use the Default profile's file. A project's .vscode/settings.json is not read for it.",
       s_routes: "Model per request",
       s_routes_sub: "Choose which of your configured models answers each kind of request. Add models above first — this list only offers to pick among them.",
       route_default: "Default ({m})",

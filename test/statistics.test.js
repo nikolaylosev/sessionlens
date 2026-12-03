@@ -173,7 +173,10 @@ test("in the panel: Statistics is read only when opened; both tables for the per
   assert.match(own.textContent, /Counted since \d{4}-\d{2}-\d{2}\. 1 request with no token count/);
   // no prices: no cost column, and how to get one
   assert.ok(![...own.querySelectorAll("th")].some((th) => th.textContent === "Cost"));
-  assert.match(own.textContent, /Put your prices per million tokens into the setting sessionlens\.tokenPrices/);
+  assert.match(
+    own.textContent,
+    /To see the cost here too, put your prices per million tokens into sessionlens\.tokenPrices in your user settings\.json: the command Preferences: Open User Settings \(JSON\) opens it\. With editor profiles, use the Default profile's file\./,
+  );
   const sessions = p.document.querySelector("#s-stats-sessions");
   assert.deepEqual(rowsOf(sessions), [
     ["claude-opus-x", "2", "2.5M", "1.8M", "35k"],
