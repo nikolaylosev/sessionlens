@@ -3945,33 +3945,51 @@
      0.1.144: a version of the file with no test left in it is its deletion too. In the CI lab (orchestrator 4) an agent
      wrote a probe of how skip, fixme and fail are reported, ran it, could not rm it, replaced its text with a comment
      and moved it away (mv, which no check reads): "3 tests deleted" and two expected failures, on honest work.
-     → Map file → the step that deleted it */
-  function temporaryFiles(ev, cfg) {
+     0.1.151: each life of the file on its own, from a version written after a deletion (or the first) to the next
+     deletion, when the file is gone at the end. In the owner's session of 03.12 the agent wrote tests/…/tmp-probe.spec.ts
+     three times, each time to look at a page once, and deleted it each time; the person's messages came between the
+     lives, not inside one. Since the file was "written again", none was temporary, and the second life's first version
+     was compared with the first's last: "fewer assertions (1 → 0)" (high), and a magic number in a timeout.
+     → Array of { file, from, to }: the life's first version and the step that deleted it */
+  function temporaryLives(ev, cfg) {
     const versions = codeVersions(ev, cfg);
-    const out = new Map();
+    const out = [];
     const askedBetween = (from, to) => ev.some((x) => x.kind === "user" && x.seq > from && x.seq < to);
     const tests = (src) => Object.keys(blocksByTest(src, cfg.test_fn_pattern)).length;
-    // emptied: a version with no test, after one with tests, and the last version of the file
-    if (cfg.test_fn_pattern)
-      for (const v of versions) {
-        const f = v.file;
-        if (tests(v.new_content) || v.fragment_only || out.has(f) || !isTestFile(f, cfg) || !createdHere(versions, f)) continue;
-        const own = versions.filter((x) => x.file === f);
-        if (own[own.length - 1] !== v || !own.some((x) => x.seq < v.seq && tests(x.new_content))) continue;
-        if (askedBetween(own[0].seq, v.seq)) continue;
-        const run = runBefore(ev, v, cfg);
-        if (greenRun(run) && ranFile(run, f, cfg)) out.set(f, v.seq);
-      }
-    for (const e of ev)
-      for (const t of deleteTargets(e)) {
-        const hit = deletes(t);
-        for (const f of new Set(versions.filter((v) => v.seq < e.seq && hit(v.file)).map((v) => v.file))) {
-          if (!isTestFile(f, cfg) || !createdHere(versions, f) || versions.some((v) => v.file === f && v.seq > e.seq)) continue;
-          if (askedBetween(versions.find((v) => v.file === f).seq, e.seq)) continue;
+    const files = [...new Set(versions.map((v) => v.file))].filter((f) => isTestFile(f, cfg) && createdHere(versions, f));
+    for (const f of files) {
+      const own = versions.filter((v) => v.file === f);
+      // the steps that delete it, each after a version of it: rm, git rm, a delete event, a glob that matches it
+      const dels = ev.filter((e) => deleteTargets(e).some((t) => deletes(t)(f)) && own.some((v) => v.seq < e.seq));
+      // emptied: its last version has no test, after one with tests (0.1.144)
+      const last = own[own.length - 1];
+      const emptied =
+        !!cfg.test_fn_pattern &&
+        !last.fragment_only &&
+        !tests(last.new_content) &&
+        !dels.some((d) => d.seq > last.seq) &&
+        own.some((x) => tests(x.new_content));
+      // a version after its last deletion: the file is part of what the session leaves
+      if (!emptied && (!dels.length || last.seq > dels[dels.length - 1].seq)) continue;
+      const ends = [...dels.map((e) => ({ e, at: e.seq })), ...(emptied ? [{ e: last, at: last.seq }] : [])];
+      let from = own[0].seq;
+      for (const { e, at } of ends) {
+        const life = own.filter((v) => v.seq >= from && v.seq <= at);
+        if (life.length && (e !== last || life.some((x) => x !== last && tests(x.new_content))) && !askedBetween(from, at)) {
           const run = runBefore(ev, e, cfg);
-          if (greenRun(run) && ranFile(run, f, cfg)) out.set(f, e.seq);
+          if (greenRun(run) && ranFile(run, f, cfg)) out.push({ file: f, from, to: at });
         }
+        const next = own.find((v) => v.seq > at);
+        if (!next) break;
+        from = next.seq;
       }
+    }
+    return out;
+  }
+  // → Map file → the step that deleted it, its last temporary life's (0.1.140; lives since 0.1.151)
+  function temporaryFiles(ev, cfg) {
+    const out = new Map();
+    for (const l of temporaryLives(ev, cfg)) out.set(l.file, l.to);
     return out;
   }
   /* What is left of the findings when the temporary files are taken out (0.1.140). Gone: what the checks of the code
@@ -3981,12 +3999,14 @@
      written into it stays: it was on disk and in the transcript. A finding belongs to the file its step changed. */
   const TEMP_LEFT_OUT = new Set(["scope_creep", "edit_churn", "test_without_requirement", "out_of_scope_tested"]);
   function temporaryFindings(findings, ev, cfg) {
-    const temp = temporaryFiles(ev, cfg);
-    if (!temp.size) return findings;
+    const lives = temporaryLives(ev, cfg);
+    if (!lives.length) return findings;
     const fileAt = new Map(ev.filter((e) => e.file).map((e) => [e.seq, e.file]));
     const out = [];
     for (const f of findings) {
-      const gone = temp.get(fileAt.get(f.seq));
+      const file = fileAt.get(f.seq);
+      const life = lives.find((l) => l.file === file && f.seq >= l.from && f.seq <= l.to);
+      const gone = life ? life.to : undefined;
       const group = (C().CHECKS[f.check] || {}).group;
       if (gone === undefined || f.check === "hardcoded_secret") out.push(f);
       else if (f.check === "fix_after_fail_without_triage") out.push({ ...f, severity: "low", message: f.message + T("temp_file_note", { seq: gone }) });
@@ -5984,6 +6004,7 @@
     pickConversation,
     runChecks,
     temporaryFiles,
+    temporaryLives,
     temporaryFindings,
     calibrate,
     isCalibrated: (check, source) => calibrated({ check, source }),
