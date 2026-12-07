@@ -191,9 +191,13 @@
 
   // Prefer the browser clipboard API when the webview allows it; fall back to the
   // host (vscode.env.clipboard), which always works regardless of focus/permissions.
-  const nativeWrite = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText.bind(navigator.clipboard) : null;
-  /** @type {any} */ (navigator).clipboard = navigator.clipboard || {};
-  navigator.clipboard.writeText = async (text) => {
+  /* 0.1.151: the webview's navigator.clipboard is a getter with no setter, so assigning it threw a TypeError in strict
+     mode on every page load, and the fallback below was never put in: a copy the browser refused (the webview not
+     focused) failed. The fallback now goes on the clipboard object itself, or on navigator when there is none. */
+  const clip = /** @type {any} */ (navigator).clipboard;
+  const nativeWrite = clip && clip.writeText ? clip.writeText.bind(clip) : null;
+  /** @param {string} text */
+  const writeText = async (text) => {
     if (nativeWrite) {
       try {
         await nativeWrite(text);
@@ -204,4 +208,6 @@
     }
     await window.__slClipboardWrite(text);
   };
+  if (clip) Object.defineProperty(clip, "writeText", { value: writeText, configurable: true, writable: true });
+  else Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 })();
