@@ -1520,7 +1520,9 @@
       const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
       const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
       for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
-        const full = shellPath(t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, ""), dir);
+        const bare = t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, "");
+        // no folder known (a Cursor transcript without its project): the path as written, as the session's files are
+        const full = shellPath(bare, dir) || (dir ? "" : bare.replace(/^\.\//, ""));
         if (!full) continue;
         if (/[*?]/.test(full)) {
           const rx = new RegExp(
@@ -1681,6 +1683,9 @@
       pending = {},
       heredocsOf = {}, // a Bash call's id → the steps of the files it wrote from here-documents, with each file before it
       shellOf = {}, // a Bash call's id → its command and the folder its shell was in: whose files its diff lists
+      /* the deletions of commands whose result has not come (0.1.152): a Cursor transcript has no results at all, and
+         its rm was never forgotten; the next call forgets them */
+      unforgotten = [],
       thoughts = {}; // the agent's reasoning since its last step, by agent ("" the session's own): the next step's `thought`
     let seq = 0,
       cwd = "";
@@ -1785,8 +1790,11 @@
           attachCodeFromText(r);
           out.push(r);
         } else if (b.type === "tool_use" && role === "assistant") {
+          for (const fg of unforgotten.splice(0)) fg(Infinity);
           const inp = toolInput(b.name || "", b.input || {});
           const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
+          // a file the agent's own tool deleted (Cursor's Delete) is made anew by a later write (0.1.152)
+          if (kind === "delete" && f0) delete files[f0];
           // Playwright's MCP server takes a path from the project's folder; Write's is absolute (0.1.127)
           const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
           // a file the command writes from a here-document: a write (or an edit, for >>) of its own before the command
@@ -1801,7 +1809,10 @@
                 forgotten.add(g);
               }
           };
-          if (b.name === "Bash") shellOf[b.id || ""].forget = forget;
+          if (b.name === "Bash") {
+            shellOf[b.id || ""].forget = forget;
+            unforgotten.push(forget);
+          }
           if (b.name === "Bash")
             for (const w of heredocWrites(inp.command, here)) {
               forget(w.at);
@@ -2221,6 +2232,12 @@
             : { seq: seq++, ts, kind: isTestRun(cmd, cfg) ? "run_tests" : /^\s*git /.test(cmd) ? "git" : "run_other", cmd };
         // a command from the exec harness keeps the tool's name: transcriptMatch pairs it with a stored "tool exec" step
         if (cmd != null && p.type === "custom_tool_call") r.tool = name;
+        /* the files it deletes (rm, git rm, unlink): a later patch that adds one makes it anew (0.1.152; a delete patch
+           already did). Its folder: the call's workdir, else the session's */
+        if (cmd != null) {
+          const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
+          for (const g of shellRemoves(cmd, wd)) for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+        }
         out.push(r);
         if (p.call_id) pending[p.call_id] = r;
         continue;
@@ -3217,7 +3234,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 27;
+  const IMPORT_GEN = 28;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3421,9 +3438,10 @@
   }
   /* A Claude Code session imported before 0.1.151 with a write or an edit of a file after a shell command deleted it
      (rm, git rm, unlink), kept with the text before the rm (prev_content, assert_delta): now the file is made anew */
-  function rmThenWriteBefore151(s) {
-    if (!s || s.agent !== "claude-code" || !Array.isArray(s.events)) return false;
-    const rms = s.events.filter((e) => e.tool === "Bash" && e.cmd && deleteTargets(e).length);
+  function rmThenWriteBefore151(s, agents = ["claude-code"]) {
+    if (!s || !agents.includes(s.agent) || !Array.isArray(s.events)) return false;
+    // a command that deletes (Claude Code's Bash, Cursor's Shell, Codex's exec), or Cursor's Delete (0.1.152)
+    const rms = s.events.filter((e) => ((e.cmd && e.kind !== "delete") || (e.kind === "delete" && e.tool === "Delete")) && deleteTargets(e).length);
     return s.events.some(
       (x) =>
         (x.kind === "write" || x.kind === "edit") &&
@@ -3464,6 +3482,8 @@
       return true;
     // a Claude Code write after a shell rm of its file, kept with the text before the rm (0.1.151)
     if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
+    // the same in a Codex session (rm in a command) and a Cursor transcript (rm in Shell, or its Delete tool) (0.1.152)
+    if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)

@@ -16,6 +16,10 @@
   format, not the product", or "ошибка была в моём тесте", got the finding as high, with no triage. Such a sentence is
   a triage now: in the agent's reasoning only, the finding is medium, as for a cause there; in what it reported, there
   is no finding; and after a red run it is no "assumption instead of a question".
+- **A file deleted and written again, in Codex and Cursor.** Since 0.1.151 a Claude Code session forgets a file a shell
+  command deletes, so the agent's next version of it is a new file, not one with fewer assertions. Codex sessions
+  (`rm` in a command) and Cursor's transcripts (`rm` in the shell, and Cursor's own Delete tool) still compared the new
+  file with the deleted one; now they do not. A session imported before asks to be imported again.
 
 ## 0.1.151
 

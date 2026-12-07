@@ -2566,7 +2566,8 @@ var require_lens = __commonJS({
           const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
           const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
           for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
-            const full = shellPath(t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, ""), dir);
+            const bare = t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, "");
+            const full = shellPath(bare, dir) || (dir ? "" : bare.replace(/^\.\//, ""));
             if (!full) continue;
             if (/[*?]/.test(full)) {
               const rx = new RegExp(
@@ -2684,7 +2685,7 @@ var require_lens = __commonJS({
         return { recs, types, main: main2, outputs };
       }
       function fromClaudeJsonl(text, cfg) {
-        const files = {}, out = [], pending = {}, heredocsOf = {}, shellOf = {}, thoughts = {};
+        const files = {}, out = [], pending = {}, heredocsOf = {}, shellOf = {}, unforgotten = [], thoughts = {};
         let seq = 0, cwd = "";
         const base = (f) => files[f] ?? null;
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
@@ -2754,8 +2755,10 @@ var require_lens = __commonJS({
               attachCodeFromText(r);
               out.push(r);
             } else if (b.type === "tool_use" && role === "assistant") {
+              for (const fg of unforgotten.splice(0)) fg(Infinity);
               const inp = toolInput(b.name || "", b.input || {});
               const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
+              if (kind === "delete" && f0) delete files[f0];
               const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
               if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
               const removes = b.name === "Bash" ? shellRemoves(inp.command, here) : [];
@@ -2767,7 +2770,10 @@ var require_lens = __commonJS({
                     forgotten.add(g);
                   }
               };
-              if (b.name === "Bash") shellOf[b.id || ""].forget = forget;
+              if (b.name === "Bash") {
+                shellOf[b.id || ""].forget = forget;
+                unforgotten.push(forget);
+              }
               if (b.name === "Bash")
                 for (const w of heredocWrites(inp.command, here)) {
                   forget(w.at);
@@ -3085,6 +3091,10 @@ var require_lens = __commonJS({
             }
             const r = cmd == null ? { seq: seq++, ts, kind: "tool", tool: name } : { seq: seq++, ts, kind: isTestRun(cmd, cfg) ? "run_tests" : /^\s*git /.test(cmd) ? "git" : "run_other", cmd };
             if (cmd != null && p.type === "custom_tool_call") r.tool = name;
+            if (cmd != null) {
+              const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
+              for (const g of shellRemoves(cmd, wd)) for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+            }
             out.push(r);
             if (p.call_id) pending[p.call_id] = r;
             continue;
@@ -3830,7 +3840,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 27;
+      const IMPORT_GEN = 28;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3950,9 +3960,9 @@ var require_lens = __commonJS({
         if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
         return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
       }
-      function rmThenWriteBefore151(s) {
-        if (!s || s.agent !== "claude-code" || !Array.isArray(s.events)) return false;
-        const rms = s.events.filter((e) => e.tool === "Bash" && e.cmd && deleteTargets(e).length);
+      function rmThenWriteBefore151(s, agents = ["claude-code"]) {
+        if (!s || !agents.includes(s.agent) || !Array.isArray(s.events)) return false;
+        const rms = s.events.filter((e) => (e.cmd && e.kind !== "delete" || e.kind === "delete" && e.tool === "Delete") && deleteTargets(e).length);
         return s.events.some(
           (x) => (x.kind === "write" || x.kind === "edit") && x.file && (x.prev_content != null || x.assert_delta) && rms.some((e) => e.seq < x.seq && deleteTargets(e).some((t) => deletes(t)(x.file)))
         );
@@ -3978,6 +3988,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 26 && s.events.some((e) => e.kind === "run_other" && /-m unittest/.test(e.cmd || "") && isTestRun(e.cmd, profile(s.profile))))
           return true;
         if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
+        if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
