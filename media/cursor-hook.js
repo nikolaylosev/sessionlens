@@ -4385,6 +4385,23 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      function givenPlanRead(ev, upTo, cfg) {
+        const said = [];
+        for (const e of ev) {
+          if (e.seq >= upTo) break;
+          if (e.kind === "user") said.push(String(e.text || ""));
+          else {
+            const sr = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
+            const files = e.kind === "read" ? [e.file || ""] : [...sr ? [sr.file] : [], ...shellReads(e, cfg) || []];
+            for (const file of files) {
+              if (!DOC_RX.test(file)) continue;
+              const tail2 = String(file).split("/").slice(-2).join("/");
+              if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
+            }
+          }
+        }
+        return false;
+      }
       const checks = {
         /* since 0.1.119 also a src folder deeper in the path, but not test-side code or a dependency under it. Since 0.1.125
            not a file the agent wrote or edited earlier in the session: reading back its own page object in src/pages is no
@@ -5547,12 +5564,20 @@ var require_lens = __commonJS({
           });
           return out;
         },
+        /* Since 0.1.151 a plan the person gave is a plan: a document their messages name ("Прочитай
+           docs/drafts/…-brief-….md и сделай") that the agent read before its first code. In the owner's sessions of
+           02–07.12 all 15 findings were on such tasks, marked false: "the brief is the agreed plan". Three of them were
+           "plan produced, but no stop": the only plan was the report at the end, with a requirement table. And the plan
+           is one made before the first code: a plan written after it, approved or not, does not make the code planned (in
+           one of the owner's sessions the first plan came at step 302, after changes from step 33, and nothing was said). */
         stop_markers_missing(ev, cfg) {
-          const p = planSeq(ev, cfg);
           const fe = ev.find((x) => ["edit", "write"].includes(x.kind) && !DOC_RX.test(x.file || ""));
           if (!fe) return [];
+          if (givenPlanRead(ev, fe.seq, cfg)) return [];
+          const p = planSeqs(ev, cfg).find((x) => x < fe.seq) ?? null;
           if (p == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_plan"))];
-          if (approvalSeq(ev, p) == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
+          const ok = approvalSeq(ev, p);
+          if (ok == null || ok > fe.seq) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
           return [];
         }
       };
