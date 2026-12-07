@@ -220,8 +220,8 @@
     "qa-python": {
       language: "python",
       code_ext: [".py"],
-      test_runner: "pytest",
-      test_runner_patterns: ["pytest"],
+      test_runner: "python",
+      test_runner_patterns: ["pytest", "-m unittest"], // python -m unittest, python3 -B -m unittest discover (0.1.151)
       src_dirs: ["src", "app", "services", "lib"],
       test_dirs: ["tests", "test"],
       checks: [...METHOD, ...PROCESS, ...CODE, "debug_leftover", ...SECRETS, "config_weakened"], // SECRETS since 0.1.129
@@ -312,6 +312,7 @@
       test_runner: "auto",
       test_runner_patterns: [
         "pytest",
+        "-m unittest",
         "npm test",
         "npm run test",
         "jest",
@@ -419,7 +420,19 @@
       language: "mobile",
       code_ext: [".py", ".java", ".kt", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".cs"],
       test_runner: "auto",
-      test_runner_patterns: ["pytest", "npm test", "npm run test", "jest", "vitest", "mvn test", "mvn verify", "gradle test", "gradlew", "dotnet test"],
+      test_runner_patterns: [
+        "pytest",
+        "-m unittest",
+        "npm test",
+        "npm run test",
+        "jest",
+        "vitest",
+        "mvn test",
+        "mvn verify",
+        "gradle test",
+        "gradlew",
+        "dotnet test",
+      ],
       src_dirs: ["src", "app"],
       test_dirs: ["tests", "test", "__tests__", "e2e", "src/test"],
       checks: [...METHOD, ...PROCESS, ...CODE, "focused_test", "debug_leftover", ...SECRETS, "config_weakened", ...MOBILE],
@@ -521,6 +534,7 @@
       test_runner: "auto",
       test_runner_patterns: [
         "pytest",
+        "-m unittest",
         "npm test",
         "npm run test",
         "jest",
@@ -578,6 +592,32 @@
       }
       r.failed_names = [...out.matchAll(/FAILED ([\w/.\-]+::[\w\[\]\-]+)/g)].map((m) => m[1]);
       return r;
+    },
+    /* Python's unittest (0.1.151): "Ran 8 tests in 0.003s", then "OK" or "FAILED (failures=1, errors=2, skipped=1)",
+       and "FAIL: test_x (pkg.test_mod.Cases.test_x)" or "ERROR: …" over each failure; before Python 3.11 the parentheses
+       hold the class alone. "Ran 0 tests" is no result. */
+    unittest(out) {
+      const ran = [...out.matchAll(/^Ran (\d+) tests? in [\d.]+s\s*$/gm)].pop();
+      if (!ran || !+ran[1]) return null;
+      const end = /^(OK|FAILED)\b(?:\s*\(([^)]*)\))?/m.exec(out.slice(ran.index + ran[0].length));
+      if (!end) return null;
+      const n = (k) => {
+        const m = new RegExp(`(?:^|,)\\s*${k}=(\\d+)`).exec(end[2] || ""); // "expected failures=1" is no failure
+        return m ? +m[1] : 0;
+      };
+      const failed = n("failures") + n("unexpected successes"),
+        errors = n("errors");
+      const names = [...out.matchAll(/^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)/gm)].map((m) => (m[2].endsWith("." + m[1]) ? m[2] : `${m[2]}.${m[1]}`));
+      return {
+        passed: Math.max(+ran[1] - failed - errors - n("skipped") - n("expected failures"), 0),
+        failed,
+        errors,
+        failed_names: [...new Set(names)].slice(0, 20),
+      };
+    },
+    // qa-python: pytest's summary, or unittest's (0.1.151)
+    python(out) {
+      return runners.pytest(out) || runners.unittest(out);
     },
     junit(out) {
       let m = out.match(/Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/);
@@ -673,7 +713,7 @@
       return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
     },
     auto(out) {
-      for (const k of ["node", "pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+      for (const k of ["node", "pytest", "unittest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
         const r = runners[k](out);
         if (r) return r;
       }
@@ -3131,7 +3171,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 25;
+  const IMPORT_GEN = 26;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3360,6 +3400,9 @@
     if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
     // a subagent's report and the main agent's messages to it (0.1.147)
     if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
+    // `python -m unittest` kept as another command, in a profile that runs it since 0.1.151
+    if ((s.importGen || 0) < 26 && s.events.some((e) => e.kind === "run_other" && /-m unittest/.test(e.cmd || "") && isTestRun(e.cmd, profile(s.profile))))
+      return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -5592,7 +5635,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.150";
+  const ANALYSIS_VERSION = "0.1.151";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -5885,7 +5928,7 @@
       profile: cfg.profile,
       language: cfg.language,
       codeExt: cfg.code_ext || [],
-      runners: cfg.test_runner_patterns || [],
+      runners: (cfg.test_runner_patterns || []).map((p) => (p === "-m unittest" ? "python -m unittest" : p)), // the pattern as a person reads it
       groups,
       count: all.size,
       engine,
