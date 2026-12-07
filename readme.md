@@ -392,7 +392,7 @@ Choose the profile that matches the code the agent was writing:
 | `qa-ts` | TypeScript / JavaScript, Jest, Vitest, Playwright (also runs ESLint static analysis) |
 | `qa-cypress` | TypeScript / JavaScript, Cypress (also runs ESLint static analysis via eslint-plugin-cypress) |
 | `qa-detox` | TypeScript / JavaScript, Detox (React Native e2e) — also runs ESLint static analysis via our own Detox rules |
-| `qa-python` | Python, pytest (also runs tree-sitter static analysis — see [Python](#python)) |
+| `qa-python` | Python, pytest or unittest (`python -m unittest`, since 0.1.151) (also runs tree-sitter static analysis — see [Python](#python)) |
 | `qa-java` | Java / Kotlin, JUnit (also runs tree-sitter static analysis on `.java` files — see [Java](#java)) |
 | `qa-c#` | C#, xUnit, NUnit, MSTest (`dotnet test`) (also runs tree-sitter static analysis — see [C#](#c)) |
 | `qa-api` | API tests in any common stack, with checks specific to HTTP APIs. See [Testing APIs](#testing-apis-qa-api) |
@@ -418,7 +418,7 @@ Choose **`qa-api`** when the agent was writing tests for an HTTP API. API tests 
 | Postman | `pm.test(...)` scripts inside `*.postman_collection.json` |
 | Karate | `.feature` files (`Scenario:`) |
 
-It also reads the result of `pytest`, `jest`, `vitest`, `mvn test`, `dotnet test`, `go test`, `newman` and `karate` runs, so "tests pass" claims are checked against the real output.
+It also reads the result of `pytest`, `python -m unittest` (since 0.1.151), `jest`, `vitest`, `mvn test`, `dotnet test`, `go test`, `newman` and `karate` runs, so "tests pass" claims are checked against the real output.
 
 **What is checked**
 

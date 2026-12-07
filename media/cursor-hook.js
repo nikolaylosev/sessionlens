@@ -180,7 +180,7 @@ var require_i18n = __commonJS({
           seg_failed_hdr: "SEGMENTATION FAILED",
           seg_use_spec: "Use the found specification",
           seg_reset: "Back to regex parsing",
-          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
+          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, a run of Python's unittest, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts.",
           reimport_go: "Import again",
           reimport_other: "This file does not look like this session: {p}% of its steps are in it. Replace the session's steps with it anyway?",
           reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
@@ -1500,8 +1500,9 @@ var require_lens = __commonJS({
         "qa-python": {
           language: "python",
           code_ext: [".py"],
-          test_runner: "pytest",
-          test_runner_patterns: ["pytest"],
+          test_runner: "python",
+          test_runner_patterns: ["pytest", "-m unittest"],
+          // python -m unittest, python3 -B -m unittest discover (0.1.151)
           src_dirs: ["src", "app", "services", "lib"],
           test_dirs: ["tests", "test"],
           checks: [...METHOD, ...PROCESS, ...CODE, "debug_leftover", ...SECRETS, "config_weakened"],
@@ -1594,6 +1595,7 @@ var require_lens = __commonJS({
           test_runner: "auto",
           test_runner_patterns: [
             "pytest",
+            "-m unittest",
             "npm test",
             "npm run test",
             "jest",
@@ -1701,7 +1703,19 @@ var require_lens = __commonJS({
           language: "mobile",
           code_ext: [".py", ".java", ".kt", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".cs"],
           test_runner: "auto",
-          test_runner_patterns: ["pytest", "npm test", "npm run test", "jest", "vitest", "mvn test", "mvn verify", "gradle test", "gradlew", "dotnet test"],
+          test_runner_patterns: [
+            "pytest",
+            "-m unittest",
+            "npm test",
+            "npm run test",
+            "jest",
+            "vitest",
+            "mvn test",
+            "mvn verify",
+            "gradle test",
+            "gradlew",
+            "dotnet test"
+          ],
           src_dirs: ["src", "app"],
           test_dirs: ["tests", "test", "__tests__", "e2e", "src/test"],
           checks: [...METHOD, ...PROCESS, ...CODE, "focused_test", "debug_leftover", ...SECRETS, "config_weakened", ...MOBILE],
@@ -1803,6 +1817,7 @@ var require_lens = __commonJS({
           test_runner: "auto",
           test_runner_patterns: [
             "pytest",
+            "-m unittest",
             "npm test",
             "npm run test",
             "jest",
@@ -1858,6 +1873,31 @@ var require_lens = __commonJS({
           }
           r.failed_names = [...out.matchAll(/FAILED ([\w/.\-]+::[\w\[\]\-]+)/g)].map((m) => m[1]);
           return r;
+        },
+        /* Python's unittest (0.1.151): "Ran 8 tests in 0.003s", then "OK" or "FAILED (failures=1, errors=2, skipped=1)",
+           and "FAIL: test_x (pkg.test_mod.Cases.test_x)" or "ERROR: …" over each failure; before Python 3.11 the parentheses
+           hold the class alone. "Ran 0 tests" is no result. */
+        unittest(out) {
+          const ran = [...out.matchAll(/^Ran (\d+) tests? in [\d.]+s\s*$/gm)].pop();
+          if (!ran || !+ran[1]) return null;
+          const end = /^(OK|FAILED)\b(?:\s*\(([^)]*)\))?/m.exec(out.slice(ran.index + ran[0].length));
+          if (!end) return null;
+          const n = (k) => {
+            const m = new RegExp(`(?:^|,)\\s*${k}=(\\d+)`).exec(end[2] || "");
+            return m ? +m[1] : 0;
+          };
+          const failed = n("failures") + n("unexpected successes"), errors = n("errors");
+          const names = [...out.matchAll(/^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)/gm)].map((m) => m[2].endsWith("." + m[1]) ? m[2] : `${m[2]}.${m[1]}`);
+          return {
+            passed: Math.max(+ran[1] - failed - errors - n("skipped") - n("expected failures"), 0),
+            failed,
+            errors,
+            failed_names: [...new Set(names)].slice(0, 20)
+          };
+        },
+        // qa-python: pytest's summary, or unittest's (0.1.151)
+        python(out) {
+          return runners.pytest(out) || runners.unittest(out);
         },
         junit(out) {
           let m = out.match(/Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/);
@@ -1942,7 +1982,7 @@ var require_lens = __commonJS({
           return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
         },
         auto(out) {
-          for (const k of ["node", "pytest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+          for (const k of ["node", "pytest", "unittest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
             const r = runners[k](out);
             if (r) return r;
           }
@@ -3757,7 +3797,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 25;
+      const IMPORT_GEN = 26;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3895,6 +3935,8 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 23 && docOutputSaved(s)) return true;
         if ((s.importGen || 0) < 24 && testReadUnkept(s)) return true;
         if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
+        if ((s.importGen || 0) < 26 && s.events.some((e) => e.kind === "run_other" && /-m unittest/.test(e.cmd || "") && isTestRun(e.cmd, profile(s.profile))))
+          return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -5651,7 +5693,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.150";
+      const ANALYSIS_VERSION = "0.1.151";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -5835,7 +5877,8 @@ var require_lens = __commonJS({
           profile: cfg.profile,
           language: cfg.language,
           codeExt: cfg.code_ext || [],
-          runners: cfg.test_runner_patterns || [],
+          runners: (cfg.test_runner_patterns || []).map((p) => p === "-m unittest" ? "python -m unittest" : p),
+          // the pattern as a person reads it
           groups,
           count: all.size,
           engine,

@@ -501,7 +501,7 @@ flowchart TD
   (rebuilt from `toolUseResult.originalFile` when the edit came as a fragment), each `Bash` call becomes
   `run_tests` (it matches the profile's runner and does not only list the tests, `isTestRun`) or `run_other`, and
   the runner's output is parsed into
-  passed/failed counts by `runners.*` (pytest, jest/Playwright, JUnit, dotnet, go, newman, karate).
+  passed/failed counts by `runners.*` (pytest, unittest since 0.1.151, jest/Playwright, JUnit, dotnet, go, newman, karate).
   **A package script's run** (since 0.1.140, `testResult`): a `run_other` command is `run_tests` when its output reads
   as a test result and a part of it starts with `npm`/`pnpm`/`yarn`/`bun` (after variables and `time`) and runs a
   script, or a runner by `exec`/`dlx`/`x`, whose name says it tests: a part of the name, split at `: . _ -`, is in
@@ -694,7 +694,7 @@ tests, debugging leftovers, weak assertions, test functions and assertion lines.
 | `qa-ts` | TypeScript / JavaScript, Jest, Vitest, Playwright | ESLint (Playwright rules) |
 | `qa-cypress` | Cypress | ESLint (Cypress rules) |
 | `qa-detox` | Detox (React Native) | ESLint (own Detox rules) |
-| `qa-python` | pytest | tree-sitter and Ruff (0.1.129) |
+| `qa-python` | pytest, `python -m unittest` (0.1.151) | tree-sitter and Ruff (0.1.129) |
 | `qa-java` | JUnit / TestNG (Java, Kotlin) | tree-sitter (`.java`) |
 | `qa-c#` | xUnit, NUnit, MSTest | tree-sitter |
 | `qa-api` | HTTP API tests in any stack, Postman, Karate | tree-sitter and Ruff (Python), its `.py` files only (0.1.129) |

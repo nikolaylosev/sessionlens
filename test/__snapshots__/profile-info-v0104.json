@@ -763,7 +763,8 @@
    ".py"
   ],
   "runners": [
-   "pytest"
+   "pytest",
+   "python -m unittest"
   ],
   "groups": [
    {
@@ -1447,6 +1448,7 @@
   ],
   "runners": [
    "pytest",
+   "python -m unittest",
    "npm test",
    "npm run test",
    "jest",
@@ -1748,6 +1750,7 @@
   ],
   "runners": [
    "pytest",
+   "python -m unittest",
    "npm test",
    "npm run test",
    "jest",
@@ -2143,6 +2146,7 @@
   "codeExt": [],
   "runners": [
    "pytest",
+   "python -m unittest",
    "npm test",
    "npm run test",
    "jest",

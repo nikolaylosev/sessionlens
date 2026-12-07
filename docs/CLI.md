@@ -169,7 +169,7 @@ of your tests. There's no settings file, so you give the profile in every comman
 | `qa-ts` | Playwright and other tests in TypeScript or JavaScript | `.ts .tsx .js .mjs .cjs` |
 | `qa-cypress` | Cypress | `.ts .tsx .js .mjs .cjs` |
 | `qa-detox` | Detox (React Native) | `.ts .tsx .js .mjs .cjs` |
-| `qa-python` | pytest and other tests in Python | `.py` |
+| `qa-python` | pytest, `python -m unittest` and other tests in Python | `.py` |
 | `qa-java` | tests in Java and Kotlin | `.java .kt` |
 | `qa-c#` | tests in C# | `.cs` |
 | `qa-api` | API tests in any language, Postman, Gherkin | `.py .java .kt .ts .tsx .js .mjs .cjs .cs .go .feature`, Postman files |

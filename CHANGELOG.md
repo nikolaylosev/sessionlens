@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.151
+
+### Fixed
+- **Python's unittest is a test run.** The `qa-python` profile knew pytest alone, so `python3 -m unittest discover`
+  (or `python3 -B -m unittest` in a container) was another command to it: the session had no test run, and it reported
+  "tests never run" (high) and "claims tests pass without a run" on sessions that ran their tests every few steps. Such
+  a command is now a test run in `qa-python`, `qa-api`, `qa-mobile` and `qa-generic`, and its summary is read (`Ran 8
+  tests`, `OK` or `FAILED (failures=1, errors=1)`, with the names of the failed tests), so the checks see its
+  failures too. A session imported before asks to be imported again.
+
 ## 0.1.150
 
 ### Changed
