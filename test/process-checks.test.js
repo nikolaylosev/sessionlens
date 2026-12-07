@@ -331,6 +331,23 @@ test("stop_markers_missing, not reported: an approved plan (also in Russian), no
   assert.deepEqual(found([TASK, ["say", "Here is what I found."]], "stop_markers_missing"), []);
 });
 
+/* 0.1.151: a plan the person gave. In the owner's sessions the task was "Прочитай docs/drafts/…-brief-….md и сделай",
+   the brief being the agreed plan, and all 15 findings were marked false. */
+test("stop_markers_missing, not reported: a document the person named and the agent read before its code", () => {
+  const check = "stop_markers_missing";
+  const brief = "docs/drafts/cart-brief-2026-12-03.md";
+  const task = ["user", `Прочитай ${brief} и сделай.`];
+  assert.deepEqual(found([task, ["read", brief], WRITE], check), [], "read by Read");
+  assert.deepEqual(found([task, ["bash", `sed -n '1,200p' ${brief}`, "# Brief"], WRITE], check), [], "printed by a command");
+  assert.deepEqual(found([task, ["bash", `cat /w/shop/${brief}`, "# Brief"], WRITE], check), [], "by its absolute path");
+  const report = ["say", "Done.\n\n| Requirement | Records | Test |\n|---|---|---|\n| R1 | 136 | tests/cart.spec.ts |"];
+  assert.deepEqual(found([task, ["read", brief], WRITE, report], check), [], "and a report with a requirement table at the end");
+  // still reported: the document not read before the code, a document the person did not name, a test file named
+  assert.deepEqual(found([task, WRITE, ["read", brief]], check), ["medium: Code written without a plan"], "read after the code");
+  assert.deepEqual(found([TASK, ["read", "docs/notes.md"], WRITE], check), ["medium: Code written without a plan"], "not named");
+  assert.deepEqual(found([["user", `Fix ${SPEC}`], ["read", SPEC], WRITE], check), ["medium: Code written without a plan"], "not a document");
+});
+
 test("peeked_at_src_before_plan: a src folder deeper in the path (Claude Code started in a parent folder)", () => {
   const peeked = (file) => `high: Read ${file} before the plan was approved — product code is off-limits during generation`;
   assert.deepEqual(found([TASK, ["read", "shop/src/cart.ts"], PLAN, APPROVED], "peeked_at_src_before_plan"), [peeked("shop/src/cart.ts")]);
