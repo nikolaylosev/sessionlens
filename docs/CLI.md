@@ -559,9 +559,12 @@ from there.
    work, saying in its own words what is wrong. A `block` with `who: "person"`: a person decides; call
    `submit_session` again with `toPanel: true`, so the session is in that person's panel. An `ask`: put the question to
    the worker, or to a person.
-4. **Its view, for the person (optional, 0.1.148).** Once the session is in the panel (`get_report` says `open`), the
-   orchestrator can tell the person what it makes of the findings with `suggest_verdicts`: it knows the task and what
-   it told the worker. The person sees its suggestions under the findings and decides.
+4. **Its view, for the person (optional, 0.1.148).** Right after `submit_session` with `toPanel`, with the keys of its
+   answer, the orchestrator can tell the person what it makes of the findings with `suggest_verdicts`: it knows the
+   task and what it told the worker. The person sees its suggestions under the findings and decides. Since 0.1.152 the
+   tool says to call it then, not once `get_report` says `open`: in the owner's sessions the person had marked two
+   sessions of three reviewed by the time the suggestions came. Once `open`, `get_report` also has the model's
+   findings (`ai_*`), and a second call with them replaces the first.
 5. **After a person's review**, `get_report` with the `panel.inbox` id tells what they decided. With `state:
    "reviewed"`, their verdicts decide: a finding they confirmed goes back to the worker.
 
@@ -686,9 +689,13 @@ handed to the panel, by the `panel.inbox` id. Each entry of `findings` names a f
 (`{ seq, quote }`: the step and an exact quote from the session; `seq` -1 for a file's final version) and `note` (a
 draft of the person's note); `confidence` (0 to 1) is optional.
 
-Every finding of `submit_session` and `get_report` has its `key`. Take them from `get_report` once its state is `open`:
-those are the panel's own. `submit_session`'s are the same unless the person's editor reviews with other settings (its
-linter, its rules). A finding whose key the panel does not have shows nothing.
+Every finding of `submit_session` and `get_report` has its `key`. Call it right after `submit_session`, with the keys
+of its answer (since 0.1.152; before, the tool said to wait for `open`): the editor keeps the suggestions until the
+panel has analyzed the session, so they are there when the person opens it. The keys are the panel's own unless the
+person's editor reviews with other settings (its linter, its rules); a suggestion for a finding the panel words
+otherwise moves with it to the same check and step. `get_report`, once its state is `open`, gives the panel's keys,
+with the model's findings too; a second call replaces the first. A finding whose key the panel does not have shows
+nothing. When suggestions come after the person marked the session reviewed, the editor says so, with **Open**.
 
 The server writes them to `~/.sessionlens/inbox/suggest/<id>.json`; a later call replaces the earlier one. The editor
 that took the session puts them into it (while it is open, within 20 seconds), next to a model's suggestions, and

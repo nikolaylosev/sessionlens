@@ -323,3 +323,62 @@ test("a session the person deleted, or not taken yet: the suggestions dropped, o
     ["zzzz-9"],
   );
 });
+
+/* 0.1.152: suggestions that come after the person marked the session reviewed. In the owner's DD24 of 07.12 the
+   orchestrator waited for state open, as the tool's description said, and its suggestions came after Mark reviewed in
+   two sessions of three: the person decided without them. Now the description says to suggest right after
+   submit_session, and the editor says so when they still come late. */
+test("suggestions that come after Mark reviewed: kept, and the person is told once, with Open", async () => {
+  const home = tmp("sl-orch-late-");
+  fs.mkdirSync(Inbox.inboxDir(home), { recursive: true });
+  const h = await host(home);
+  const s = createServer({ cwd: home, home, profile: "qa-ts" });
+  const sub = (await call(s, "submit_session", { text: LOG, name: "late", toPanel: true })).result.structuredContent;
+  const id = sub.panel.inbox;
+  // the keys of submit_session's answer, right after it: the panel keeps them before its own analysis
+  const key = sub.findings.find((x) => x.check === "sleep_or_skip_added").key;
+  await call(s, "suggest_verdicts", { id, findings: [{ key, variants: [V("false", "an animation", 1, "")] }] });
+  const [made] = await h.ext._test.takeInbox();
+  assert.deepEqual(Inbox.pendingSuggestions(home), [], "taken in the pass that took the session");
+  const early = (await h.ext._test.takeInbox(), h.calls.info.filter((m) => /came after you marked it reviewed/.test(m)));
+  assert.deepEqual(early, [], "not reviewed: nothing to say");
+  const sb = await openPage(h);
+  await sb.ready();
+  await until(() => Inbox.stateOf(home, id).state === "open");
+  let got = await sb.window.__slSessionGet(made.id);
+  // the panel's own key (here its regex finding, the server's was ESLint's): the suggestion moved to it (carryKeys)
+  const pk = Lens.fkey(got.session.findings.find((x) => x.check === "sleep_or_skip_added"));
+  assert.deepEqual(
+    got.session.suggest.items[pk].variants.map((v) => v.by),
+    ["orchestrator"],
+  );
+  // analyzed, not reviewed yet: the person will see them, nothing to say
+  await call(s, "suggest_verdicts", { id, findings: [{ key: pk, variants: [V("false", "an animation", 1, "")] }] });
+  await h.ext._test.takeInbox();
+  assert.deepEqual(
+    h.calls.info.filter((m) => /came after you marked it reviewed/.test(m)),
+    [],
+  );
+  got = await sb.window.__slSessionGet(made.id);
+  // the person marks it reviewed; the orchestrator sends again
+  got.session.reviewed = true;
+  assert.equal((await sb.window.__slSessionPut(got.session, { baseRev: got.rev })).ok, true);
+  await call(s, "suggest_verdicts", { id, findings: [{ key: pk, variants: [V("later", "ask the person", 1, "")] }] });
+  await h.ext._test.takeInbox();
+  assert.deepEqual(
+    h.calls.info.filter((m) => /came after you marked it reviewed/.test(m)),
+    ['SessionLens: the orchestrator\'s suggestions for "late" came after you marked it reviewed'],
+  );
+  assert.ok(h.calls.output.some((l) => /suggestions for 1 finding\(s\) of "late" .*, after it was marked reviewed$/.test(l)));
+  got = await sb.window.__slSessionGet(made.id);
+  assert.deepEqual(
+    got.session.suggest.items[pk].variants.map((v) => v.v),
+    ["later"],
+    "kept",
+  );
+  // none of them names a finding the session has: nothing to say
+  await call(s, "suggest_verdicts", { id, findings: [{ key: "no-such-key", variants: [V("later", "r", -1, "")] }] });
+  await h.ext._test.takeInbox();
+  assert.equal(h.calls.info.filter((m) => /came after you marked it reviewed/.test(m)).length, 1);
+  sb.close();
+});

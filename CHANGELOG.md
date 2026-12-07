@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.152
+
+### Changed
+- **The orchestrator suggests verdicts before you look.** `suggest_verdicts` said to take the findings' keys from
+  `get_report` once the session was open in the panel, so an orchestrator waited for you to open it and then took a
+  minute to write its suggestions: in two sessions of three you had marked them reviewed by then, and decided
+  without them. The tool and the server's instructions now say to call it right after `submit_session`, with the keys
+  of its answer; the panel keeps the suggestions until it has analyzed the session. When suggestions still come after
+  you marked a session reviewed, SessionLens says so, with **Open**.
+
 ## 0.1.151
 
 ### Fixed
