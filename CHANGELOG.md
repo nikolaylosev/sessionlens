@@ -9,6 +9,10 @@
   a command is now a test run in `qa-python`, `qa-api`, `qa-mobile` and `qa-generic`, and its summary is read (`Ran 8
   tests`, `OK` or `FAILED (failures=1, errors=1)`, with the names of the failed tests), so the checks see its
   failures too. A session imported before asks to be imported again.
+- **Copy when the panel is not focused.** Every SessionLens page threw an error as it loaded (VS Code's webview does
+  not let a page replace `navigator.clipboard`), so the fallback to the editor's clipboard was never in place: a copy
+  the webview refused, say with the panel not focused, could fail. The pages now load with no error, and such a copy goes
+  through the editor's clipboard.
 
 ## 0.1.150
 
