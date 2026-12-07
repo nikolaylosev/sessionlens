@@ -195,7 +195,7 @@ test("a probe written, run green and deleted twice, with a request between: two 
   assert.deepEqual(spans(s), ["write run_tests run_other", "write run_tests run_other"]);
   const del = s.events.filter((e) => e.kind === "run_other").pop().seq;
   assert.deepEqual([...Lens.temporaryFiles(s.events, cfg).values()], [del], "the last life's deletion");
-  // without the lives: assert_weakened across them (1 → 0), conditional_logic, scope_creep
+  // without the lives: conditional_logic and scope_creep on the second probe
   assert.deepEqual(onTmp(s), []);
 });
 
@@ -207,8 +207,9 @@ test("one life temporary, the other not: after a red run, or with the person's m
     const s = lives(opts);
     assert.deepEqual(spans(s), ["write run_tests run_other"], why);
     const kept = onTmp(s);
-    assert.ok(kept.includes("assert_weakened high"), `${why}: ${kept}`);
     assert.ok(kept.includes("conditional_logic low"), `${why}: ${kept}`);
+    // the second probe is a new file since the import forgets the rm'd one (0.1.151): no "fewer assertions (1 → 0)"
+    assert.ok(!kept.includes("assert_weakened high"), `${why}: ${kept}`);
   }
 });
 

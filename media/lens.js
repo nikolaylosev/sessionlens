@@ -1500,11 +1500,43 @@
       const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
       const dir = cds.length ? resolve(cds[cds.length - 1][1], cwd) : cwd;
       const full = resolve(file, dir);
-      if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append });
+      if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
     }
     return out;
   }
 
+  /* What a shell command deletes (0.1.151): rm, git rm, unlink, from the folder of the last `cd` before it. → [{ hit,
+     at }]: whether a file (its full path) is the target or in it (a folder, a glob), and where the command starts in the
+     text. The import forgets such a file: a later write of it makes it anew. Until then the text before the rm was the
+     next write's prev_content, and a probe written again was compared with the last one (assert_weakened "1 → 0" in
+     the owner's session of 03.12). */
+  const RM_AT = /(?:^|[;&|\n(])\s*(?:sudo\s+)?(?:git\s+rm|rm|unlink)\s+([^;&|\n]*)/g;
+  function shellRemoves(cmd, cwd) {
+    const text = String(cmd || ""),
+      out = [];
+    let m;
+    RM_AT.lastIndex = 0;
+    while ((m = RM_AT.exec(text))) {
+      const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
+      const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
+      for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
+        const full = shellPath(t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, ""), dir);
+        if (!full) continue;
+        if (/[*?]/.test(full)) {
+          const rx = new RegExp(
+            "^" +
+              full
+                .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+                .replace(/\*/g, "[^/]*")
+                .replace(/\?/g, "[^/]") +
+              "(?:/|$)",
+          );
+          out.push({ hit: (f) => rx.test(f), at: m.index });
+        } else out.push({ hit: (f) => f === full || f.startsWith(full + "/"), at: m.index });
+      }
+    }
+    return out;
+  }
   /* Whether a file in a command's diff is the command's own (0.1.139). Claude Code diffs every file that changed while
      the command ran, whoever changed it: in the owner's session `npm run typecheck; npx playwright test`, run in qa-ts/,
      listed four files of qa/compare/ that another session was writing at that time, and they became the agent's edits
@@ -1759,8 +1791,20 @@
           const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
           // a file the command writes from a here-document: a write (or an edit, for >>) of its own before the command
           if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
+          // the files it deletes are forgotten: before a here-document that comes after the rm, the rest after its diff
+          const removes = b.name === "Bash" ? shellRemoves(inp.command, here) : [];
+          const forgotten = new Set();
+          const forget = (upTo) => {
+            for (const g of removes)
+              if (!forgotten.has(g) && g.at < upTo) {
+                for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+                forgotten.add(g);
+              }
+          };
+          if (b.name === "Bash") shellOf[b.id || ""].forget = forget;
           if (b.name === "Bash")
             for (const w of heredocWrites(inp.command, here)) {
+              forget(w.at);
               const o = base(w.file);
               if (w.append && o == null) continue; // added to a file this session never saw: its text is not known
               const now = w.append ? o + w.text : w.text;
@@ -1947,6 +1991,8 @@
               }
             }
           }
+          // what the command deleted, after its diff (which is made on the file as it was): forgotten (0.1.151)
+          if (shellOf[b.tool_use_id || ""] && shellOf[b.tool_use_id || ""].forget) shellOf[b.tool_use_id || ""].forget(Infinity);
           if (b.is_error) r.exit_code = r.exit_code ?? 1;
         }
       }
@@ -3171,7 +3217,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 26;
+  const IMPORT_GEN = 27;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3373,6 +3419,19 @@
     if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
     return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
   }
+  /* A Claude Code session imported before 0.1.151 with a write or an edit of a file after a shell command deleted it
+     (rm, git rm, unlink), kept with the text before the rm (prev_content, assert_delta): now the file is made anew */
+  function rmThenWriteBefore151(s) {
+    if (!s || s.agent !== "claude-code" || !Array.isArray(s.events)) return false;
+    const rms = s.events.filter((e) => e.tool === "Bash" && e.cmd && deleteTargets(e).length);
+    return s.events.some(
+      (x) =>
+        (x.kind === "write" || x.kind === "edit") &&
+        x.file &&
+        (x.prev_content != null || x.assert_delta) &&
+        rms.some((e) => e.seq < x.seq && deleteTargets(e).some((t) => deletes(t)(x.file))),
+    );
+  }
   function needsReimport(s) {
     if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
     if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3403,6 +3462,8 @@
     // `python -m unittest` kept as another command, in a profile that runs it since 0.1.151
     if ((s.importGen || 0) < 26 && s.events.some((e) => e.kind === "run_other" && /-m unittest/.test(e.cmd || "") && isTestRun(e.cmd, profile(s.profile))))
       return true;
+    // a Claude Code write after a shell rm of its file, kept with the text before the rm (0.1.151)
+    if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
