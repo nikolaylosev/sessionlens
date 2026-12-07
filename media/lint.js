@@ -93,6 +93,12 @@
   };
   // Python (media/lint-python.js) only reuses three of the four — pytest's name-based test collection
   // has no missing-annotation smell to detect, so there is no python/unannotated-test-method rule at all.
+  /* print() and pprint() in Python (Ruff's T201, T203) are debug_leftover only in a test file: test_*.py, *_test.py,
+     conftest.py (0.1.151). In a script they are its output: in the owner's sessions of 03–07.12 all 33 such findings
+     were on the print() of run.py, compare.py and other command-line tools next to the tests, marked false. A
+     breakpoint() (T100) is a leftover anywhere. */
+  const OUTPUT_RULES = new Set(["ruff/T201", "ruff/T203"]);
+  const PY_TEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
   const PYTHON_RULE_MAP = {
     "python/no-assertion-after-action": ["no_assertion_after_action", "high"],
     "python/swallowed-exception": ["swallowed_exception", "high"],
@@ -594,6 +600,8 @@
         }
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
         if (b.fromMessage && FRAGMENT_SKIP.has(m.ruleId)) continue;
+        // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151)
+        if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
         const key = `${m.ruleId}|${m.line}|${m.message}`;
         if (same.has(key)) continue;
         same.add(key);

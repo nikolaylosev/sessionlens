@@ -34,6 +34,10 @@
   is now taken as your plan. With its report at the end, which had a requirement table, the same sessions also got
   "plan produced, but no stop for approval"; that is gone too. On the other hand, a plan now counts only when it was
   made, and approved, before the first code: a plan written or approved after it no longer makes that code planned.
+- **`print()` in a Python script is its output.** Ruff's `print()` and `pprint()` rules (T201, T203) reported a
+  "debug leftover" in every `.py` file, also in a command-line script next to the tests, where printing is the point.
+  They are reported only in a test file now (`test_*.py`, `*_test.py`, `conftest.py`). A `breakpoint()` is still
+  reported anywhere.
 
 ## 0.1.150
 

@@ -200,3 +200,21 @@ test("media/vendor-ruff.js and media/ruff.wasm are what scripts/vendor-ruff.js m
   assert.equal(require(PKG).version, pinned);
   assert.match(js, new RegExp(`version: "${pinned.replace(/\./g, "\\.")}"`));
 });
+
+/* 0.1.151: print() and pprint() are a leftover in a test file, and a script's output elsewhere. In the owner's
+   sessions all 33 such findings were on the print() of run.py, compare.py and other tools next to the tests. */
+test("print() and pprint(): debug_leftover in a test file only; breakpoint() anywhere", async () => {
+  await loadEngines();
+  const cfg = Lens.profile("qa-python");
+  const SCRIPT =
+    "import sys\nfrom pprint import pprint\n\n\ndef main():\n    print('2084 records')\n    pprint(sys.argv)\n    breakpoint()\n\n\nif __name__ == '__main__':\n    main()\n";
+  const rules = (file) =>
+    LensLint.run({ events: [{ seq: 1, kind: "write", file, new_content: SCRIPT }] }, cfg, {})
+      .findings.filter((f) => f.check === "debug_leftover")
+      .map((f) => f.rule)
+      .sort();
+  for (const file of ["qa/kirby/logic/run.py", "qa/kirby/dualrun/compare_junit.py", "tests/helpers.py", "scripts/testing.py"])
+    assert.deepEqual(rules(file), ["ruff/T100"], file);
+  for (const file of ["tests/test_orders.py", "qa/logic/tests/orders_test.py", "tests/conftest.py", "test_cart.py"])
+    assert.deepEqual(rules(file), ["ruff/T100", "ruff/T201", "ruff/T203"], file);
+});

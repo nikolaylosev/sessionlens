@@ -344,7 +344,7 @@ Since 0.1.129 the Python engine also runs [Ruff](https://docs.astral.sh/ruff/) (
 | `PT018` | `assertion_roulette` | Low | `assert a and b`: when it fails, it does not say which part |
 | `BLE001`, `E722` | `swallowed_exception` | High | `except Exception:` or a bare `except:` that does not re-raise: it also catches the test's own `AssertionError` (once per line with tree-sitter's `except: pass`) |
 | `T100` | `debug_leftover` | Medium | `breakpoint()`, `pdb.set_trace()` (replaces the regex finding) |
-| `T201`, `T203` | `debug_leftover` | Low | `print()`, `pprint()` left in a test |
+| `T201`, `T203` | `debug_leftover` | Low | `print()`, `pprint()` left in a test. Only in a test file (`test_*.py`, `*_test.py`, `conftest.py`) since 0.1.151: in a script it is the script's output |
 | `F811` | `test_shadowed` | High | A second `def test_…` with the same name: the first test is replaced and never runs (only test names; a helper or an import defined twice is not reported) |
 
 Left out on purpose: `PLR2004` (it would report every `== 200` of an API test), `S105`/`S106` (a test user's password, which no profile counts as a secret), `PT015`/`B011` (`assert False` is a deliberate fail). If Ruff does not load, the engine runs on tree-sitter alone and the note under the findings says "tree-sitter" instead of "tree-sitter and Ruff".
