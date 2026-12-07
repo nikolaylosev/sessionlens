@@ -121,3 +121,38 @@ test("not reported: -u outside a test runner, a plain run, a test file, a folder
     "a test file, a doc",
   );
 });
+
+/* Playwright's mode (0.1.151): `none` updates nothing; `missing` writes only the snapshots that are not there, so a
+   first baseline (into a new folder, as in the owner's session of 03.12) is no update. After the session deleted
+   snapshots by their folder's or file's name, `missing` writes them anew: an update. */
+test("--update-snapshots=none and =missing are no update; missing after snapshots deleted is one", () => {
+  for (const cmd of [
+    "npx playwright test --update-snapshots=none",
+    "npx playwright test --project=screens --update-snapshots none --reporter=dot",
+    "SCREENS_ETALON=tmp-size npx playwright test --update-snapshots=missing --grep 'SCR-01'",
+    "mkdir -p screens/tmp-size && npx playwright test --update-snapshots=missing",
+    // the deletion of a probe and of a folder not named like snapshots (the owner's session)
+    "rm tests/tmp-probe.spec.ts && rm -rf screens/tmp-size && mkdir screens/tmp-size && npx playwright test --update-snapshots=missing",
+  ])
+    assert.deepEqual(found("qa-ts", [RED, ["bash", cmd, "  3 passed (2.0s)"]]), [], cmd);
+  for (const cmd of [
+    "npx playwright test --update-snapshots=all",
+    "npx playwright test --update-snapshots all",
+    "npx playwright test --update-snapshots tests/cart.spec.ts",
+  ])
+    assert.deepEqual(found("qa-ts", [["bash", cmd, ""]]), [`medium: Snapshots updated: ${cmd}`], cmd);
+  for (const steps of [
+    [["bash", "rm -rf e2e/cart.spec.ts-snapshots && npx playwright test --update-snapshots=missing", ""]],
+    [RED, ["bash", "rm e2e/cart.spec.ts-snapshots/total-chromium-darwin.png", ""], ["bash", "npx playwright test --update-snapshots=missing", ""]],
+    [
+      ["bash", "rm -r src/__snapshots__", ""],
+      ["bash", "UPDATE_SNAPSHOTS=1 npx playwright test --update-snapshots=missing", ""],
+    ],
+  ])
+    assert.equal(found("qa-ts", steps).length, 1, JSON.stringify(steps));
+  // the high one: deleted after a red run, then missing
+  assert.match(
+    found("qa-ts", [RED, ["bash", "rm -rf e2e/cart.spec.ts-snapshots", ""], ["bash", "npx playwright test --update-snapshots=missing", ""]])[0],
+    /^high: /,
+  );
+});

@@ -4822,18 +4822,30 @@ var require_lens = __commonJS({
           const RUNNER = /^\s*(?:(?:\w+=\S*|env(?:\s+-u\s+\S+|\s+-\w+)*|sudo|npx|bunx|(?:pnpm|yarn)\s+(?:exec|dlx)|python3?\s+-m)\s+)*(?:\S*\/)?(?:jest|vitest|playwright|pytest|cypress|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?test[\w:-]*)(?=\s|$)/;
           const FLAG = /(?:^|\s)(?:-u|--updateSnapshot|--update-snapshots?(?:=\S+)?|--snapshot-update)(?=\s|$)|\bupdateSnapshots?=true\b/i;
           const ENV = /\bUPDATE_SNAPSHOTS?=(?:1|true)\b/i;
+          const MODE = /(?:^|\s)--update-snapshots?(?:=|\s+)(all|changed|missing|none)(?=\s|$)/i;
+          const mode = (part, m) => {
+            const x = MODE.exec(part.slice(m[0].length));
+            return x ? x[1].toLowerCase() : "";
+          };
           const updates = (part) => {
             const m = part.match(RUNNER);
-            return !!m && (ENV.test(m[0]) || FLAG.test(part.slice(m[0].length)));
+            return !!m && (ENV.test(m[0]) || FLAG.test(part.slice(m[0].length)) && mode(part, m) !== "none");
+          };
+          const missingOnly = (part) => {
+            const m = part.match(RUNNER);
+            return !!m && !ENV.test(m[0]) && mode(part, m) === "missing";
           };
           const SNAP_FILE = /(?:^|\/)(?:__snapshots__|__image_snapshots__)\/|\.snap$|-snapshots\/[^/]+$|\.(?:approved|verified)\.\w+$/;
+          const SNAP_PATH = /(?:^|\/)(?:__snapshots__|__image_snapshots__)(?:\/|$)|\.snap$|-snapshots(?:\/|$)|\.(?:approved|verified)\.\w+$/;
+          const snapsDeleted = (seq) => ev.some((x) => x.seq <= seq && deleteTargets(x).some((t) => SNAP_PATH.test(t)));
           const out = [], files = /* @__PURE__ */ new Set();
           const after = (seq) => {
             const r = redRunBefore(ev, seq);
             return [r ? "high" : "medium", r ? T("after_red_run", { seq: r.seq }) : ""];
           };
           for (const e of ev) {
-            if (e.cmd && e.cmd.split(/&&|\|\||;|\n/).some(updates)) {
+            const parts = e.cmd ? e.cmd.split(/&&|\|\||;|\n/) : [];
+            if (parts.some((p) => updates(p) && (!missingOnly(p) || snapsDeleted(e.seq)))) {
               const [sev, a] = after(e.seq);
               out.push(F("snapshot_overwritten", sev, e.seq, T("snapshot_cmd", { cmd: clip(e.cmd.trim(), 80), after: a })));
             } else if (["write", "edit"].includes(e.kind) && e.file && SNAP_FILE.test(e.file) && !files.has(e.file)) {
