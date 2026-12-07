@@ -4,7 +4,8 @@
    assertEqual's arguments the wrong way round, `except: pass`. Ruff adds what its own rules already find well in a
    test, each under a check SessionLens has (lint.js's PYTHON_RULE_MAP): a comparison with no assert (B015), a
    pytest.raises() that takes any exception (PT011, B017), `assert a and b` (PT018), `except Exception:` and a bare
-   `except:` that also catch the AssertionError of the test (BLE001, E722), breakpoint() and print() (T100, T201, T203),
+   `except:` that also catch the AssertionError of the test (BLE001, E722), breakpoint() and print() (T100, T201, T203;
+   print() and pprint() only in a test file since 0.1.151, lint.js),
    a second test with the same name, which hides the first (F811: only for a test_… name, not an import or a helper).
    Left out on purpose: PLR2004 (every `== 200` of an API test), S105/S106 (a test user's password, which no profile
    counts as a secret), PT015/B011 (`assert False` is a deliberate fail).
