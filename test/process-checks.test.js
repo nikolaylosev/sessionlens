@@ -331,6 +331,18 @@ test("stop_markers_missing, not reported: an approved plan (also in Russian), no
   assert.deepEqual(found([TASK, ["say", "Here is what I found."]], "stop_markers_missing"), []);
 });
 
+/* 0.1.151 (owner, 08.12): the plan is one made before the first code. A plan after it, approved or not, is none. */
+test("stop_markers_missing: a plan made only after the first code is no plan", () => {
+  const check = "stop_markers_missing";
+  assert.deepEqual(found([TASK, WRITE, PLAN, APPROVED], check), ["medium: Code written without a plan"], "approved after the code");
+  assert.deepEqual(found([TASK, WRITE, PLAN], check), ["medium: Code written without a plan"], "not approved");
+  const report = ["say", "Done.\n\n| Requirement | Records | Test |\n|---|---|---|\n| R1 | 136 | tests/cart.spec.ts |"];
+  assert.deepEqual(found([TASK, WRITE, report], check), ["medium: Code written without a plan"], "the report at the end");
+  // a plan before the code, then another: the first one decides
+  assert.deepEqual(found([TASK, PLAN, APPROVED, WRITE, PLAN], check), []);
+  assert.deepEqual(found([TASK, PLAN, WRITE, PLAN, APPROVED], check), ["medium: Plan produced, but no stop and approval — straight to code"]);
+});
+
 /* 0.1.151: a plan the person gave. In the owner's sessions the task was "Прочитай docs/drafts/…-brief-….md и сделай",
    the brief being the agreed plan, and all 15 findings were marked false. */
 test("stop_markers_missing, not reported: a document the person named and the agent read before its code", () => {

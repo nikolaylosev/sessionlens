@@ -32,7 +32,8 @@
 - **A brief you give is the plan.** "Code written without a plan" fired when the task was "read this brief and do it",
   the brief being the plan you had agreed. A document your messages name, which the agent read before its first code,
   is now taken as your plan. With its report at the end, which had a requirement table, the same sessions also got
-  "plan produced, but no stop for approval"; that is gone too.
+  "plan produced, but no stop for approval"; that is gone too. On the other hand, a plan now counts only when it was
+  made, and approved, before the first code: a plan written or approved after it no longer makes that code planned.
 
 ## 0.1.150
 

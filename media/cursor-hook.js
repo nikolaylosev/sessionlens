@@ -5567,14 +5567,17 @@ var require_lens = __commonJS({
         /* Since 0.1.151 a plan the person gave is a plan: a document their messages name ("Прочитай
            docs/drafts/…-brief-….md и сделай") that the agent read before its first code. In the owner's sessions of
            02–07.12 all 15 findings were on such tasks, marked false: "the brief is the agreed plan". Three of them were
-           "plan produced, but no stop": the only plan was the report at the end, with a requirement table. */
+           "plan produced, but no stop": the only plan was the report at the end, with a requirement table. And the plan
+           is one made before the first code: a plan written after it, approved or not, does not make the code planned (in
+           one of the owner's sessions the first plan came at step 302, after changes from step 33, and nothing was said). */
         stop_markers_missing(ev, cfg) {
           const fe = ev.find((x) => ["edit", "write"].includes(x.kind) && !DOC_RX.test(x.file || ""));
           if (!fe) return [];
           if (givenPlanRead(ev, fe.seq, cfg)) return [];
-          const p = planSeq(ev, cfg);
+          const p = planSeqs(ev, cfg).find((x) => x < fe.seq) ?? null;
           if (p == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_plan"))];
-          if (approvalSeq(ev, p) == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
+          const ok = approvalSeq(ev, p);
+          if (ok == null || ok > fe.seq) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
           return [];
         }
       };
