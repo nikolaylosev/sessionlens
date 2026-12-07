@@ -13,6 +13,12 @@
   not let a page replace `navigator.clipboard`), so the fallback to the editor's clipboard was never in place: a copy
   the webview refused, say with the panel not focused, could fail. The pages now load with no error, and such a copy goes
   through the editor's clipboard.
+- **A probe file written and deleted more than once.** A test file the agent writes, runs green and deletes for one
+  request is its own check, and what the checks find in it has been left out since 0.1.140, unless the file was
+  written again. An agent that looked at a page three times through the same `tmp-probe.spec.ts`, deleting it each
+  time, got all its findings back: "fewer assertions (1 → 0)" (high), comparing one probe with the one before it, an
+  unexplained number, and a fix right after a failure as high instead of low. Each time the file was written and
+  deleted now counts on its own. A file that is still there at the end of the session is not a temporary file, as before.
 
 ## 0.1.150
 

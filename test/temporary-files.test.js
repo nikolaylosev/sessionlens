@@ -136,3 +136,85 @@ test("not a temporary file when emptied: after a red run, for a later request, w
   none.events.find((e) => e.file === TMP && e.kind === "edit" && e.new_content.includes("probe")).new_content = "export const x = 1;\n";
   assert.equal(Lens.temporaryFiles(none.events, cfg).size, 0, "no test ever");
 });
+
+/* 0.1.151: each life of the file on its own. In the owner's session of 03.12 the agent wrote the same probe file three
+   times, ran each green and deleted it; the person's messages came between the lives. None was temporary ("written
+   again"), and the second life's first version was compared with the first's last: "fewer assertions (1 → 0)". A
+   Claude Code transcript, imported, so the import compares the versions as it did there. */
+const ROOT = "/w/shop";
+let tick = 0,
+  id = 0;
+const at = () => new Date(Date.parse("2026-12-03T10:00:00.000Z") + 1000 * tick++).toISOString();
+const rec = (type, content) => ({ type, timestamp: at(), cwd: ROOT, message: { role: type, content } });
+function call(name, input, output = "ok") {
+  const t = "t" + id++;
+  return [rec("assistant", [{ type: "tool_use", id: t, name, input }]), rec("user", [{ type: "tool_result", tool_use_id: t, content: output }])];
+}
+const W = (file, content) => call("Write", { file_path: `${ROOT}/${file}`, content });
+const B = (command, output = "") => call("Bash", { command }, output);
+const GREEN = "Running 1 test using 1 worker\n  1 passed (1.2s)\n";
+const RED = "Running 1 test using 1 worker\n  1 failed\n";
+const ASSERTED = "test('probe', async ({ page }) => {\n  await page.goto('/cart');\n  await expect(page).toHaveTitle('Cart');\n});\n";
+const LOOK =
+  "test('probe', async ({ page }) => {\n  await page.goto('/cart');\n  if (await page.isVisible('#tour')) await page.click('#tour .close');\n" +
+  "  await page.screenshot({ path: 'p.png' });\n});\n";
+function lives({ secondRun = GREEN, askedInside = false, keptAtEnd = false } = {}) {
+  tick = 0;
+  const steps = [
+    rec("user", "Write the cart tests"),
+    W(REAL, REAL_CODE),
+    W(TMP, ASSERTED),
+    B(`npx playwright test ${TMP}`, GREEN),
+    B(`rm ${TMP}`),
+    rec("user", "and the tour?"),
+    W(TMP, LOOK),
+    ...(askedInside ? [rec("user", "is it there?")] : []),
+    B(`npx playwright test ${TMP}`, secondRun),
+    B(`rm ${TMP}`),
+    ...(keptAtEnd ? [W(TMP, ASSERTED)] : []),
+    rec("assistant", [{ type: "text", text: "Done." }]),
+  ].flat();
+  const events = Lens.importAny(steps.map((r) => JSON.stringify(r)).join("\n"), cfg);
+  return { profile: "qa-ts", events, verdicts: {} };
+}
+const onTmp = (s) =>
+  found(s)
+    .filter((f) => ((s.events.find((e) => e.seq === f.seq) || {}).file || "").endsWith(TMP))
+    .map((f) => `${f.check} ${f.severity}`)
+    .sort();
+const spans = (s) =>
+  Lens.temporaryLives(s.events, cfg).map((l) =>
+    s.events
+      .filter((e) => e.seq >= l.from && e.seq <= l.to)
+      .map((e) => e.kind)
+      .join(" "),
+  );
+
+test("a probe written, run green and deleted twice, with a request between: two temporary lives", () => {
+  const s = lives();
+  assert.deepEqual(spans(s), ["write run_tests run_other", "write run_tests run_other"]);
+  const del = s.events.filter((e) => e.kind === "run_other").pop().seq;
+  assert.deepEqual([...Lens.temporaryFiles(s.events, cfg).values()], [del], "the last life's deletion");
+  // without the lives: assert_weakened across them (1 → 0), conditional_logic, scope_creep
+  assert.deepEqual(onTmp(s), []);
+});
+
+test("one life temporary, the other not: after a red run, or with the person's message inside it", () => {
+  for (const [why, opts] of [
+    ["red run", { secondRun: RED }],
+    ["a message inside", { askedInside: true }],
+  ]) {
+    const s = lives(opts);
+    assert.deepEqual(spans(s), ["write run_tests run_other"], why);
+    const kept = onTmp(s);
+    assert.ok(kept.includes("assert_weakened high"), `${why}: ${kept}`);
+    assert.ok(kept.includes("conditional_logic low"), `${why}: ${kept}`);
+  }
+});
+
+test("written again after its deletions and kept at the end: no life is temporary", () => {
+  const s = lives({ keptAtEnd: true });
+  assert.deepEqual(Lens.temporaryLives(s.events, cfg), []);
+  // the file's assertion is back at the end, so no assertion is weakened; what the checks found in the look stays
+  assert.deepEqual(onTmp(s), ["conditional_logic low"]);
+});

@@ -1670,6 +1670,18 @@ the comment "TEMPORARY file … delete after the run", one of them asked for by 
 deleted after a red run, deleted for a later request (a feature taken out: one of the owner's sessions removed a test
 file 4,000 steps after writing it), or written again, is no temporary file.
 
+**Lives of a temporary file (since 0.1.151).** `Lens.temporaryLives(ev, cfg)` reads each life of such a file on its
+own: from its first version, or the first version after a deletion, to the next deletion (or to a last version with no
+test left, as above). A file with a version after its last deletion is part of what the session leaves, and none of its
+lives is temporary ("written again"). Each other life is temporary when it ends after a green run that ran the file,
+with no message of the person inside the life; messages between lives do not count. `temporaryFindings` leaves out
+what the checks found on a step of a temporary life, and `temporaryFiles` gives each file with the deletion of its last
+temporary life. In the owner's session of 03.12 the agent wrote `tmp-probe.spec.ts` three times, each to look at a page
+once, and deleted it each time, with the person's messages between: until then none was temporary, and the second
+life's first version was compared with the first's last (`assert_weakened` "1 → 0", high), with `magic_number` and
+`no_assertion_after_action` (lint) on it, and a fix right after a failure high instead of low. The import still keeps
+the content before a shell `rm` as the next write's `prev_content`, which is how the lives were compared.
+
 What the import keeps for them:
 
 - **`delete` events.** A deleted file in a Codex patch (`patch_apply_end`, `type: "delete"`) is an event
