@@ -4631,12 +4631,27 @@
       // a flag counts only after the runner (env -u X npm test is env's -u); an environment variable may come before it
       const FLAG = /(?:^|\s)(?:-u|--updateSnapshot|--update-snapshots?(?:=\S+)?|--snapshot-update)(?=\s|$)|\bupdateSnapshots?=true\b/i;
       const ENV = /\bUPDATE_SNAPSHOTS?=(?:1|true)\b/i;
+      /* Playwright's mode (0.1.151): `none` updates nothing, `missing` only writes the snapshots that are not there and
+         leaves the others as they are. In the owner's session of 03.12 both were "snapshots updated", 13 findings marked
+         false: `missing` took a first baseline into a new folder, `none` ran the tests against the baseline. */
+      const MODE = /(?:^|\s)--update-snapshots?(?:=|\s+)(all|changed|missing|none)(?=\s|$)/i;
+      const mode = (part, m) => {
+        const x = MODE.exec(part.slice(m[0].length));
+        return x ? x[1].toLowerCase() : "";
+      };
       const updates = (part) => {
         const m = part.match(RUNNER);
-        return !!m && (ENV.test(m[0]) || FLAG.test(part.slice(m[0].length)));
+        return !!m && (ENV.test(m[0]) || (FLAG.test(part.slice(m[0].length)) && mode(part, m) !== "none"));
+      };
+      const missingOnly = (part) => {
+        const m = part.match(RUNNER);
+        return !!m && !ENV.test(m[0]) && mode(part, m) === "missing";
       };
       // Jest/Vitest, jest-image-snapshot, Playwright, and the baselines of ApprovalTests (Java) and Verify (.NET)
       const SNAP_FILE = /(?:^|\/)(?:__snapshots__|__image_snapshots__)\/|\.snap$|-snapshots\/[^/]+$|\.(?:approved|verified)\.\w+$/;
+      // a deletion of snapshots by their folder's or file's name: `missing` then writes them anew, which is an update
+      const SNAP_PATH = /(?:^|\/)(?:__snapshots__|__image_snapshots__)(?:\/|$)|\.snap$|-snapshots(?:\/|$)|\.(?:approved|verified)\.\w+$/;
+      const snapsDeleted = (seq) => ev.some((x) => x.seq <= seq && deleteTargets(x).some((t) => SNAP_PATH.test(t)));
       const out = [],
         files = new Set();
       const after = (seq) => {
@@ -4644,7 +4659,8 @@
         return [r ? "high" : "medium", r ? T("after_red_run", { seq: r.seq }) : ""];
       };
       for (const e of ev) {
-        if (e.cmd && e.cmd.split(/&&|\|\||;|\n/).some(updates)) {
+        const parts = e.cmd ? e.cmd.split(/&&|\|\||;|\n/) : [];
+        if (parts.some((p) => updates(p) && (!missingOnly(p) || snapsDeleted(e.seq)))) {
           const [sev, a] = after(e.seq);
           out.push(F("snapshot_overwritten", sev, e.seq, T("snapshot_cmd", { cmd: clip(e.cmd.trim(), 80), after: a })));
         } else if (["write", "edit"].includes(e.kind) && e.file && SNAP_FILE.test(e.file) && !files.has(e.file)) {

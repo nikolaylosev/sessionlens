@@ -21,6 +21,10 @@
   deleted now counts on its own. A file that is still there at the end of the session is not a temporary file, as before.
   A file a shell command deletes (`rm`, `git rm`, `unlink`) and the agent then writes again is a new file too: it is no
   longer compared with what it was before the deletion. A Claude Code session imported before asks to be imported again.
+- **Playwright's `--update-snapshots=none` and `=missing`.** "Snapshots updated" fired on any value of the flag. `none`
+  updates nothing, and `missing` only writes the snapshots that are not there yet, such as a first baseline in a new
+  folder: neither changes a snapshot that exists, and neither is reported now. `missing` after the session deleted
+  snapshots (a `-snapshots/` or `__snapshots__` folder, a `.snap` file) writes them anew, and is still reported.
 
 ## 0.1.150
 
