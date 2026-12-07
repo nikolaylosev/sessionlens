@@ -4050,7 +4050,7 @@ var require_lens = __commonJS({
           const a = approvalSeq(ev, p);
           if (a != null && a < seq && before(p)) held = p;
         }
-        return held ?? (plans.length ? plans[0] : null);
+        return held ?? (plans.length && plans[0] < seq ? plans[0] : null);
       };
       const NAMED_FILE = /(?<![\w./@-])[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]sx?|py|java|kt|cs|go|rb|php|json|ya?ml|toml|feature|robot|sql|sh|md)(?![\w/-])/g;
       const planNamesCode = (ev, p, cfg) => {

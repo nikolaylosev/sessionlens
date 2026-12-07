@@ -3569,8 +3569,11 @@
      named the new unit test qa-ts/tests/unit/service-log.spec.ts, and the person said yes, but the file was "not in the
      plan" because only the session's first plan counted. A report at the end of a request is no plan for the next one,
      though it may have the word: in the owner's pm-mvp-kit session 40 reports said "marked in PLAN.md". A change
-     before any such plan is held to the session's first plan, as before; a plan the agent went on from without an
-     answer approves nothing. plans: planSeqs(). */
+     before any such plan is held to the session's first plan, as before, when that plan came before it; a plan the
+     agent went on from without an answer approves nothing. Since 0.1.151 a change made before every plan of the
+     session is held to none: there was no plan yet. In the owner's sessions of 03–04.12 the only "plan" was the
+     report at the end, with a requirement table ("| Требование | Записей | Тест |"), and the 32 files written before it
+     were "not in the plan". plans: planSeqs(). */
   const planFor = (ev, plans, seq) => {
     const before = (p) => {
       const asked = ev.filter((x) => x.kind === "user" && x.seq < p).pop();
@@ -3582,7 +3585,7 @@
       const a = approvalSeq(ev, p);
       if (a != null && a < seq && before(p)) held = p;
     }
-    return held ?? (plans.length ? plans[0] : null);
+    return held ?? (plans.length && plans[0] < seq ? plans[0] : null);
   };
   /* The files the plan names: a path with a folder and an extension, one of whose folders is a test or source folder
      (the usual ones and the profile's, so e2e/ and cypress/ too since 0.1.119). Since 0.1.139 any path with an

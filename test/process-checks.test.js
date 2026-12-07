@@ -295,6 +295,21 @@ test("scope_creep: a change is held to the answered plan of its request, not the
   assert.deepEqual(found([TASK, PLAN, WRITE_UNIT, APPROVED], check), [`medium: Edited ${unit}, which is not in the plan`]);
 });
 
+/* 0.1.151: a change before every plan of the session is held to none. In the owner's sessions of 03–04.12 the only
+   "plan" was the report at the end, with a requirement table, and every file written before it was "not in the plan". */
+test("scope_creep, not reported: a change made before the session's first plan, such as the report at its end", () => {
+  const check = "scope_creep";
+  const helper = ["write", "tests/support/harness.ts", "export const open = () => {};\n"];
+  const report = ["say", "Done.\n\n| Requirement | Records | Test |\n|---|---|---|\n| R1 | 136 | tests/cart.spec.ts |"];
+  assert.deepEqual(found([TASK, helper, WRITE, report], check), [], "the report at the end");
+  assert.deepEqual(found([TASK, helper, WRITE, report, ["user", "ok"]], check), [], "answered");
+  assert.deepEqual(found([TASK, helper, PLAN, APPROVED, WRITE], check), [], "written before the plan was made");
+  // after it, the plan holds
+  assert.deepEqual(found([TASK, WRITE, report, ["user", "and the helper?"], helper], check), [
+    "medium: Edited tests/support/harness.ts, which is not in the plan",
+  ]);
+});
+
 test("stop_markers_missing: code with no plan, or a plan with no stop for approval", () => {
   assert.deepEqual(found([TASK, WRITE], "stop_markers_missing"), ["medium: Code written without a plan"]);
   assert.deepEqual(

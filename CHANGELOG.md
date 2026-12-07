@@ -25,6 +25,10 @@
   updates nothing, and `missing` only writes the snapshots that are not there yet, such as a first baseline in a new
   folder: neither changes a snapshot that exists, and neither is reported now. `missing` after the session deleted
   snapshots (a `-snapshots/` or `__snapshots__` folder, a `.snap` file) writes them anew, and is still reported.
+- **"Not in the plan" before there was a plan.** A file changed before any plan of the session was held to the
+  session's first plan, even one written later. An agent working from a brief wrote no plan, and its report at the
+  end had a requirement table, which marks a plan: every file it had written was "not in the plan". A change before
+  the session's first plan is not reported now; after it, the plan holds as before.
 
 ## 0.1.150
 
