@@ -10,6 +10,13 @@
   of its answer; the panel keeps the suggestions until it has analyzed the session. When suggestions still come after
   you marked a session reviewed, SessionLens says so, with **Open**.
 
+### Fixed
+- **Whose error it was, in a sentence.** "Edited right after a failure with no triage" knew whose error a failure was
+  only from set words ("test bug", "ошибка в тесте"). An agent that wrote "the bug was in my test's expected output
+  format, not the product", or "ошибка была в моём тесте", got the finding as high, with no triage. Such a sentence is
+  a triage now: in the agent's reasoning only, the finding is medium, as for a cause there; in what it reported, there
+  is no finding; and after a red run it is no "assumption instead of a question".
+
 ## 0.1.151
 
 ### Fixed

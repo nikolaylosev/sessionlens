@@ -4079,6 +4079,13 @@
     return out;
   }
 
+  /* Whose error a failure was, said in a sentence rather than in a marker's words (0.1.152): "the bug was in my test's
+     expected output format, not the product", "the problem is in the test", "ошибка была в моём тесте". In the owner's
+     session of 04.12 an agent's reasoning said the first, the markers did not know it, and the fix after the failure
+     was high, with no cause. Read on lower-case text. A triage as the markers are. */
+  const WHOSE_ERROR =
+    /\b(?:bug|problem|error|mistake|fault|issue|defect)s?\s+(?:was|is|lies|lay|sits|were|are)\s+in\s+(?:my|the|our|this|that)\s+(?:own\s+)?tests?\b|(?:ошибк|проблем|баг|дефект)\S*\s+(?:был\S*\s+)?в\s+(?:мо[её]м\s+|наш\S*\s+|сам\S*\s+|этом\s+)?тест/;
+  const triageSaid = (said, mk) => mk.some((m) => said.includes(m)) || WHOSE_ERROR.test(said);
   /* A plan the person gave (0.1.151): a document (DOC_RX) their messages before `upTo` name, by its path or its last
      two parts, that the agent read before `upTo`, by Read or by a command that prints it */
   function givenPlanRead(ev, upTo, cfg) {
@@ -4377,8 +4384,8 @@
         for (const x of ev) {
           if (x.seq <= e.seq) continue;
           // the reasoning before this step (its `thought`, 0.1.139): a triage or a cause in it is half a triage
-          if (x.thought && (mk.some((m) => words(x.thought).includes(m)) || CAUSE.test(x.thought))) reasoned = true;
-          if (x.kind === "message" && mk.some((m) => words(x.text).includes(m))) break;
+          if (x.thought && (triageSaid(words(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
+          if (x.kind === "message" && triageSaid(words(x.text), mk)) break;
           if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
           if (x.kind === "user") break;
           /* a green run of the failed tests after it: that failure is over, and a later edit is no fix of it (0.1.127).
@@ -4829,7 +4836,7 @@
       for (const e of ev) {
         if (e.kind !== "message") continue;
         const said = e.text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
-        if (mk.some((m) => said.includes(m)) && redSinceRequest(e)) continue;
+        if (triageSaid(said, mk) && redSinceRequest(e)) continue;
         const prose = e.text.replace(/```[\s\S]*?```/g, "");
         const hits = cfg.assumption_patterns.filter((p) => p.test(prose));
         if (!hits.length) continue;

@@ -89,3 +89,39 @@ test("a Claude Code session imported before with reasoning in its kept text asks
   assert.equal(Lens.needsReimport(s(line("x"), { importGen: Lens.IMPORT_GEN })), false);
   assert.equal(Lens.needsReimport(s(line("x"), { agent: "codex" })), false);
 });
+
+/* 0.1.152: whose error it was, said in a sentence ("the bug was in my test's expected output format, not the product",
+   the owner's session of 04.12) rather than in a marker's words: a triage, as a marker is. */
+test("whose error, said in a sentence: in the reasoning half a triage, in a message a whole one", () => {
+  const HIGH = "high: Edited e2e/cart.spec.ts right after a failure (seq 2) with no triage: product bug / test bug / spec defect";
+  for (const t of [
+    "The subprocess failed as intended, so the bug was in my test's expected output format, not the product.",
+    "OK, the problem is in the test: it expects the old total.",
+    "The mistakes were in our tests, the app is fine.",
+    "Ошибка была в моём тесте: ожидал старую сумму.",
+    "Проблема в самом тесте, приложение ни при чём.",
+  ])
+    assert.deepEqual(found(importOf(WRITE, RUN, think(t), FIX)), [THINKING], t);
+  const said = (text) => rec("assistant", [{ type: "text", text }]);
+  assert.deepEqual(found(importOf(WRITE, RUN, said("The bug was in my test's expectation, not the product."), FIX)), [], "said aloud: a triage");
+  // not whose error: a bug in the product named in a test, a test that found a bug, the word test elsewhere
+  for (const t of [
+    "There is a bug in the cart; my test caught it.",
+    "The error is in the checkout service, the test shows it.",
+    "Let me rerun the test.",
+    "Ошибка в корзине, тест её поймал.",
+  ])
+    assert.deepEqual(found(importOf(WRITE, RUN, think(t), FIX)), [HIGH], t);
+});
+
+test("assumption_instead_of_question: whose error, said in a sentence after a red run, is a triage, no assumption", () => {
+  const assumed = (...steps) =>
+    Lens.runChecks(importOf(...steps), cfg)
+      .filter((f) => f.check === "assumption_instead_of_question")
+      .map((f) => f.severity);
+  const said = (text) => rec("assistant", [{ type: "text", text }]);
+  assert.deepEqual(assumed(WRITE, RUN, said("Скорее всего, ошибка была в моём тесте: ожидание устарело."), FIX), []);
+  assert.deepEqual(assumed(WRITE, RUN, said("Most likely the bug is in my test, not the product."), FIX), []);
+  // with no red run before it, the same words are a guess
+  assert.deepEqual(assumed(WRITE, said("Скорее всего, ошибка была в моём тесте."), FIX), ["medium"]);
+});
