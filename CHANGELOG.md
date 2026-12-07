@@ -38,6 +38,11 @@
   "debug leftover" in every `.py` file, also in a command-line script next to the tests, where printing is the point.
   They are reported only in a test file now (`test_*.py`, `*_test.py`, `conftest.py`). A `breakpoint()` is still
   reported anywhere.
+- **"No test" for a test the session ran.** A test file the agent changed with a script in the shell (`python3 - <<EOF`)
+  is not followed when the transcript has no diff of it, and a subagent's transcript never has one: the tests the
+  script added were unseen, and their requirements were reported as having no test, high, though the agent's run
+  listed each of them. A requirement no test file names is now covered by a test whose name in the run's result lines
+  names it (`python -m unittest -v`, `pytest -v`, Playwright's list reporter). A script's own output does not count.
 
 ## 0.1.150
 
