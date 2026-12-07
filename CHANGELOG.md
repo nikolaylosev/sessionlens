@@ -19,6 +19,8 @@
   time, got all its findings back: "fewer assertions (1 → 0)" (high), comparing one probe with the one before it, an
   unexplained number, and a fix right after a failure as high instead of low. Each time the file was written and
   deleted now counts on its own. A file that is still there at the end of the session is not a temporary file, as before.
+  A file a shell command deletes (`rm`, `git rm`, `unlink`) and the agent then writes again is a new file too: it is no
+  longer compared with what it was before the deletion. A Claude Code session imported before asks to be imported again.
 
 ## 0.1.150
 

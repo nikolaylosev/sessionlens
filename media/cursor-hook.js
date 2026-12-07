@@ -2553,7 +2553,28 @@ var require_lens = __commonJS({
           const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
           const dir = cds.length ? resolve(cds[cds.length - 1][1], cwd) : cwd;
           const full = resolve(file, dir);
-          if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append });
+          if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
+        }
+        return out;
+      }
+      const RM_AT = /(?:^|[;&|\n(])\s*(?:sudo\s+)?(?:git\s+rm|rm|unlink)\s+([^;&|\n]*)/g;
+      function shellRemoves(cmd, cwd) {
+        const text = String(cmd || ""), out = [];
+        let m;
+        RM_AT.lastIndex = 0;
+        while (m = RM_AT.exec(text)) {
+          const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
+          const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
+          for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
+            const full = shellPath(t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, ""), dir);
+            if (!full) continue;
+            if (/[*?]/.test(full)) {
+              const rx = new RegExp(
+                "^" + full.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "(?:/|$)"
+              );
+              out.push({ hit: (f) => rx.test(f), at: m.index });
+            } else out.push({ hit: (f) => f === full || f.startsWith(full + "/"), at: m.index });
+          }
         }
         return out;
       }
@@ -2737,8 +2758,19 @@ var require_lens = __commonJS({
               const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
               const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
               if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
+              const removes = b.name === "Bash" ? shellRemoves(inp.command, here) : [];
+              const forgotten = /* @__PURE__ */ new Set();
+              const forget = (upTo) => {
+                for (const g of removes)
+                  if (!forgotten.has(g) && g.at < upTo) {
+                    for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+                    forgotten.add(g);
+                  }
+              };
+              if (b.name === "Bash") shellOf[b.id || ""].forget = forget;
               if (b.name === "Bash")
                 for (const w of heredocWrites(inp.command, here)) {
+                  forget(w.at);
                   const o = base(w.file);
                   if (w.append && o == null) continue;
                   const now = w.append ? o + w.text : w.text;
@@ -2880,6 +2912,7 @@ var require_lens = __commonJS({
                   }
                 }
               }
+              if (shellOf[b.tool_use_id || ""] && shellOf[b.tool_use_id || ""].forget) shellOf[b.tool_use_id || ""].forget(Infinity);
               if (b.is_error) r.exit_code = r.exit_code ?? 1;
             }
           }
@@ -3797,7 +3830,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 26;
+      const IMPORT_GEN = 27;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3917,6 +3950,13 @@ var require_lens = __commonJS({
         if ((s.events || []).some((e) => e.kind === "tool" && e.tool === HANDBACK)) return true;
         return typeof s.source_text === "string" && /"origin"\s*:\s*\{\s*"kind"\s*:\s*"coordinator"/.test(s.source_text);
       }
+      function rmThenWriteBefore151(s) {
+        if (!s || s.agent !== "claude-code" || !Array.isArray(s.events)) return false;
+        const rms = s.events.filter((e) => e.tool === "Bash" && e.cmd && deleteTargets(e).length);
+        return s.events.some(
+          (x) => (x.kind === "write" || x.kind === "edit") && x.file && (x.prev_content != null || x.assert_delta) && rms.some((e) => e.seq < x.seq && deleteTargets(e).some((t) => deletes(t)(x.file)))
+        );
+      }
       function needsReimport(s) {
         if (!s || !Array.isArray(s.events) || s.importGen >= IMPORT_GEN) return false;
         if ((s.importGen || 0) < 3 && codexChangesBefore121(s)) return true;
@@ -3937,6 +3977,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 25 && subagentTalkBefore147(s)) return true;
         if ((s.importGen || 0) < 26 && s.events.some((e) => e.kind === "run_other" && /-m unittest/.test(e.cmd || "") && isTestRun(e.cmd, profile(s.profile))))
           return true;
+        if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
