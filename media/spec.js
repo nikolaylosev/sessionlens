@@ -375,6 +375,22 @@
     const asked = reqs.filter((r) => (KEY_ID.test(r.id) ? namesKey(r.id, text) : named.has(r.id.replace(/^.*\//, "")))).map((r) => r.id);
     return asked.length ? asked : null;
   }
+  /* The names of the tests a run's output lists, from its result lines only (0.1.151): unittest -v
+     ("test_x (pkg.mod.Cases.test_x) ... ok"), pytest -v ("tests/test_a.py::Cases::test_x PASSED"), Playwright's list
+     reporter ("✓  3 [chromium] › tests/a.spec.ts:5:3 › NAV-01 opens the menu (1.2s)"). Not any line: a script's own
+     output ("SITE-L1-10: 0 differences") names no test. */
+  const RESULT_LINES = [
+    /^(test\w*) \(([\w.]+)\)/gm,
+    /^(\S+\.py::\S+)(?: \S+)*? (?:PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b/gm,
+    /^\s*(?:✓|✔|✘|✗|×|-)\s+\d+\s+\[[^\]\n]*\]\s+›\s+([^\n]+)/gm,
+  ];
+  function ranTestNames(events) {
+    const out = new Set();
+    for (const e of events || [])
+      if (e.kind === "run_tests" && typeof e.text === "string")
+        for (const rx of RESULT_LINES) for (const m of e.text.matchAll(rx)) out.add(m.slice(1).filter(Boolean).join(" "));
+    return [...out];
+  }
   const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
   function coverage(spec, events, language) {
     const byFile = {};
@@ -416,6 +432,14 @@
       if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
       r.forEach((id) => covered[id].push(t.name));
     }
+    /* a test the session ran, by its name in a runner's result line (0.1.151): a file a shell command changed is not
+       followed when its diff is not in the transcript (a subagent's file has none), and its new tests were unseen. In
+       the owner's session of 04.12 a Python script added test_site_l1_10_wl_prices … _16 to test_site_l1.py, the run
+       listed each of them, and SITE-L1-10…16 were "with no test", high. Only for a requirement no test file names. */
+    const ran = ranTestNames(events);
+    for (const id of ids)
+      if (!covered[id].length && spec.requirements.some((q) => q.id === id && !q.byTitle))
+        for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
     // the requirements the person asked for, when they named some (0.1.142): only those can be "with no test"
     const asked = askedIds(spec, events);
     return {
