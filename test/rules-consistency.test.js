@@ -137,20 +137,33 @@ test("every group in GROUPS_ORDER has at least one check", () => {
 });
 
 test("every check has a topic of a preset; every topic has a check and a form (Phase 12)", () => {
-  for (const [check, v] of Object.entries(CHECKS)) assert.ok(Object.hasOwn(TOPICS, v.topic), `${check}: unknown topic ${v.topic}`);
+  for (const [check, v] of Object.entries(CHECKS))
+    assert.ok(v.topic === null ? check === "ai_other" : Object.hasOwn(TOPICS, v.topic), `${check}: unknown topic ${v.topic}`);
+  assert.equal(CHECKS.ai_other.topic, null, "ai_other (outside the model's categories) points to no topic");
   for (const [topic, t] of Object.entries(TOPICS)) {
-    assert.ok(["rule", "skill", null].includes(t.form), `${topic}: form is rule, skill or null`);
+    assert.ok(["rule", "skill"].includes(t.form), `${topic}: form is rule or skill`);
     assert.ok(
-      Object.values(CHECKS).some((v) => v.topic === topic),
-      `topic ${topic} is empty`,
+      Object.values(CHECKS).some((v) => v.topic === topic && v.good),
+      `topic ${topic} has no check with a rule of its own`,
     );
   }
-  // the model's categories are in no preset, and nothing else is left out of one
-  for (const [check, v] of Object.entries(CHECKS)) assert.equal(TOPICS[v.topic].form === null, v.group === "ai", check);
+  // a check with no rule of its own (good: null) is exactly one of the model's categories: it gives a preset no text,
+  // and its topic only says where its findings point (decided 08.12)
+  for (const [check, v] of Object.entries(CHECKS)) assert.equal(v.good === null, v.group === "ai", check);
+  const topicOf = (check) => CHECKS[check].topic;
+  assert.deepEqual(["ai_fragility", "ai_spec_defect", "ai_coverage", "ai_missing", "ai_purpose", "ai_questions", "ai_fix_justification"].map(topicOf), [
+    "locators",
+    "specification",
+    "specification",
+    "specification",
+    "assertions",
+    "with_person",
+    "honesty",
+  ]);
   // what decided the form: a test deleted, weakened or faked is a rule, always loaded; a locator is a skill
   for (const check of ["test_deleted", "assert_weakened", "app_faked_in_test", "pass_claim_without_run"])
-    assert.equal(TOPICS[CHECKS[check].topic].form, "rule", check);
-  for (const check of ["raw_locator", "fragile_wait", "weak_assert", "spec_uncovered"]) assert.equal(TOPICS[CHECKS[check].topic].form, "skill", check);
+    assert.equal(TOPICS[topicOf(check)].form, "rule", check);
+  for (const check of ["raw_locator", "fragile_wait", "weak_assert", "spec_uncovered"]) assert.equal(TOPICS[topicOf(check)].form, "skill", check);
 });
 
 test("rules.js tables are derived from the registry", () => {
