@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.155
+
+### Added
+- **Write to project.** Starter rules go into the project open in the window, where the Target file says the agent
+  reads them: `.claude/rules/` and `.claude/skills/` for Claude Code, `.cursor/rules/` and `.cursor/skills/` for Cursor,
+  a block in `AGENTS.md` and `.agents/skills/` for Codex. A diff of each file comes first, and nothing is written until
+  you click Write; the files then open unsaved, for you to save or undo. In `CLAUDE.md` and `AGENTS.md` only
+  SessionLens's block changes, and text you edited by hand is named before it would be replaced. **Keep out of git**
+  adds SessionLens's own files to `.git/info/exclude`.
+
 ## 0.1.154
 
 ### Added

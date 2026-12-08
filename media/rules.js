@@ -601,6 +601,32 @@
     return { rule, skill, name, topics };
   }
 
+  /* Where Write to project puts a preset (0.1.155), by the Target file of Calibration: a file of SessionLens's own where
+     the agent reads a folder of rules or skills, a block of CLAUDE.md or AGENTS.md where it reads only that file. Claude
+     Code reads .claude/rules and .claude/skills, Cursor .cursor/rules and the skills of .cursor, .claude and .agents,
+     Codex AGENTS.md and the skills of .agents (checked 08.12). presetwrite.js keeps the same list for the host.
+     → [{ path, mode: "file" | "block" }] */
+  function presetTargets(target, kind, name) {
+    const skill = (dir) => ({ path: `${dir}/skills/${name}/SKILL.md`, mode: "file" });
+    const claudeRule = { path: ".claude/rules/sessionlens.md", mode: "file" },
+      agentsBlock = { path: "AGENTS.md", mode: "block" };
+    if (kind === "skill")
+      return target === "codex"
+        ? [skill(".agents")]
+        : target === "cursor"
+          ? [skill(".cursor")]
+          : target === "both"
+            ? [skill(".claude"), skill(".agents")]
+            : [skill(".claude")];
+    return target === "codex"
+      ? [agentsBlock]
+      : target === "cursor"
+        ? [{ path: ".cursor/rules/sessionlens.mdc", mode: "file" }]
+        : target === "both"
+          ? [claudeRule, agentsBlock]
+          : [claudeRule];
+  }
+
   return {
     GROUPS,
     DEFAULT_SEVERITY,
@@ -626,6 +652,7 @@
     markNotes,
     presetRows,
     preset,
+    presetTargets,
     sessionLabel,
     where,
   };

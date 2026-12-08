@@ -208,3 +208,14 @@ test("session:* (phase 4)", () => {
   no("session:put", { session: s, background: "yes" });
   no("session:put", { session: Object.assign({}, s, { events: [{ text: "x".repeat(V.MAX_SESSION) }] }) });
 });
+
+test("write:project (0.1.155): only a preset's own files whole, CLAUDE.md and AGENTS.md as a block", () => {
+  const f = (path, mode) => ({ path, mode, content: "x" });
+  ok("write:project", { files: [f(".claude/rules/sessionlens.md", "file"), f("AGENTS.md", "block")], exclude: true });
+  ok("write:project", { files: [f(".agents/skills/sessionlens-qa-ts/SKILL.md", "file")] });
+  no("write:project", { files: [f("CLAUDE.md", "file")] });
+  no("write:project", { files: [f("README.md", "block")] });
+  no("write:project", { files: [f(".claude/rules/../../x.md", "file")] });
+  no("write:project", { files: [] });
+  no("write:project", { files: [f("AGENTS.md", "block")], exclude: 1 });
+});

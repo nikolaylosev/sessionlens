@@ -73,7 +73,7 @@
   const MARGIN_MS = 10000;
   const CLOUD_TIMEOUT_MS = 10 * 60 * 1000; // = providers.js CLOUD_TIMEOUT_MS (a test checks)
   const CLI_DEFAULT_MS = 300000; // = cli.js DEFAULT_TIMEOUT (a test checks)
-  const NO_LIMIT = new Set(["open:transcript", "save:file", "save:folder-files", "open:skill-folder", "baseurl:set"]);
+  const NO_LIMIT = new Set(["open:transcript", "save:file", "save:folder-files", "open:skill-folder", "baseurl:set", "write:project"]);
   const WAITS_FOR_HOST = /^(?:storage:get|session:|secret:)/;
   function timeoutFor(type, payload) {
     if (NO_LIMIT.has(type)) return 0;
@@ -131,6 +131,8 @@
 
   window.__slSaveFile = (name, content) => call("save:file", { name, content });
   window.__slSaveFolder = (skillName, files) => call("save:folder-files", { skillName, files });
+  // Write to project (0.1.155): a preset's files into the workspace, after a diff and the person's yes (extension.js)
+  window.__slWriteProject = (files, exclude) => call("write:project", { files, exclude: !!exclude });
   window.__slOpenSkillFolder = () => call("open:skill-folder", {});
   window.__slClipboardWrite = (text) => call("clipboard:write", { text });
   // Claude Code CLI (a Claude subscription instead of an API key): only the VS Code host can start the process.

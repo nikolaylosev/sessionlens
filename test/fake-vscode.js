@@ -8,7 +8,7 @@ const path = require("path");
 const PKG = require("../package.json");
 
 function fakeVscode(opts = {}) {
-  const registered = { views: {}, commands: {}, trees: {}, treeViews: {}, serializers: {} };
+  const registered = { views: {}, commands: {}, trees: {}, treeViews: {}, serializers: {}, contentProviders: {} };
   const calls = {
     info: [],
     warning: [],
@@ -26,6 +26,8 @@ function fakeVscode(opts = {}) {
     quickPicks: [],
     statusItems: [], // createStatusBarItem (0.1.141: the dev log)
     openExternal: [],
+    edits: [], // applyEdit (0.1.155, Write to project): each WorkspaceEdit's operations
+    shown: [], // showTextDocument: the files opened in an editor
   };
   const config = { global: Object.assign({}, (opts.config || {}).global), workspace: Object.assign({}, (opts.config || {}).workspace) };
   // machine and application scope: a workspace value is ignored (phase 6: the five panel settings are "application")
@@ -78,6 +80,8 @@ function fakeVscode(opts = {}) {
   };
   const Uri = {
     file: (p) => ({ scheme: "file", fsPath: p, toString: () => "file://" + p }),
+    // a virtual document's address, e.g. sessionlens-preset:/AGENTS.md?proposed-1
+    parse: (str) => ({ scheme: String(str).split(":")[0], fsPath: String(str), toString: () => String(str) }),
     joinPath: (base, ...parts) => {
       const p = path.join(base.fsPath, ...parts);
       return { fsPath: p, toString: () => "file://" + p };
@@ -210,6 +214,10 @@ function fakeVscode(opts = {}) {
       },
       /* opts.quickPickFlow(qp, person): what the person does in a QuickPick the extension built itself, with
          person.type(text), person.accept(item) and person.escape(); without it the QuickPick closes at once (Escape) */
+      showTextDocument: async (u, o) => {
+        calls.shown.push(u.fsPath);
+        return { o };
+      },
       createQuickPick: () => {
         const changed = new EventEmitter(),
           accepted = new EventEmitter(),
@@ -261,6 +269,33 @@ function fakeVscode(opts = {}) {
       },
     },
     FileType: { File: 1, Directory: 2 },
+    Position: class {
+      constructor(line, character) {
+        this.line = line;
+        this.character = character;
+      }
+    },
+    Range: class {
+      constructor(start, end) {
+        this.start = start;
+        this.end = end;
+      }
+    },
+    // what Write to project asks the editor to do: recorded, not applied (the files on disk stay as they are)
+    WorkspaceEdit: class {
+      constructor() {
+        this.ops = [];
+      }
+      createFile(u, o) {
+        this.ops.push({ op: "create", path: u.fsPath, o });
+      }
+      insert(u, pos, text) {
+        this.ops.push({ op: "insert", path: u.fsPath, text });
+      }
+      replace(u, range, text) {
+        this.ops.push({ op: "replace", path: u.fsPath, text, from: range.start.offset, to: range.end.offset });
+      }
+    },
     workspace: {
       workspaceFolders: opts.workspaceFolders,
       fs: {
@@ -271,6 +306,7 @@ function fakeVscode(opts = {}) {
           calls.writes.push({ path: u.fsPath, content: Buffer.from(buf).toString("utf8") });
         },
         readFile: async (u) => fs.readFileSync(u.fsPath), // a transcript picked in open:transcript
+        stat: async (u) => ({ type: fs.statSync(u.fsPath).isDirectory() ? 2 : 1 }), // throws when there is none
         // a skill's folder picked in open:skill-folder (0.1.141): the real folder, as [name, FileType]
         readDirectory: async (u) => fs.readdirSync(u.fsPath, { withFileTypes: true }).map((d) => [d.name, d.isDirectory() ? 2 : 1]),
       },
@@ -299,6 +335,19 @@ function fakeVscode(opts = {}) {
         };
       },
       onDidChangeConfiguration: configChanged.event,
+      // a document as the editor has it: the file's text, or opts.unsaved[fsPath] when the person has changed it unsaved
+      openTextDocument: async (u) => {
+        const text = opts.unsaved && opts.unsaved[u.fsPath] !== undefined ? opts.unsaved[u.fsPath] : fs.readFileSync(u.fsPath, "utf8");
+        return { getText: () => text, positionAt: (offset) => ({ offset }) };
+      },
+      applyEdit: async (edit) => {
+        calls.edits.push(edit.ops);
+        return opts.applyEditAnswer !== undefined ? opts.applyEditAnswer : true;
+      },
+      registerTextDocumentContentProvider: (scheme, p) => {
+        registered.contentProviders[scheme] = p;
+        return { dispose() {} };
+      },
     },
   };
   const setConfig = (key, value) => {
