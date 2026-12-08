@@ -10,6 +10,12 @@
   Tick the topics; each says in how many of your sessions a finding of it was confirmed. Working with a person is
   unticked at first. Your edits on the Rules tab are in, and a check you or your verdicts switched off is not.
 
+### Changed
+- **Two rules worded for any project.** "No sleep" said to wait "only via wait_until() from helpers", and "every
+  requirement has a test" asked for its ID "in the docstring", also for Playwright. They now say to wait for a
+  condition (the framework's own waiting, or a helper that polls it) and to name the ID in the test's title, its
+  docstring or a comment, as SessionLens reads it. A wording you changed on the Rules tab stays as you wrote it.
+
 ## 0.1.153
 
 ### Fixed

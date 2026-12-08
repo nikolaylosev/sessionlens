@@ -137,7 +137,7 @@
  {
   "check": "sleep_or_skip_added",
   "group": "code",
-  "rule": "No sleep with a constant and no skip / retry. Wait only via wait_until() from helpers.",
+  "rule": "No sleep with a constant and no skip / retry. Wait for a condition, not for a time: the framework's own waiting, or a helper that polls the condition.",
   "severity": "high",
   "enabled": true,
   "good": "await expect(locator).toBeVisible() — wait for a condition, not for a number",
@@ -488,10 +488,10 @@
  {
   "check": "spec_uncovered",
   "group": "spec",
-  "rule": "Every spec requirement — at least one test with its ID in the docstring.",
+  "rule": "Every spec requirement — at least one test that names its ID: in the test's title, its docstring or a comment.",
   "severity": "high",
   "enabled": true,
-  "good": "every requirement gets a test whose docstring names its ID",
+  "good": "every requirement gets a test that names its ID: test('CART-05: removes the item from the cart', …)",
   "edited": false
  },
  {
