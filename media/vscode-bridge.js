@@ -133,6 +133,8 @@
   window.__slSaveFolder = (skillName, files) => call("save:folder-files", { skillName, files });
   // Write to project (0.1.155): a preset's files into the workspace, after a diff and the person's yes (extension.js)
   window.__slWriteProject = (files, exclude) => call("write:project", { files, exclude: !!exclude });
+  // the manifests of a session's project folder, when it is open in this window (0.1.157, the profile's hint at import)
+  window.__slProjectManifests = (dir) => call("project:manifests", { dir });
   window.__slOpenSkillFolder = () => call("open:skill-folder", {});
   window.__slClipboardWrite = (text) => call("clipboard:write", { text });
   // Claude Code CLI (a Claude subscription instead of an API key): only the VS Code host can start the process.

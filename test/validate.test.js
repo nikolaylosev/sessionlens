@@ -219,3 +219,12 @@ test("write:project (0.1.155): only a preset's own files whole, CLAUDE.md and AG
   no("write:project", { files: [] });
   no("write:project", { files: [f("AGENTS.md", "block")], exclude: 1 });
 });
+
+test("project:manifests (0.1.157): a folder's path, one line", () => {
+  ok("project:manifests", { dir: "/home/me/shop" });
+  ok("project:manifests", { dir: "~/shop" });
+  no("project:manifests", {});
+  no("project:manifests", { dir: "" });
+  no("project:manifests", { dir: "/a\nb" });
+  no("project:manifests", { dir: "x".repeat(501) });
+});
