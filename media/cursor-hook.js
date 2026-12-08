@@ -459,6 +459,14 @@ var require_i18n = __commonJS({
           starter_skill_where: "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
           starter_none: "No topic picked.",
           starter_save: "Save…",
+          starter_write: "Write to project",
+          starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",
+          starter_exclude_lbl: "Keep out of git: add SessionLens's own files to .git/info/exclude",
+          starter_written: "Opened unsaved: {f}. Save them to keep them.",
+          starter_same: "The project has it already, as it is.",
+          starter_cancelled: "Not written.",
+          starter_excluded: "Added to .git/info/exclude: {f}.",
+          starter_no_git: "No .git folder in the project: nothing added to .git/info/exclude.",
           gen_skill_saved_files: "Downloaded each file separately.",
           imp_not_json: "not JSON",
           imp_not_array: "expected an array of findings",
@@ -5936,7 +5944,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.154";
+      const ANALYSIS_VERSION = "0.1.155";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

@@ -1147,7 +1147,7 @@ message and then resolves with `{ error, code: "bridge-timeout" }` (it never rej
 
 | Messages | Limit |
 |---|---|
-| `open:transcript`, `save:file`, `save:folder-files`, `baseurl:set` | none (they wait for the person) |
+| `open:transcript`, `save:file`, `save:folder-files`, `baseurl:set`, `write:project` | none (they wait for the person) |
 | `ai:call` to a provider with `local: true` | none (the host has no limit either) |
 | `ai:call` to a cloud provider | 10 min + 10 s (`CLOUD_TIMEOUT_MS` in `providers.js`) |
 | `claude:run`, `codex:run`, `cursor:run` | `payload.timeoutMs` (or 300 000) + 10 s |
@@ -1156,6 +1156,17 @@ message and then resolves with `{ error, code: "bridge-timeout" }` (it never rej
 | everything else | 60 s |
 
 The payload no longer carries `lang` (unused by the host since v0.1.103).
+
+**`write:project` (since 0.1.155, Phase 12 step C).** The files of a preset of rules, by path from the project's folder:
+only the paths of `presetwrite.js` (`FILE_RX`: `.claude/rules/sessionlens.md`, `.cursor/rules/sessionlens.mdc`,
+`.claude|.agents|.cursor/skills/sessionlens-<name>/SKILL.md`, written whole; `BLOCK_RX`: `CLAUDE.md`, `AGENTS.md`,
+where only a block between `<!-- BEGIN SESSIONLENS: rules sha=… -->` and `<!-- END SESSIONLENS: rules -->` changes), up to
+4 files of 1 MB, none twice, and `exclude` true or false. The host takes the first workspace folder and checks each file
+with `isInside`; shows a diff of each file that changes (`vscode.diff`, the proposal from a content provider of the
+scheme `sessionlens-preset`); writes nothing until the person clicks **Write**, and names first a file or a block with
+text SessionLens did not write (the block's hash in its marker, a file's in `globalState.presetWrites`); then applies
+one `WorkspaceEdit` (the files open unsaved, the person saves). With `exclude`, SessionLens's own files (never
+`CLAUDE.md` or `AGENTS.md`) get a line in `.git/info/exclude`, only where `.git` is a folder.
 
 ### 14.2 What the host takes only from its own sources
 

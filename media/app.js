@@ -748,9 +748,13 @@
       ${pr.topics.filter((t) => t.form === form).map(box).join("")}
       <textarea class="starter-out" readonly style="height:200px;font-family:monospace;font-size:12px">${esc(text || T("starter_none"))}</textarea>
       <p class="muted">${esc(where)}</p>
-      <div class="row actions"><button class="btn tiny ghost starter-copy"${text ? "" : " disabled"}>${T("copy")}</button><button class="btn tiny ghost starter-save"${text ? "" : " disabled"}>${T("starter_save")}</button><span class="muted starter-status"></span></div>
+      <div class="row actions"><button class="btn tiny ghost starter-copy"${text ? "" : " disabled"}>${T("copy")}</button><button class="btn tiny ghost starter-save"${text ? "" : " disabled"}>${T("starter_save")}</button><button class="btn tiny ghost starter-write"${text ? "" : " disabled"} title="${esc(
+      T("starter_write_title", {
+        f: LensRules.presetTargets(target, kind, pr.name).map((x) => x.path).join(", ")
+      })
+    )}">${T("starter_write")}</button><span class="muted starter-status"></span></div>
     </div>`;
-    $("#starter").innerHTML = `<label class="muted" style="display:block;margin:6px 0"><span>${esc(T("starter_profile_lbl"))}</span> <select id="starter-profile" style="width:auto">${Lens.PROFILES.map((x) => `<option value="${esc(x)}"${x === p ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>` + part("rule", pr.rule ? rulesFileText(pr.rule) : "", T("starter_rule_where_" + target), "rule") + part("skill", pr.skill, T("starter_skill_where", { name: pr.name }), "skill");
+    $("#starter").innerHTML = `<label class="muted" style="display:block;margin:6px 0"><span>${esc(T("starter_profile_lbl"))}</span> <select id="starter-profile" style="width:auto">${Lens.PROFILES.map((x) => `<option value="${esc(x)}"${x === p ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>` + part("rule", pr.rule ? rulesFileText(pr.rule) : "", T("starter_rule_where_" + target), "rule") + part("skill", pr.skill, T("starter_skill_where", { name: pr.name }), "skill") + `<label class="muted" style="display:block;margin:6px 0"><input type="checkbox" id="starter-exclude"${state.settings.starterExclude ? " checked" : ""}> ${esc(T("starter_exclude_lbl"))}</label>`;
   }
   function initStarter() {
     const root = $("#starter");
@@ -760,6 +764,7 @@
         e.target
       );
       if (el.id === "starter-profile") state.settings.starterProfile = el.value;
+      else if (el.id === "starter-exclude") state.settings.starterExclude = el.checked;
       else if (el.classList.contains("starter-pick"))
         state.settings.starterTopics = Object.assign({}, state.settings.starterTopics, { [el.dataset.topic]: el.checked });
       else return;
@@ -781,6 +786,16 @@
         await navigator.clipboard.writeText(text);
         b.textContent = T("copied");
         setTimeout(() => b.textContent = T("copy"), 1200);
+      } else if (b.classList.contains("starter-write")) {
+        const files = LensRules.presetTargets(state.settings.rulesTarget || "claude", part.dataset.kind, pr.name).map((f) => ({ ...f, content: text }));
+        b.disabled = true;
+        const r = await window.__slWriteProject(files, !!state.settings.starterExclude);
+        b.disabled = false;
+        st.textContent = !r || r.error ? r && r.error || T("starter_cancelled") : r.cancelled ? T("starter_cancelled") : [
+          r.same ? T("starter_same") : r.files && r.files.length ? T("starter_written", { f: r.files.join(", ") }) : "",
+          r.excluded && r.excluded.length ? T("starter_excluded", { f: r.excluded.join(", ") }) : "",
+          r.noGit ? T("starter_no_git") : ""
+        ].filter(Boolean).join(" ");
       } else if (b.classList.contains("starter-save")) {
         if (part.dataset.kind === "rule") download(STARTER_RULE_FILE[state.settings.rulesTarget || "claude"] || "sessionlens.md", text);
         else {
@@ -790,7 +805,7 @@
         }
       }
       devLog("starter", {
-        action: b.classList.contains("starter-copy") ? "copy" : "save",
+        action: b.classList.contains("starter-copy") ? "copy" : b.classList.contains("starter-write") ? "write" : "save",
         kind: part.dataset.kind,
         profile: starterProfile(),
         topics: pr.topics.filter((t) => t.n && starterPicked(t.id)).map((t) => t.id)

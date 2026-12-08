@@ -9,6 +9,7 @@
    payload at all: the host takes them from its own configuration (see extension.js). */
 
 const path = require("path");
+const { FILE_RX, BLOCK_RX } = require("./presetwrite.js");
 
 // Exactly the keys app.js store.get() reads (test/validate.test.js compares the two lists). Sessions are not among
 // them since phase 4: they live in files and travel through the session:* messages.
@@ -170,6 +171,21 @@ function checkCliRun(p) {
   return checkTask(p.task);
 }
 
+/* write:project (0.1.155): the files of a preset, by path from the project's folder. Only the paths presetwrite.js knows:
+   SessionLens's own files whole, CLAUDE.md and AGENTS.md as a block. → null or an error string */
+const MAX_PRESET_FILE = 1 * MB;
+function checkProjectWrites(p) {
+  if (!Array.isArray(p.files) || !p.files.length || p.files.length > 4) return "files must be an array of 1 to 4 files";
+  for (const f of p.files) {
+    if (!isObj(f) || typeof f.path !== "string" || typeof f.content !== "string") return "each file needs a path and a content string";
+    if (f.mode === "file" ? !FILE_RX.test(f.path) : f.mode === "block" ? !BLOCK_RX.test(f.path) : true)
+      return `"${f.path.slice(0, 80)}" is not a file a preset writes`;
+    if (bytes(f.content) > MAX_PRESET_FILE) return "content must be a string up to 1 MB";
+  }
+  if (new Set(p.files.map((f) => f.path)).size !== p.files.length) return "a file twice";
+  return p.exclude == null || typeof p.exclude === "boolean" ? null : "exclude must be true or false";
+}
+
 const none = () => null;
 
 // A session id: any short single-line string. It never becomes a path by itself (store.js fileNameFor).
@@ -225,6 +241,7 @@ const VALIDATORS = {
     return typeof p.content === "string" && bytes(p.content) <= MAX_FILE ? null : "content must be a string up to 10 MB";
   },
   "save:folder-files": (p) => checkSkillFiles(p.skillName, p.files),
+  "write:project": checkProjectWrites,
   "open:skill-folder": none,
   "open:transcript": (p) =>
     p.source == null || p.source === "claude" || p.source === "codex" || p.source === "cursor" || p.source === "" ? null : "unknown source",

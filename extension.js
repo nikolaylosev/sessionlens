@@ -18,6 +18,7 @@ const LensReport = require("./media/report.js"); // the Report .json, as the pan
 const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
+const PresetWrite = require("./presetwrite.js");
 const { createStore } = require("./store.js");
 const DevLog = require("./devlog.js");
 const { createUsageLog, summarize: summarizeUsage, KEEP_MONTHS } = require("./usage.js");
@@ -805,6 +806,8 @@ function wireMessages(
           vscode.window.showInformationMessage(t("SessionLens: saved to {0}", uri.fsPath));
         }
         reply(!!uri);
+      } else if (msg.type === "write:project") {
+        reply(await writeToProject(context, msg.payload));
       } else if (msg.type === "save:folder-files") {
         const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: t("Save here") });
         if (!picked || !picked.length) {
@@ -2009,6 +2012,116 @@ function devLogSetting() {
     return false;
   }
 }
+/* Write to project (Phase 12, step C, 0.1.155; the owner's decision 3c, 08.12): the files of a preset of rules, as the
+   page built them (validate.js lets through only presetwrite.js's paths), into the first folder of the workspace. Every
+   file that changes is shown as a diff of what is there and what is proposed; nothing is written until the person says
+   so. Then one WorkspaceEdit: the files open in the editor unsaved, Undo takes it back, the person saves. A file or a
+   block with text SessionLens did not write is named first. With exclude, the files of SessionLens's own (not
+   CLAUDE.md or AGENTS.md) get a line in .git/info/exclude, git's own list of files to ignore in this copy only. */
+const PRESET_SCHEME = "sessionlens-preset";
+const PRESET_HASHES = "presetWrites"; // globalState: { "<folder>|<path>": the hash of what SessionLens last wrote there }
+const presetProposed = new Map(); // a diff's right side (and an empty left one), by its URI
+let presetSeq = 0;
+async function readText(uri) {
+  try {
+    await vscode.workspace.fs.stat(uri);
+  } catch {
+    return null;
+  }
+  // an open document's text, with what the person has not saved yet
+  return (await vscode.workspace.openTextDocument(uri)).getText();
+}
+async function writeToProject(context, payload) {
+  const folder = (vscode.workspace.workspaceFolders || [])[0];
+  if (!folder) return { error: t("Open your project's folder in this window first: the files go into it.") };
+  const hashes = Object.assign({}, context.globalState.get(PRESET_HASHES) || {});
+  const plan = [];
+  for (const f of payload.files) {
+    const uri = vscode.Uri.joinPath(folder.uri, ...f.path.split("/"));
+    if (!V.isInside(folder.uri.fsPath, uri.fsPath)) return { error: t("SessionLens: a file would land outside the project's folder") };
+    const current = await readText(uri);
+    const key = folder.uri.fsPath + "|" + f.path;
+    const next = f.mode === "block" ? PresetWrite.blockText(current, f.content) : PresetWrite.fileText(current, f.content, hashes[key]);
+    if (!PresetWrite.same(next.text, current)) plan.push({ path: f.path, mode: f.mode, uri, current, text: next.text, edited: next.edited, key });
+  }
+  const exclude = payload.exclude ? payload.files.filter((f) => f.mode === "file").map((f) => f.path) : [];
+  if (!plan.length && !exclude.length) return { ok: true, same: true };
+  for (const x of plan) {
+    const n = ++presetSeq;
+    const right = vscode.Uri.parse(`${PRESET_SCHEME}:/${x.path}?proposed-${n}`);
+    presetProposed.set(right.toString(), x.text);
+    let left = x.uri;
+    if (x.current == null) {
+      left = vscode.Uri.parse(`${PRESET_SCHEME}:/${x.path}?none-${n}`);
+      presetProposed.set(left.toString(), "");
+    }
+    await vscode.commands.executeCommand("vscode.diff", left, right, t("{0} ↔ SessionLens's proposal", x.path), { preview: false });
+  }
+  const write = t("Write");
+  const list = plan.map((x) => x.path).join(", ");
+  const edited = plan.filter((x) => x.edited).map((x) => x.path);
+  const answer = !plan.length
+    ? write
+    : edited.length
+      ? await vscode.window.showWarningMessage(
+          t("SessionLens: {0} has text SessionLens did not write. Look at the diff: it would be replaced. Write anyway?", edited.join(", ")),
+          write,
+        )
+      : await vscode.window.showInformationMessage(
+          t("SessionLens: write {0}? The diff shows what changes; the files stay unsaved until you save them.", list),
+          write,
+        );
+  if (answer !== write) return { ok: false, cancelled: true };
+  if (plan.length) {
+    const edit = new vscode.WorkspaceEdit();
+    for (const x of plan) {
+      if (x.current == null) {
+        edit.createFile(x.uri, { ignoreIfExists: true });
+        edit.insert(x.uri, new vscode.Position(0, 0), x.text);
+      } else {
+        const doc = await vscode.workspace.openTextDocument(x.uri);
+        edit.replace(x.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), x.text);
+      }
+    }
+    if (!(await vscode.workspace.applyEdit(edit))) return { error: t("SessionLens: the editor did not take the change") };
+    for (const x of plan) {
+      if (x.mode === "file") hashes[x.key] = PresetWrite.sha8(x.text);
+      await vscode.window.showTextDocument(x.uri, { preview: false });
+    }
+    await context.globalState.update(PRESET_HASHES, hashes);
+  }
+  // .git/info/exclude: only where the folder is a repository's own (a worktree's .git is a file: left alone)
+  let excluded = [],
+    noGit = false;
+  if (exclude.length) {
+    const git = vscode.Uri.joinPath(folder.uri, ".git");
+    let isDir = false;
+    try {
+      isDir = (await vscode.workspace.fs.stat(git)).type === vscode.FileType.Directory;
+    } catch {
+      isDir = false;
+    }
+    if (!isDir) noGit = true;
+    else {
+      const file = vscode.Uri.joinPath(git, "info", "exclude");
+      let cur = null;
+      try {
+        cur = Buffer.from(await vscode.workspace.fs.readFile(file)).toString("utf8");
+      } catch {
+        cur = null;
+      }
+      const ex = PresetWrite.excludeText(cur, exclude);
+      if (ex.added.length) {
+        await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(git, "info"));
+        await vscode.workspace.fs.writeFile(file, Buffer.from(ex.text, "utf8"));
+      }
+      excluded = ex.added;
+    }
+  }
+  devWrite("write-project", { files: plan.map((x) => ({ path: x.path, mode: x.mode, edited: x.edited, created: x.current == null })), excluded, noGit });
+  return { ok: true, files: plan.map((x) => x.path), excluded, noGit };
+}
+
 function devWrite(kind, data) {
   if (dev.log) dev.log.write(kind, data);
 }
@@ -2526,6 +2639,10 @@ function activate(context) {
   viewProvider = provider;
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("sessionlensView", provider));
   context.subscriptions.push(vscode.commands.registerCommand("sessionlens.focus", () => vscode.commands.executeCommand("sessionlensView.focus")));
+  // the right side of a diff that Write to project shows, and the empty left side of a file not there yet (0.1.155)
+  context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider(PRESET_SCHEME, { provideTextDocumentContent: (uri) => presetProposed.get(uri.toString()) || "" }),
+  );
   sessionsTreeProvider = new SessionsTreeProvider(context);
   // a tree view, not only a data provider: sessions are dragged onto a group of "My groups" (0.1.124)
   context.subscriptions.push(

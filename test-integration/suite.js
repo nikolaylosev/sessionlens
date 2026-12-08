@@ -3,6 +3,9 @@
    (no test framework in the host), a failure rejects run() and fails the process. The rest stays in the unit tests on
    test/fake-vscode.js. */
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const vscode = require("vscode");
 
 // the extension ID as VS Code builds it from the manifest (<publisher>.<name>)
@@ -117,6 +120,43 @@ it("refuses what validate.js refuses (the phase 3 boundary)", async () => {
   // a field of the wrong type (no dialog is involved, so nothing waits for a person)
   const badTiming = await api.send("log:timing", { event: "import", profile: "qa-ts", ms: "free text", events: 1 });
   assert.ok(badTiming && badTiming.error, JSON.stringify(badTiming));
+});
+
+/* Write to project (0.1.155) leans on two things a fake cannot show: one WorkspaceEdit makes a file in folders that are
+   not there yet and leaves it unsaved, and a diff opens with the proposal from the scheme sessionlens-preset. The
+   person's "Write" itself is a click no test makes. */
+it("Write to project: an edit makes the file in new folders, unsaved; the diff opens", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-itest-project-"));
+  try {
+    const uri = vscode.Uri.file(path.join(dir, ".claude", "rules", "sessionlens.md"));
+    const mine = vscode.Uri.file(path.join(dir, "AGENTS.md"));
+    fs.writeFileSync(mine.fsPath, "# Ours\n");
+    const edit = new vscode.WorkspaceEdit();
+    edit.createFile(uri, { ignoreIfExists: true });
+    edit.insert(uri, new vscode.Position(0, 0), "# Rules\n");
+    const doc = await vscode.workspace.openTextDocument(mine);
+    edit.replace(mine, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), "# Ours\n\nblock\n");
+    assert.ok(await vscode.workspace.applyEdit(edit), "the editor took the edit");
+    const made = await vscode.workspace.openTextDocument(uri);
+    // a new file has the platform's line ends (CRLF on Windows): presetwrite.js does not count them
+    assert.strictEqual(made.getText().replace(/\r\n/g, "\n"), "# Rules\n");
+    assert.strictEqual(made.isDirty, true, "unsaved until the person saves");
+    assert.strictEqual((await vscode.workspace.openTextDocument(mine)).getText(), "# Ours\n\nblock\n");
+    assert.strictEqual(fs.readFileSync(mine.fsPath, "utf8"), "# Ours\n", "the person's file on disk is untouched until saved");
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      vscode.Uri.parse("sessionlens-preset:/.claude/rules/sessionlens.md?none-itest"),
+      vscode.Uri.parse("sessionlens-preset:/.claude/rules/sessionlens.md?proposed-itest"),
+      "itest diff",
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    const labels = vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label));
+    assert.ok(labels.includes("itest diff"), labels.join(" | "));
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function run() {

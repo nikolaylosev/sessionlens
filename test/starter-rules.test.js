@@ -201,3 +201,34 @@ test("Calibration: Save writes the rule as sessionlens.mdc and the skill as skil
   assert.deepEqual(withFolder.host.calls.writes, [{ path: path.join(out, "skills", "sessionlens-qa-ts", "SKILL.md"), content: outOf(withFolder.sb, "skill") }]);
   withFolder.sb.close();
 });
+
+test("Calibration: Write to project sends the files of the Target file, and says what opened unsaved (0.1.155)", async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "sl-starter-proj-"));
+  fs.mkdirSync(path.join(project, ".git", "info"), { recursive: true });
+  const { host, sb } = await panel({
+    vscode: { workspaceFolders: [{ uri: { fsPath: project, toString: () => "file://" + project } }], infoAnswer: "Write" },
+    settings: { starterExclude: true },
+  });
+  assert.equal(sb.document.querySelector("#starter-exclude").checked, true);
+  const part = sb.document.querySelector('.starter-part[data-kind="rule"]');
+  assert.match(part.querySelector(".starter-write").title, /\.cursor\/rules\/sessionlens\.mdc$/);
+  part.querySelector(".starter-write").dispatchEvent(new sb.window.MouseEvent("click", { bubbles: true }));
+  await sb.idle();
+  await new Promise((r) => setTimeout(r, 50));
+  await sb.idle();
+  assert.equal(
+    part.querySelector(".starter-status").textContent,
+    "Opened unsaved: .cursor/rules/sessionlens.mdc. Save them to keep them. Added to .git/info/exclude: /.cursor/rules/sessionlens.mdc.",
+  );
+  const ins = host.calls.edits.flat().find((o) => o.op === "insert");
+  assert.equal(ins.path, path.join(project, ".cursor", "rules", "sessionlens.mdc"));
+  assert.equal(ins.text, outOf(sb, "rule"), "the rule as shown, with the .mdc's head");
+  // the tick is kept
+  const box = sb.document.querySelector("#starter-exclude");
+  box.checked = false;
+  box.dispatchEvent(new sb.window.Event("change", { bubbles: true }));
+  await sb.idle();
+  assert.equal(sb.document.querySelector("#starter-exclude").checked, false);
+  assert.deepEqual(sb.errors, []);
+  sb.close();
+});
