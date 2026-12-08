@@ -742,7 +742,17 @@
         if (t) (seen[t] = seen[t] || /* @__PURE__ */ new Set()).add(m.id);
       }
     }
-    const box = (t) => `<label class="starter-topic${t.n ? "" : " muted"}"${t.id === "with_person" ? ` title="${esc(T("starter_with_person_hint"))}"` : ""}><input type="checkbox" class="starter-pick" id="starter-${esc(t.id)}" data-topic="${esc(t.id)}"${starterPicked(t.id) ? " checked" : ""}${t.n ? "" : " disabled"}> ${esc(T("topic_" + t.id))} <span class="muted">· ${esc(T("starter_n", { n: t.n }))}${seen[t.id] ? ` · ${esc(T("starter_seen", { n: seen[t.id].size }))}` : ""}</span></label>`;
+    if (state.diagnostics === void 0 && typeof window.__slDiagnostics === "function") {
+      state.diagnostics = null;
+      Promise.resolve(window.__slDiagnostics()).then((d) => {
+        if (d && !d.error) {
+          state.diagnostics = d;
+          renderStarter();
+        }
+      });
+    }
+    const diagOf = (id) => state.diagnostics && state.diagnostics.topics && state.diagnostics.topics[id] || null;
+    const box = (t) => `<label class="starter-topic${t.n ? "" : " muted"}"${t.id === "with_person" ? ` title="${esc(T("starter_with_person_hint"))}"` : ""}><input type="checkbox" class="starter-pick" id="starter-${esc(t.id)}" data-topic="${esc(t.id)}"${starterPicked(t.id) ? " checked" : ""}${t.n ? "" : " disabled"}> ${esc(T("topic_" + t.id))} <span class="muted">· ${esc(T("starter_n", { n: t.n }))}${seen[t.id] ? ` · ${esc(T("starter_seen", { n: seen[t.id].size }))}` : ""}${diagOf(t.id) ? ` · <span class="starter-diag">${esc(T("starter_diag", { n: diagOf(t.id).problems, f: diagOf(t.id).files }))}</span>` : ""}</span></label>`;
     const part = (form, text, where, kind) => `<div class="starter-part" data-kind="${kind}">
       <div class="h2">${esc(T(form === "rule" ? "starter_rule_hdr" : "starter_skill_hdr"))}</div>
       ${pr.topics.filter((t) => t.form === form).map(box).join("")}
@@ -2745,6 +2755,11 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     window.SL_REFRESH = async function(msg) {
       await booted;
       const scope = msg && msg.scope || "focus";
+      if (scope === "diagnostics") {
+        state.diagnostics = msg.diagnostics || null;
+        if (!IS_TAB) renderStarter();
+        return;
+      }
       if (scope === "session") {
         const id = msg.sessionId;
         if (msg.meta) state.index[id] = msg.meta;

@@ -21,7 +21,7 @@ import {
 import { analyze } from "./analysis.js";
 import { pickAndImport, renderList, show } from "./sessions.js";
 import { renderReview } from "./review.js";
-import { exportVerdicts, renameCurrent, renderCalib } from "./calibration.js";
+import { exportVerdicts, renameCurrent, renderCalib, renderStarter } from "./calibration.js";
 import { renderRules, rulesTimer } from "./rules.js";
 import { pushPrompts, renderPrompts } from "./prompts.js";
 import { findPoolEntry, migrateModelPool, renderSettings } from "./settings.js";
@@ -101,6 +101,12 @@ export function initMain() {
   window.SL_REFRESH = async function (msg) {
     await booted;
     const scope = (msg && msg.scope) || "focus";
+    // the editor's diagnostics by topic, counted again by the host (0.1.158): only Starter rules show them
+    if (scope === "diagnostics") {
+      state.diagnostics = msg.diagnostics || null;
+      if (!IS_TAB) renderStarter();
+      return;
+    }
     if (scope === "session") {
       const id = msg.sessionId;
       if (msg.meta) state.index[id] = msg.meta;

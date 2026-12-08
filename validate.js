@@ -242,6 +242,8 @@ const VALIDATORS = {
   },
   "save:folder-files": (p) => checkSkillFiles(p.skillName, p.files),
   "write:project": checkProjectWrites,
+  // 0.1.158: the editor's diagnostics by topic, as the host counted them last (null while the setting is off)
+  "diag:topics": none,
   // 0.1.157: the manifests of a session's project folder, for the profile's hint at import (an absolute path, one line)
   "project:manifests": (p) =>
     typeof p.dir === "string" && p.dir.length >= 1 && p.dir.length <= 500 && !CONTROL_RX.test(p.dir) ? null : "dir must be a folder's path",

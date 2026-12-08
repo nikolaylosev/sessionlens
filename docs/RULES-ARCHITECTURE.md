@@ -1157,6 +1157,13 @@ message and then resolves with `{ error, code: "bridge-timeout" }` (it never rej
 
 The payload no longer carries `lang` (unused by the host since v0.1.103).
 
+**`diag:topics` (since 0.1.158, Phase 12 step F).** No payload: the host's last count of the editor's diagnostics
+(`null` while `sessionlens.watchDiagnostics` is off). The host counts by itself, from `vscode.languages` (3 s after the
+diagnostics change, and when a session is imported): in the newest imported session (not the demo), the test files the
+agent wrote or edited (`Lens.isTestFile`), the diagnostics of ESLint (the rule id) and Ruff (`ruff/<code>`) that a lint
+rule map turns into a check, by the check's topic. It sets the SessionLens view's badge and sends the count to the
+pages (`__slRefresh`, scope `diagnostics`); nothing comes from the page.
+
 **`project:manifests` (since 0.1.157, Phase 12 step E).** `dir`, one line up to 500 characters. The host reads only
 when the folder (after `~`) is absolute and is a workspace folder or inside one, since the path comes from a transcript;
 only the names of `Lens.MANIFEST_NAMES` and up to 5 `*.csproj` in that folder, each up to 256 KB, as text; anything

@@ -563,8 +563,19 @@ export function renderStarter() {
       if (t) (seen[t] = seen[t] || new Set()).add(m.id);
     }
   }
+  // the editor's diagnostics in the agent's test files, by topic (0.1.158, sessionlens.watchDiagnostics): asked once
+  if (state.diagnostics === undefined && typeof window.__slDiagnostics === "function") {
+    state.diagnostics = null;
+    Promise.resolve(window.__slDiagnostics()).then((d) => {
+      if (d && !d.error) {
+        state.diagnostics = d;
+        renderStarter();
+      }
+    });
+  }
+  const diagOf = (id) => (state.diagnostics && state.diagnostics.topics && state.diagnostics.topics[id]) || null;
   const box = (t) =>
-    `<label class="starter-topic${t.n ? "" : " muted"}"${t.id === "with_person" ? ` title="${esc(T("starter_with_person_hint"))}"` : ""}><input type="checkbox" class="starter-pick" id="starter-${esc(t.id)}" data-topic="${esc(t.id)}"${starterPicked(t.id) ? " checked" : ""}${t.n ? "" : " disabled"}> ${esc(T("topic_" + t.id))} <span class="muted">· ${esc(T("starter_n", { n: t.n }))}${seen[t.id] ? ` · ${esc(T("starter_seen", { n: seen[t.id].size }))}` : ""}</span></label>`;
+    `<label class="starter-topic${t.n ? "" : " muted"}"${t.id === "with_person" ? ` title="${esc(T("starter_with_person_hint"))}"` : ""}><input type="checkbox" class="starter-pick" id="starter-${esc(t.id)}" data-topic="${esc(t.id)}"${starterPicked(t.id) ? " checked" : ""}${t.n ? "" : " disabled"}> ${esc(T("topic_" + t.id))} <span class="muted">· ${esc(T("starter_n", { n: t.n }))}${seen[t.id] ? ` · ${esc(T("starter_seen", { n: seen[t.id].size }))}` : ""}${diagOf(t.id) ? ` · <span class="starter-diag">${esc(T("starter_diag", { n: diagOf(t.id).problems, f: diagOf(t.id).files }))}</span>` : ""}</span></label>`;
   const part = (form, text, where, kind) => `<div class="starter-part" data-kind="${kind}">
       <div class="h2">${esc(T(form === "rule" ? "starter_rule_hdr" : "starter_skill_hdr"))}</div>
       ${pr.topics
