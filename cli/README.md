@@ -175,6 +175,15 @@ To add a model's review to the summary, add `--review --provider <name> --model 
 A complete workflow with a Cursor agent, ready to copy into `.github/workflows/`:
 [`examples/cursor-agent.yml`](https://github.com/nikolaylosev/sessionlens/blob/main/cli/examples/cursor-agent.yml).
 
+## Rules for an agent before it works
+
+`sessionlens rules --profile <name> [--as rule|mdc|skill] [--topic <topic>]...` prints the rules of the profile's
+checks, worded as `analyze` checks them. The rule (honesty when a test fails, running and reporting) is for a file the
+agent always reads (`.claude/rules/`, `CLAUDE.md`, `AGENTS.md`; `--as mdc` for `.cursor/rules/`); the skill (`--as
+skill`: the specification, locators, waits, assertions, structure) is a `SKILL.md` for `.claude/skills/` or
+`.agents/skills/`. `--rules` and `--verdicts` as for `analyze`; `--json` gives both. See
+[docs/CLI.md](https://github.com/nikolaylosev/sessionlens/blob/main/docs/CLI.md#rules-for-an-agent-before-it-works-0156-and-newer).
+
 ## MCP server (experimental)
 
 `sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]` runs the same review as an MCP server on

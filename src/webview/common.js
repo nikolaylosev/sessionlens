@@ -37,8 +37,7 @@ export function initCommon() {
   rulesTargetLabel = () => rulesTargetFiles().join(" and ");
   // The text of the whole target file. Cursor skips a .mdc rule without its frontmatter; alwaysApply: true puts the
   // rule into every Agent chat of the project. The other targets are plain Markdown.
-  rulesFileText = (md) =>
-    state.settings.rulesTarget === "cursor" ? "---\ndescription: Rules from SessionLens reviews of agent sessions\nalwaysApply: true\n---\n\n" + md : md;
+  rulesFileText = (md) => (state.settings.rulesTarget === "cursor" ? LensRules.mdcFile(md) : md);
   T = (k, v) => I18N.t(k, v);
   // a finding's source as the findings filter and the Calibration table name it ("regex" for formal or none)
   const SRC_KEYS = { formal: "chip_formal", lint: "chip_lint", spec: "chip_spec", ai: "chip_ai", gherkin: "src_gherkin", external: "src_external" };

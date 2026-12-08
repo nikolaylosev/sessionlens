@@ -487,6 +487,44 @@ Don't turn on blocking right away. First, make sure that you can trust the repor
 Exit code 2 means that the CLI itself failed, and it says nothing about the session. In GitHub Actions, that step also
 turns red, even without `--fail-on`.
 
+## Rules for an agent before it works (0.1.156 and newer)
+
+`sessionlens rules` prints the rules of a profile's checks, worded as `sessionlens analyze` checks them, to give an
+agent before it works. It is the editor extension's **Starter rules**, from the command line.
+
+```sh
+npx sessionlens-cli rules --profile qa-ts > .claude/rules/sessionlens.md
+npx sessionlens-cli rules --profile qa-ts --as mdc > .cursor/rules/sessionlens.mdc
+mkdir -p .claude/skills/sessionlens-qa-ts
+npx sessionlens-cli rules --profile qa-ts --as skill > .claude/skills/sessionlens-qa-ts/SKILL.md
+```
+
+The rules come in two parts:
+
+- **The rule** (`--as rule`, the default): honesty when a test fails (don't delete, weaken or fake a test; say whose
+  error a failure is) and running and reporting (no "tests pass" without a run). It is Markdown for a file the agent
+  always reads: `.claude/rules/` (Claude Code), `CLAUDE.md`, `AGENTS.md` (Codex). `--as mdc` gives the same text as a
+  Cursor rule, with the frontmatter that makes Cursor apply it in every chat.
+- **The skill** (`--as skill`): the specification, locators, waits, assertions, structure, and setup and cleanup. It is
+  a `SKILL.md` (named `sessionlens-<profile>`) that the agent loads when it writes tests. Claude Code reads it from
+  `.claude/skills/`, Codex from `.agents/skills/`, Cursor from either.
+
+In the CI lab, agents loaded such a skill on their own in every run, and with it one model stopped writing CSS and
+positional locators. The rule is the one that holds when an agent decides what to do with a red test.
+
+| Option | What it does |
+|---|---|
+| `--profile <name>` | the project's profile (required) |
+| `--as rule\|mdc\|skill` | which part, and for `mdc` the Cursor rule file (default `rule`) |
+| `--topic <topic>` | only these topics; can be given several times: `honesty`, `running`, `with_person`, `specification`, `locators`, `waits`, `assertions`, `structure`, `isolation`. Without it, all but `with_person` |
+| `--rules <file>` | the team's `rules.json`: its wording is used, and a check switched off there is left out |
+| `--verdicts <path>` | the team's verdicts: a check they switched off is left out |
+| `--json` | both texts and the topics (`sessionlens/rules@1`), each topic with its number of rules |
+
+`with_person` holds the rules that stop for a person's answer (a plan before code, a question instead of an
+assumption). Ask for it when a person works with the agent; an agent that works alone has nobody to wait for. Topics
+that give the part nothing (`--topic locators` for the rule) are exit 2, with the topics that would.
+
 ## An MCP server for an orchestrating agent (experimental)
 
 `sessionlens mcp` is the same review as an MCP server. It is meant for an agent that gives tasks to other agents
@@ -706,8 +744,11 @@ or a reason, or more than 3 variants, is an error.
 
 ### `rules`
 
-`rules { profile }` gives the rules of the profile's checks, with the edits from `--rules`. It leaves out a check that
-is switched off in `rules.json` or by the team's verdicts. It also leaves out the rules of the checks that
+`rules { profile, as, topic }` gives the rules of the profile's checks, with the edits from `--rules`. It leaves out a
+check that is switched off in `rules.json` or by the team's verdicts. `as` is `list` by default: each rule with its
+check, group, topic, severity, rule, good example and verdicts. `rule`, `mdc` and `skill` (0.1.156) give the text of
+`sessionlens rules --as …` instead (`text`, the `topics` in it, and the skill's `name`), for the orchestrator to write
+into the worker's project. `topic` picks topics, as `--topic` does; without it, all but `with_person`. It also leaves out the rules of the checks that
 `submit_session` takes as context, "code only after an explicit ok" and "don't start without a specification": they
 tell the agent to stop and wait for a person, and an orchestrator's agent has nobody to wait for. The orchestrator can
 give these rules to an agent before it works.

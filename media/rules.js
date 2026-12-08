@@ -601,6 +601,11 @@
     return { rule, skill, name, topics };
   }
 
+  /* A Cursor project rule (.cursor/rules/*.mdc): Cursor skips one without its frontmatter; alwaysApply: true puts it into
+     every Agent chat of the project. One text for the panel's Target file and the CLI's --as mdc (0.1.156). */
+  const MDC_HEAD = "---\ndescription: Rules from SessionLens reviews of agent sessions\nalwaysApply: true\n---\n\n";
+  const mdcFile = (md) => MDC_HEAD + md;
+
   /* Where Write to project puts a preset (0.1.155), by the Target file of Calibration: a file of SessionLens's own where
      the agent reads a folder of rules or skills, a block of CLAUDE.md or AGENTS.md where it reads only that file. Claude
      Code reads .claude/rules and .claude/skills, Cursor .cursor/rules and the skills of .cursor, .claude and .agents,
@@ -653,6 +658,7 @@
     presetRows,
     preset,
     presetTargets,
+    mdcFile,
     sessionLabel,
     where,
   };

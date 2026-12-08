@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.156
+
+### Added
+- **`sessionlens rules`.** The editor's Starter rules from the command line: `--as rule` (the default) for a file the
+  agent always reads, `--as mdc` for a Cursor rule, `--as skill` for a `SKILL.md`; `--topic` picks topics, `--rules`
+  and `--verdicts` work as for `analyze`, `--json` gives both texts.
+- **The MCP tool `rules`** names each rule's topic, takes `topic` to pick topics, and with `as: "rule" | "mdc" |
+  "skill"` gives the same texts, for an orchestrator to write into a worker's project.
+
 ## 0.1.155
 
 ### Added
