@@ -459,6 +459,7 @@ var require_i18n = __commonJS({
           starter_skill_where: "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
           starter_none: "No topic picked.",
           starter_save: "Save…",
+          starter_diag: "problems the editor reports in the agent's files: {n}",
           // the profile's hint at import (0.1.157)
           guess_msg: "This session looks like {p}, not {cur}: {why}. Import it as {p}? The Profile list stays as it is.",
           guess_use: "Import as {p}",
@@ -6029,7 +6030,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.157";
+      const ANALYSIS_VERSION = "0.1.158";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -6251,6 +6252,7 @@ var require_lens = __commonJS({
         transcriptOrigin,
         profileHint,
         MANIFEST_NAMES,
+        isTestFile,
         usageOf,
         normPrices,
         usageCost,

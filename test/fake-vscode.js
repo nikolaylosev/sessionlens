@@ -61,6 +61,9 @@ function fakeVscode(opts = {}) {
     }
   }
   const configChanged = new EventEmitter();
+  // the editor's diagnostics (0.1.158): opts.diagnostics { fsPath: [diagnostic] }; diagnosticsChanged() fires the event
+  const diagChanged = new EventEmitter();
+  const diagnostics = opts.diagnostics || {};
   // setConfig(): a change made outside the extension (settings.json by hand, another window, Settings Sync)
   const fireConfig = (keys) => configChanged.fire({ affectsConfiguration: (sec) => keys.some((k) => k === sec || k.startsWith(sec + ".")) });
   // vscode.l10n: English strings are the keys; a bundle is read from l10n/ if there is one (none since 0.1.110: the
@@ -131,6 +134,10 @@ function fakeVscode(opts = {}) {
         calls.openExternal.push(u.fsPath);
         return true;
       },
+    },
+    languages: {
+      getDiagnostics: (u) => diagnostics[u.fsPath] || [],
+      onDidChangeDiagnostics: diagChanged.event,
     },
     StatusBarAlignment: { Left: 1, Right: 2 },
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
@@ -355,7 +362,11 @@ function fakeVscode(opts = {}) {
     else config.global[key] = value;
     fireConfig([key]);
   };
-  return { vscode, registered, calls, config, setConfig };
+  const setDiagnostics = (fsPath, list) => {
+    diagnostics[fsPath] = list;
+    diagChanged.fire({ uris: [Uri.file(fsPath)] });
+  };
+  return { vscode, registered, calls, config, setConfig, setDiagnostics };
 }
 
 /* The session items of the Sessions tree, in the order shown, whatever it groups by (0.1.124: the root holds groups,

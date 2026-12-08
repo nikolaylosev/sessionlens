@@ -496,6 +496,7 @@
         "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
       starter_none: "No topic picked.",
       starter_save: "Save…",
+      starter_diag: "problems the editor reports in the agent's files: {n}",
       // the profile's hint at import (0.1.157)
       guess_msg: "This session looks like {p}, not {cur}: {why}. Import it as {p}? The Profile list stays as it is.",
       guess_use: "Import as {p}",

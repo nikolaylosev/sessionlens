@@ -19,6 +19,8 @@ const Secrets = require("./secrets.js");
 const { createProviderCall, validUrl } = require("./providers.js");
 const V = require("./validate.js");
 const PresetWrite = require("./presetwrite.js");
+const LensLint = require("./media/lint.js"); // its rule maps: an editor diagnostic → a check (0.1.158)
+const LensChecks = require("./media/checks.js");
 const { createStore } = require("./store.js");
 const DevLog = require("./devlog.js");
 const { createUsageLog, summarize: summarizeUsage, KEEP_MONTHS } = require("./usage.js");
@@ -691,6 +693,7 @@ function wireMessages(
         const r = await host.store.put(p.session, { baseRev: p.baseRev, analyzedGen: p.analyzedGen });
         reply(r.ok ? { ok: true, rev: r.rev, meta: r.meta } : r);
         if (r.ok) {
+          if (diag.sub && !p.background) scheduleDiagnostics();
           if (was && !!was.reviewed !== !!p.session.reviewed) devWrite("reviewed", devSessionRef(p.session, { reviewed: !!p.session.reviewed }));
           broadcastRefresh(webview, { scope: "session", sessionId: id, meta: r.meta });
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -806,6 +809,8 @@ function wireMessages(
           vscode.window.showInformationMessage(t("SessionLens: saved to {0}", uri.fsPath));
         }
         reply(!!uri);
+      } else if (msg.type === "diag:topics") {
+        reply(diag.last);
       } else if (msg.type === "project:manifests") {
         reply(await projectManifests(msg.payload.dir));
       } else if (msg.type === "write:project") {
@@ -1165,6 +1170,7 @@ class SessionLensViewProvider {
     webviewView.webview.html = buildHtml(webviewView.webview, this.context.extensionUri);
     this.view = webviewView;
     this.resetReady();
+    diagBadge();
     const wired = wireMessages(this.context, webviewView.webview, {
       onOpenSession: (id) => openSessionPanel(this.context, id),
       onReady: () => this.markReady(),
@@ -2020,6 +2026,114 @@ function devLogSetting() {
    so. Then one WorkspaceEdit: the files open in the editor unsaved, Undo takes it back, the person saves. A file or a
    block with text SessionLens did not write is named first. With exclude, the files of SessionLens's own (not
    CLAUDE.md or AGENTS.md) get a line in .git/info/exclude, git's own list of files to ignore in this copy only. */
+/* The editor's diagnostics (Phase 12, step F, 0.1.158; the owner's decision 4b of 08.12). While the setting
+   sessionlens.watchDiagnostics is on (off by default), the host counts the problems ESLint and Ruff report in the test
+   files the agent wrote or edited in the newest imported session, by the topic of the check each maps to (the lint
+   rule maps: playwright/no-raw-locators → raw_locator → locators), and shows the count as a badge on the SessionLens
+   view, not a notification. Only those files: a diagnostic says nothing of who wrote the code, so the agent's own
+   files keep the signal about the agent. Starter rules show the counts by their topics. Counted again 3 s after the
+   diagnostics change, and when a session is imported. */
+const DIAG_DELAY_MS = 3000;
+const diag = { sub: null, timer: null, last: null };
+const DIAG_CHECKS = Object.assign({}, ...Object.values(LensLint.RULE_MAPS));
+const watchDiagnostics = () => vscode.workspace.getConfiguration(CONFIG).get("watchDiagnostics") === true;
+// the key a lint rule map uses for an editor diagnostic: ESLint's rule id as it is, Ruff's code after "ruff/"
+function diagKey(d) {
+  const code = d && d.code && typeof d.code === "object" ? d.code.value : d && d.code;
+  if (code == null) return null;
+  const src = String((d && d.source) || "").toLowerCase();
+  return src === "eslint" ? String(code) : src === "ruff" ? "ruff/" + code : null;
+}
+async function countDiagnostics() {
+  await host.ready;
+  const m = host.store.list().find((x) => x.id !== DEMO_ID);
+  if (!m) return null;
+  const got = await host.store.get(m.id).catch(() => null);
+  const s = got && got.session;
+  if (!s || !Array.isArray(s.events)) return null;
+  const cfg = Lens.profile(s.profile);
+  const root = String(s.project || "").replace(/^~(?=[\\/]|$)/, os.homedir());
+  const files = [...new Set(s.events.filter((e) => (e.kind === "write" || e.kind === "edit") && e.file && Lens.isTestFile(e.file, cfg)).map((e) => e.file))];
+  const topics = {};
+  let total = 0,
+    withProblems = 0;
+  for (const f of files) {
+    const abs = String(f).replace(/^~(?=[\\/]|$)/, os.homedir());
+    const full = path.isAbsolute(abs) ? abs : root ? path.join(root, abs) : null;
+    if (!full) continue;
+    let n = 0;
+    for (const d of vscode.languages.getDiagnostics(vscode.Uri.file(full)) || []) {
+      const hit = DIAG_CHECKS[diagKey(d)];
+      const topic = hit && (LensChecks.CHECKS[hit[0]] || {}).topic;
+      if (!topic) continue;
+      const t = (topics[topic] = topics[topic] || { problems: 0, files: new Set() });
+      t.problems++;
+      t.files.add(f);
+      n++;
+    }
+    total += n;
+    if (n) withProblems++;
+  }
+  return {
+    session: Lens.displayName(m) || m.id,
+    files: files.length,
+    withProblems,
+    total,
+    topics: Object.fromEntries(Object.entries(topics).map(([k, v]) => [k, { problems: v.problems, files: v.files.size }])),
+  };
+}
+function diagBadge() {
+  const v = viewProvider && viewProvider.view;
+  if (!v) return;
+  const d = diag.last;
+  try {
+    v.badge =
+      d && d.total
+        ? {
+            value: d.total,
+            tooltip: t(
+              "SessionLens: the editor reports problems in the tests the agent wrote in {1}: {2} ({0} in all). Starter rules on the Calibration tab have these topics.",
+              d.total,
+              d.session,
+              Object.entries(d.topics)
+                .sort((a, b) => b[1].problems - a[1].problems)
+                .map(([k, x]) => `${I18N.t("topic_" + k).toLowerCase()} ${x.problems}`)
+                .join(", "),
+            ),
+          }
+        : undefined;
+  } catch {
+    /* the view is gone */
+  }
+}
+async function recountDiagnostics() {
+  diag.timer = null;
+  const before = JSON.stringify(diag.last);
+  diag.last = diag.sub ? await countDiagnostics().catch(() => null) : null;
+  diagBadge();
+  if (JSON.stringify(diag.last) !== before) {
+    broadcastRefresh(null, { scope: "diagnostics", diagnostics: diag.last });
+    devWrite("diagnostics", diag.last ? { total: diag.last.total, files: diag.last.files, topics: diag.last.topics } : { off: true });
+  }
+}
+function scheduleDiagnostics(ms = DIAG_DELAY_MS) {
+  if (diag.timer) clearTimeout(diag.timer);
+  diag.timer = setTimeout(() => recountDiagnostics(), ms);
+}
+// on and off with the setting: off drops the listener, the count and the badge
+function applyDiagnostics(context) {
+  const on = watchDiagnostics() && !!(vscode.languages && vscode.languages.onDidChangeDiagnostics);
+  if (on && !diag.sub) {
+    diag.sub = vscode.languages.onDidChangeDiagnostics(() => scheduleDiagnostics());
+    context.subscriptions.push(diag.sub);
+    scheduleDiagnostics(0);
+  } else if (!on && diag.sub) {
+    diag.sub.dispose();
+    diag.sub = null;
+    scheduleDiagnostics(0);
+  }
+}
+
 /* The manifests of a session's project folder (0.1.157), for the hint of a profile at import (Lens.profileHint): only
    when that folder is open in this window (a workspace folder or inside one), since its path comes from a transcript;
    only the names Lens.MANIFEST_NAMES lists and up to 5 *.csproj, each up to 256 KB, as text. Anything else: none. */
@@ -2720,6 +2834,7 @@ function activate(context) {
     if (timer.unref) timer.unref();
     context.subscriptions.push({ dispose: () => clearInterval(timer) });
   }
+  applyDiagnostics(context);
   // the two commands are in the palette in Cursor only (an unset key is false: nothing is set in VS Code)
   if (inCursor()) setContextKey("sessionlens.inCursor", true);
   maintainCursorHook(context);
@@ -2731,6 +2846,7 @@ function activate(context) {
           dev.picked = null; // the setting holds the choice now
           applyDevLog("setting");
         }
+        if (e.affectsConfiguration(CONFIG + ".watchDiagnostics")) applyDiagnostics(context);
         if (e.affectsConfiguration(CONFIG + ".sessionsGroupBy")) {
           groupByPicked = null; // the setting holds the choice now (this window's write, or one from elsewhere)
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();

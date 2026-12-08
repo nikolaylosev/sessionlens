@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.158
+
+### Added
+- **The editor's problems in the agent's tests** (experimental, setting `sessionlens.watchDiagnostics`, off by
+  default). SessionLens counts the problems ESLint and Ruff report in the test files the agent wrote in the newest
+  session, by the topics of Starter rules (locators, waits, assertions…), shows their number as a badge on the
+  SessionLens view, and says it next to each topic in Starter rules. Only the agent's own files count.
+
 ## 0.1.157
 
 ### Added

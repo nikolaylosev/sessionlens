@@ -2,7 +2,7 @@
   "name": "sessionlens-vscode",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.157",
+  "version": "0.1.158",
   "license": "MIT",
   "publisher": "nikolaylosev",
   "engines": {
@@ -325,7 +325,14 @@
           "scope": "application",
           "markdownDescription": "%config.orchestratorInbox%",
           "order": 14
-        }
+        },
+      "sessionlens.watchDiagnostics": {
+        "type": "boolean",
+        "default": false,
+        "scope": "application",
+        "markdownDescription": "%config.watchDiagnostics%",
+        "order": 15
+      }
       }
     },
     "viewsWelcome": [

@@ -228,3 +228,7 @@ test("project:manifests (0.1.157): a folder's path, one line", () => {
   no("project:manifests", { dir: "/a\nb" });
   no("project:manifests", { dir: "x".repeat(501) });
 });
+
+test("diag:topics (0.1.158): nothing to check, it asks for the host's count", () => {
+  ok("diag:topics", {});
+});

@@ -135,6 +135,8 @@
   window.__slWriteProject = (files, exclude) => call("write:project", { files, exclude: !!exclude });
   // the manifests of a session's project folder, when it is open in this window (0.1.157, the profile's hint at import)
   window.__slProjectManifests = (dir) => call("project:manifests", { dir });
+  // the editor's diagnostics in the agent's test files, by topic (0.1.158; null while sessionlens.watchDiagnostics is off)
+  window.__slDiagnostics = () => call("diag:topics", {});
   window.__slOpenSkillFolder = () => call("open:skill-folder", {});
   window.__slClipboardWrite = (text) => call("clipboard:write", { text });
   // Claude Code CLI (a Claude subscription instead of an API key): only the VS Code host can start the process.
