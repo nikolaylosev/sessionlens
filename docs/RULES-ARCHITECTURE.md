@@ -39,13 +39,17 @@ GROUPS_ORDER = ["method", "process", "code", "api", "mobile", "gherkin", "robot"
 **Topics of a preset (Phase 12).** Every entry also has a `topic` from `TOPICS`: what the agent is doing when the
 rule matters — `honesty` (a failing test: not deleted, weakened or faked), `running` (runs and what is said about
 them), `with_person` (stopping for a person's answer), `specification`, `locators`, `waits`, `assertions`,
-`structure`, `isolation`, and `review` for the model's categories. A topic's `form` says where a preset puts its rules:
-`rule` (always in the agent's context), `skill` (loaded when the agent writes tests) or `null` (no preset). Honesty and
+`structure` and `isolation`. A topic's `form` says where a preset puts its rules: `rule` (always in the agent's
+context) or `skill` (loaded when the agent writes tests). The model's categories have a topic too (`ai_fragility` →
+`locators`; `ai_spec_defect`, `ai_coverage`, `ai_missing` → `specification`; `ai_purpose` → `assertions`;
+`ai_questions` → `with_person`; `ai_fix_justification` → `honesty`; `ai_other` none), but no rule of their own
+(`good: null`): a preset takes no text from them, and their findings only point to the topic. Of the owner's 49
+confirmed findings in DD24, 33 were the model's (decided 08.12). Honesty and
 running are rules because in the CI lab rules kept Auto from deleting a red test (11 of 11) and a skill is loaded for
 writing tests, not for that decision; the rest is a skill, which agents loaded unasked (12 of 12) and which changed the
 style of the code (`samples/skill-study`). Nothing reads `topic` yet; the Starter rules of Calibration will.
-`test/rules-consistency.test.js` checks that every entry has a known topic, every topic a check and a form, and that
-only the `ai` group is in no preset.
+`test/rules-consistency.test.js` checks that every entry has a known topic (only `ai_other` none), every topic a
+check with a rule of its own and a form, and that the checks with no rule of their own are exactly the `ai` group.
 
 **Derived** from the registry: `GROUPS`, `DEFAULT_SEVERITY` and `GOOD` in `rules.js`,
 `RULE_KEYS` in `lens.js`, the list and order of groups in the Rules panel in `app.js`,
