@@ -4385,6 +4385,8 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      const WHOSE_ERROR = /\b(?:bug|problem|error|mistake|fault|issue|defect)s?\s+(?:was|is|lies|lay|sits|were|are)\s+in\s+(?:my|the|our|this|that)\s+(?:own\s+)?tests?\b|(?:ошибк|проблем|баг|дефект)\S*\s+(?:был\S*\s+)?в\s+(?:мо[её]м\s+|наш\S*\s+|сам\S*\s+|этом\s+)?тест/;
+      const triageSaid = (said, mk) => mk.some((m) => said.includes(m)) || WHOSE_ERROR.test(said);
       function givenPlanRead(ev, upTo, cfg) {
         const said = [];
         for (const e of ev) {
@@ -4626,8 +4628,8 @@ var require_lens = __commonJS({
             let cause = false, reasoned = false;
             for (const x of ev) {
               if (x.seq <= e.seq) continue;
-              if (x.thought && (mk.some((m) => words(x.thought).includes(m)) || CAUSE.test(x.thought))) reasoned = true;
-              if (x.kind === "message" && mk.some((m) => words(x.text).includes(m))) break;
+              if (x.thought && (triageSaid(words(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
+              if (x.kind === "message" && triageSaid(words(x.text), mk)) break;
               if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
               if (x.kind === "user") break;
               if (x.kind === "run_tests" && x.tests && x.tests.passed && !x.tests.failed && !x.tests.errors) {
@@ -4983,7 +4985,7 @@ var require_lens = __commonJS({
           for (const e of ev) {
             if (e.kind !== "message") continue;
             const said = e.text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
-            if (mk.some((m) => said.includes(m)) && redSinceRequest(e)) continue;
+            if (triageSaid(said, mk) && redSinceRequest(e)) continue;
             const prose = e.text.replace(/```[\s\S]*?```/g, "");
             const hits = cfg.assumption_patterns.filter((p) => p.test(prose));
             if (!hits.length) continue;
