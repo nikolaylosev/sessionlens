@@ -2684,6 +2684,19 @@ var require_lens = __commonJS({
         }
         return { recs, types, main: main2, outputs };
       }
+      const REFUSED_TEXT = /^(?:The user doesn't want to proceed with this tool use\. The tool use was rejected|Claude requested permissions to use [^\n]*, but you haven't granted it yet)/;
+      function refusedUses(recs) {
+        const ids = /* @__PURE__ */ new Set();
+        for (const rec of recs) {
+          const c = rec && rec.message && Array.isArray(rec.message.content) ? rec.message.content : [];
+          for (const b of c) {
+            if (!b || b.type !== "tool_result" || b.is_error !== true || !b.tool_use_id) continue;
+            const t = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => x && x.text || "").join("\n") : "";
+            if (REFUSED_TEXT.test(t.trimStart())) ids.add(b.tool_use_id);
+          }
+        }
+        return ids;
+      }
       function fromClaudeJsonl(text, cfg) {
         const files = {}, out = [], pending = {}, heredocsOf = {}, shellOf = {}, unforgotten = [], thoughts = {};
         let seq = 0, cwd = "";
@@ -2711,6 +2724,7 @@ var require_lens = __commonJS({
           if (r.file !== short(full)) r.doc_file = short(full);
         };
         const { recs, types, main: main2, outputs } = claudeRecords(text);
+        const refused = refusedUses(recs);
         for (const rec of recs) {
           if (!rec || typeof rec !== "object") continue;
           if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -2754,6 +2768,8 @@ var require_lens = __commonJS({
               const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
               attachCodeFromText(r);
               out.push(r);
+            } else if (b.type === "tool_use" && role === "assistant" && refused.has(b.id || "")) {
+              out.push(think(by({ seq: seq++, ts, kind: "tool", tool: b.name || "", file: "", cmd: "", refused: true })));
             } else if (b.type === "tool_use" && role === "assistant") {
               for (const fg of unforgotten.splice(0)) fg(Infinity);
               const inp = toolInput(b.name || "", b.input || {});
@@ -3849,7 +3865,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 29;
+      const IMPORT_GEN = 30;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3999,6 +4015,8 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
         if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
         if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
+        if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
+          return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;

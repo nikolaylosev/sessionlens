@@ -1677,6 +1677,26 @@
     }
     return { recs, types, main, outputs };
   }
+  /* A call the person (or the permissions of a run with -p) refused ran nothing (0.1.153). Claude Code still writes its
+     tool_use, and its result says so: is_error, with a text that starts "The user doesn't want to proceed with this tool
+     use" (all 7 in the owner's sessions; toolUseResult "User rejected tool use" too), or, when nobody could be asked,
+     "… but you haven't granted it yet". Read as made, a refused Edit weakened a test, a refused rm deleted
+     one (and forgot its file, so a weaker version written next was a new file), a refused Write made one, and a refused
+     browser call looked at the page. → the ids of such calls */
+  const REFUSED_TEXT =
+    /^(?:The user doesn't want to proceed with this tool use\. The tool use was rejected|Claude requested permissions to use [^\n]*, but you haven't granted it yet)/;
+  function refusedUses(recs) {
+    const ids = new Set();
+    for (const rec of recs) {
+      const c = rec && rec.message && Array.isArray(rec.message.content) ? rec.message.content : [];
+      for (const b of c) {
+        if (!b || b.type !== "tool_result" || b.is_error !== true || !b.tool_use_id) continue;
+        const t = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || "").join("\n") : "";
+        if (REFUSED_TEXT.test(t.trimStart())) ids.add(b.tool_use_id);
+      }
+    }
+    return ids;
+  }
   function fromClaudeJsonl(text, cfg) {
     const files = {},
       out = [],
@@ -1726,6 +1746,7 @@
       if (r.file !== short(full)) r.doc_file = short(full);
     };
     const { recs, types, main, outputs } = claudeRecords(text);
+    const refused = refusedUses(recs);
     for (const rec of recs) {
       if (!rec || typeof rec !== "object") continue;
       if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -1789,6 +1810,9 @@
           const r = think(by({ seq: seq++, ts, kind: "message", text: handbackText(b) }));
           attachCodeFromText(r);
           out.push(r);
+        } else if (b.type === "tool_use" && role === "assistant" && refused.has(b.id || "")) {
+          // a refused call: a step that changed nothing, under the tool's own name (its result is not read)
+          out.push(think(by({ seq: seq++, ts, kind: "tool", tool: b.name || "", file: "", cmd: "", refused: true })));
         } else if (b.type === "tool_use" && role === "assistant") {
           for (const fg of unforgotten.splice(0)) fg(Infinity);
           const inp = toolInput(b.name || "", b.input || {});
@@ -3248,7 +3272,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 29;
+  const IMPORT_GEN = 30;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3500,6 +3524,9 @@
     if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
     // a Cursor Agent CLI log with a call its permissions refused, read as made (0.1.153)
     if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
+    // a Claude Code session with a call the person refused, read as made (0.1.153)
+    if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
+      return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
