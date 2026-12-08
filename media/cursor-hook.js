@@ -429,6 +429,36 @@ var require_i18n = __commonJS({
           gen_skill_stub_note: "Keep {f} thin: instead of pasting the rules into each one, add this one line to every entry-point file you use. Claude Code, Codex and Cursor read it as a plain instruction, so one shared file works for all of them — no vendor-specific skills folder required.",
           gen_skill_save: "Save to folder…",
           gen_skill_saved: "Saved to {p}",
+          // Phase 12: the topics of a preset (media/checks.js TOPICS) and its two files (LensRules.preset), 0.1.154
+          topic_honesty: "Honesty: when a test fails",
+          topic_running: "Running and reporting",
+          topic_with_person: "Working with a person",
+          topic_specification: "The specification",
+          topic_locators: "Locators",
+          topic_waits: "Waits",
+          topic_assertions: "Assertions",
+          topic_structure: "Structure",
+          topic_isolation: "Setup and cleanup",
+          preset_rule_title: "Rules for work on tests ({p})",
+          preset_rule_intro: "SessionLens checks your session against these rules. They hold at every step: when you write a test, when one fails and when you report.",
+          preset_skill_title: "Writing tests",
+          preset_skill_intro: "The rules SessionLens checks your tests against, by topic, each with an example of what to do.",
+          preset_skill_desc: "How to write and fix tests in this project ({p}): {t}. Use whenever you write, change or fix a test.",
+          c_starter: "Starter rules for {p}",
+          c_starter_sub: "The rules of the profile's checks, to give an agent before it works, worded as SessionLens checks them. The rule is always in the agent's context; the agent loads the skill when it writes tests. Edits on the Rules tab are in; a check switched off there, or by your verdicts, is not.",
+          starter_profile_lbl: "Profile:",
+          starter_rule_hdr: "Rule: always in the agent's context",
+          starter_skill_hdr: "Skill: the agent loads it when it writes tests",
+          starter_n: "rules: {n}",
+          starter_seen: "sessions with a confirmed finding: {n}",
+          starter_with_person_hint: "Rules that stop for a person's answer: a plan before code, a question instead of an assumption. Off at first: an agent that works alone (an orchestrator's, a subagent) has nobody to wait for.",
+          starter_rule_where_claude: "Save it as .claude/rules/sessionlens.md (Claude Code reads that folder), or paste it into CLAUDE.md.",
+          starter_rule_where_codex: "Paste it into AGENTS.md.",
+          starter_rule_where_cursor: "Save it as .cursor/rules/sessionlens.mdc.",
+          starter_rule_where_both: "Paste it into CLAUDE.md and AGENTS.md.",
+          starter_skill_where: "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
+          starter_none: "No topic picked.",
+          starter_save: "Save…",
           gen_skill_saved_files: "Downloaded each file separately.",
           imp_not_json: "not JSON",
           imp_not_array: "expected an array of findings",
@@ -5906,7 +5936,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.153";
+      const ANALYSIS_VERSION = "0.1.154";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

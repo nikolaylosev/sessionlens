@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.154
+
+### Added
+- **Starter rules on Calibration.** The rules of a profile's checks, to give an agent before it works, worded as
+  SessionLens checks them, from the first day: no confirmed finding needed. Honesty when a test fails and running
+  and reporting go into a rule the agent always reads (`.claude/rules/`, `.cursor/rules/`, `CLAUDE.md`, `AGENTS.md`);
+  the specification, locators, waits, assertions and structure go into a `SKILL.md` it loads when it writes tests.
+  Tick the topics; each says in how many of your sessions a finding of it was confirmed. Working with a person is
+  unticked at first. Your edits on the Rules tab are in, and a check you or your verdicts switched off is not.
+
 ## 0.1.153
 
 ### Fixed

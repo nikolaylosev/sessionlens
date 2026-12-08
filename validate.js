@@ -34,7 +34,7 @@ const TIMING_EVENTS = ["import", "reanalyze", "background"];
 const USAGE_TASKS = ["segment", "review", "verify", "compress", "skill", "suggest", "skill-update"];
 const checkTask = (t) => (t == null || USAGE_TASKS.includes(t) ? null : "unknown task");
 // dev:event (0.1.141): what a page tells the developer's log (devlog.js); kept only while the log is on
-const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "suggest", "error"];
+const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "suggest", "starter", "error"];
 const MAX_DEV_EVENT = 2 * 1024 * 1024;
 const PROFILE_RX = /^[a-z][a-z0-9#-]{0,30}$/;
 

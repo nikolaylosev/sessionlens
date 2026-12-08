@@ -47,7 +47,7 @@ context) or `skill` (loaded when the agent writes tests). The model's categories
 confirmed findings in DD24, 33 were the model's (decided 08.12). Honesty and
 running are rules because in the CI lab rules kept Auto from deleting a red test (11 of 11) and a skill is loaded for
 writing tests, not for that decision; the rest is a skill, which agents loaded unasked (12 of 12) and which changed the
-style of the code (`samples/skill-study`). Nothing reads `topic` yet; the Starter rules of Calibration will.
+style of the code (`samples/skill-study`). The Starter rules of Calibration read it (0.1.154): `LensRules.presetRows(names, overrides, stats)` takes the book's rows of a profile's checks that are on, have a text and are not switched off by the verdicts under every calibrated source (unless ticked on by hand), and `LensRules.preset(rows, picked, profile)` writes the rule (the picked topics of form `rule`) and the skill (`SKILL.md`, name `sessionlens-<profile>`, the picked topics of form `skill`), each rule with its good example. The MCP tool `rules` takes its rows from `presetRows` too.
 `test/rules-consistency.test.js` checks that every entry has a known topic (only `ai_other` none), every topic a
 check with a rule of its own and a form, and that the checks with no rule of their own are exactly the `ai` group.
 

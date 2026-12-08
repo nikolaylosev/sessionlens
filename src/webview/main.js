@@ -41,6 +41,10 @@ export function initMain() {
     state.settings.calibRulesOpen = $("#calib-rules-d").open;
     await save();
   });
+  $("#calib-starter-d").addEventListener("toggle", async () => {
+    state.settings.calibStarterOpen = $("#calib-starter-d").open;
+    await save();
+  });
   booted = boot().then(() => {
     if (window.SL_OPEN_SESSION) {
       renderReview();

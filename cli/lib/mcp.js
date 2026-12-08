@@ -381,28 +381,22 @@ function createServer(opts) {
     );
     const spec = Object.keys(LensChecks.CHECKS).filter((c) => LensChecks.CHECKS[c].group === "spec");
     const context = ciContext(false);
-    const shown = new Set([...own, ...spec].filter((c) => !context.has(c)));
-    // switched off by the team's verdicts under every source they have, and not ticked on by hand (calibrate())
-    const offByVerdicts = (check) => {
-      const per = Object.entries((stats && stats[check]) || {}).filter(([src]) => Lens.isCalibrated(check, src));
-      return per.length > 0 && per.every(([, c]) => Lens.calibLevel(c).level === "off") && (overrides[check] || {}).enabled !== true;
-    };
+    const shown = [...own, ...spec].filter((c) => !context.has(c));
     const verdictsOf = (check) =>
       Object.values((stats && stats[check]) || {}).reduce((t, c) => ({ ok: t.ok + (Number(c.ok) || 0), fp: t.fp + (Number(c.fp) || 0) }), { ok: 0, fp: 0 });
     return {
       schema: "sessionlens/mcp-rules@1",
       sessionlens: version,
       profile: cfg.profile,
-      rules: LensRules.book(overrides)
-        .filter((r) => shown.has(r.check) && r.enabled && r.rule && !offByVerdicts(r.check))
-        .map((r) => ({
-          check: r.check,
-          group: r.group,
-          severity: r.severity,
-          rule: r.rule,
-          ...(r.good ? { good: r.good } : {}),
-          verdicts: verdictsOf(r.check),
-        })),
+      // on, with a text, and not switched off by the team's verdicts under every source they have (the Starter rules' rows)
+      rules: LensRules.presetRows(shown, overrides, stats).map((r) => ({
+        check: r.check,
+        group: r.group,
+        severity: r.severity,
+        rule: r.rule,
+        ...(r.good ? { good: r.good } : {}),
+        verdicts: verdictsOf(r.check),
+      })),
     };
   }
 

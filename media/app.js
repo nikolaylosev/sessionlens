@@ -583,6 +583,7 @@
     };
     $("#gen-skill").addEventListener("click", () => runSkill(false));
     $("#gen-skill-update").addEventListener("click", () => runSkill(true));
+    initStarter();
     $("#export-verdicts").addEventListener("click", () => exportVerdicts());
     $("#import-file").addEventListener("change", (ev) => {
       const f = ev.target.files[0];
@@ -622,6 +623,7 @@
     renderList();
   }
   function renderCalib() {
+    renderStarter();
     renderCalLog();
     renderCompressResults();
     renderSkillResults();
@@ -716,6 +718,84 @@
         renderCalib();
       })
     );
+  }
+  var starterProfile = () => Lens.PROFILES.includes(state.settings.starterProfile) ? state.settings.starterProfile : Lens.PROFILES.includes(state.settings.profile) ? state.settings.profile : "qa-ts";
+  var starterPicked = (id) => {
+    const own = (state.settings.starterTopics || {})[id];
+    return own !== void 0 ? own === true : id !== "with_person";
+  };
+  function starterPreset() {
+    const p = starterProfile();
+    const rows = LensRules.presetRows(profileChecks(p), state.ruleOverrides, calibStatsBySource());
+    return LensRules.preset(rows, Object.keys(LensChecks.TOPICS).filter(starterPicked), p);
+  }
+  var STARTER_RULE_FILE = { claude: "sessionlens.md", codex: "sessionlens-rules.md", cursor: "sessionlens.mdc", both: "sessionlens-rules.md" };
+  function renderStarter() {
+    const p = starterProfile(), pr = starterPreset(), target = state.settings.rulesTarget || "claude";
+    $("#calib-starter-d").open = state.settings.calibStarterOpen !== false;
+    $("#c-starter-title").textContent = T("c_starter", { p });
+    const seen = {};
+    for (const m of metas()) {
+      if (isDemo(m)) continue;
+      for (const c of m.confirmed || []) {
+        const t = (LensChecks.CHECKS[c.check] || {}).topic;
+        if (t) (seen[t] = seen[t] || /* @__PURE__ */ new Set()).add(m.id);
+      }
+    }
+    const box = (t) => `<label class="starter-topic${t.n ? "" : " muted"}"${t.id === "with_person" ? ` title="${esc(T("starter_with_person_hint"))}"` : ""}><input type="checkbox" class="starter-pick" id="starter-${esc(t.id)}" data-topic="${esc(t.id)}"${starterPicked(t.id) ? " checked" : ""}${t.n ? "" : " disabled"}> ${esc(T("topic_" + t.id))} <span class="muted">· ${esc(T("starter_n", { n: t.n }))}${seen[t.id] ? ` · ${esc(T("starter_seen", { n: seen[t.id].size }))}` : ""}</span></label>`;
+    const part = (form, text, where, kind) => `<div class="starter-part" data-kind="${kind}">
+      <div class="h2">${esc(T(form === "rule" ? "starter_rule_hdr" : "starter_skill_hdr"))}</div>
+      ${pr.topics.filter((t) => t.form === form).map(box).join("")}
+      <textarea class="starter-out" readonly style="height:200px;font-family:monospace;font-size:12px">${esc(text || T("starter_none"))}</textarea>
+      <p class="muted">${esc(where)}</p>
+      <div class="row actions"><button class="btn tiny ghost starter-copy"${text ? "" : " disabled"}>${T("copy")}</button><button class="btn tiny ghost starter-save"${text ? "" : " disabled"}>${T("starter_save")}</button><span class="muted starter-status"></span></div>
+    </div>`;
+    $("#starter").innerHTML = `<label class="muted" style="display:block;margin:6px 0"><span>${esc(T("starter_profile_lbl"))}</span> <select id="starter-profile" style="width:auto">${Lens.PROFILES.map((x) => `<option value="${esc(x)}"${x === p ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>` + part("rule", pr.rule ? rulesFileText(pr.rule) : "", T("starter_rule_where_" + target), "rule") + part("skill", pr.skill, T("starter_skill_where", { name: pr.name }), "skill");
+  }
+  function initStarter() {
+    const root = $("#starter");
+    root.addEventListener("change", async (e) => {
+      const el = (
+        /** @type {HTMLInputElement} */
+        e.target
+      );
+      if (el.id === "starter-profile") state.settings.starterProfile = el.value;
+      else if (el.classList.contains("starter-pick"))
+        state.settings.starterTopics = Object.assign({}, state.settings.starterTopics, { [el.dataset.topic]: el.checked });
+      else return;
+      await save();
+      renderStarter();
+    });
+    root.addEventListener("click", async (e) => {
+      const b = (
+        /** @type {HTMLElement} */
+        e.target.closest("button")
+      );
+      if (!b) return;
+      const part = (
+        /** @type {HTMLElement} */
+        b.closest(".starter-part")
+      ), st = part.querySelector(".starter-status"), pr = starterPreset();
+      const text = part.dataset.kind === "rule" ? rulesFileText(pr.rule) : pr.skill;
+      if (b.classList.contains("starter-copy")) {
+        await navigator.clipboard.writeText(text);
+        b.textContent = T("copied");
+        setTimeout(() => b.textContent = T("copy"), 1200);
+      } else if (b.classList.contains("starter-save")) {
+        if (part.dataset.kind === "rule") download(STARTER_RULE_FILE[state.settings.rulesTarget || "claude"] || "sessionlens.md", text);
+        else {
+          const saved = await window.__slSaveFolder(pr.name, [{ path: "SKILL.md", content: text }]);
+          st.textContent = saved && saved.error ? saved.error : saved ? T("gen_skill_saved", { p: saved }) : "";
+          setTimeout(() => st.textContent = "", 4e3);
+        }
+      }
+      devLog("starter", {
+        action: b.classList.contains("starter-copy") ? "copy" : "save",
+        kind: part.dataset.kind,
+        profile: starterProfile(),
+        topics: pr.topics.filter((t) => t.n && starterPicked(t.id)).map((t) => t.id)
+      });
+    });
   }
   function pickedRulesMd() {
     const parts = [];
@@ -2578,6 +2658,10 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     });
     $("#calib-rules-d").addEventListener("toggle", async () => {
       state.settings.calibRulesOpen = $("#calib-rules-d").open;
+      await save();
+    });
+    $("#calib-starter-d").addEventListener("toggle", async () => {
+      state.settings.calibStarterOpen = $("#calib-starter-d").open;
       await save();
     });
     booted = boot().then(() => {
