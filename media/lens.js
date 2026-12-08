@@ -2566,7 +2566,8 @@
     const recs = []; // the lines to keep, and {call} where a tool call started
     const calls = {},
       names = [],
-      missing = new Set();
+      missing = new Set(),
+      refused = new Set();
     let pendingTs = []; // a user line has no time: it takes the next one
     const stamp = (rec) => {
       const ms = Number(rec.timestamp_ms);
@@ -2643,6 +2644,18 @@
         }
       }
       const id = "cursor-" + names.length;
+      /* A call the CLI's permissions refused (result.permissionDenied: a command, an MCP tool denied in .cursor/cli.json)
+         ran nothing (0.1.153). Read as made, a refused `rm` forgot its file, a refused here-document wrote a test, and
+         a refused browser call was a look at the page (browser_check_not_in_test). It stays a step, named as Cursor
+         names it, that changed nothing. */
+      const denied = c.result && typeof c.result === "object" && !c.result.success && c.result.permissionDenied;
+      if (denied) {
+        as = "Refused"; // its input is the call's, read as no tool's
+        result = (typeof denied === "object" && typeof denied.error === "string" && denied.error) || "refused";
+        tur = null;
+        isError = true;
+        refused.add(id);
+      }
       names.push(name);
       lines.push(JSON.stringify({ type: "assistant", timestamp: c.ts, message: { role: "assistant", content: [{ type: "tool_use", id, name: as, input }] } }));
       if (result == null) {
@@ -2664,6 +2677,7 @@
       const id = "cursor-" + i;
       e.tool = names[i++];
       if (e.kind === "run_tests" && missing.has(id)) e.output_missing = true;
+      if (refused.has(id)) e.refused = true;
     }
     return out;
   }
@@ -3234,7 +3248,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 28;
+  const IMPORT_GEN = 29;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3484,6 +3498,8 @@
     if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
     // the same in a Codex session (rm in a command) and a Cursor transcript (rm in Shell, or its Delete tool) (0.1.152)
     if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
+    // a Cursor Agent CLI log with a call its permissions refused, read as made (0.1.153)
+    if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
     // a runner the profile does not list, kept as another command whose output reads as a test result or was cut (0.1.142)
@@ -4164,7 +4180,7 @@
       let lastTest = -1;
       for (const e of ev) if ((e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg)) lastTest = e.seq;
       if (lastTest < 0) return [];
-      const looks = ev.filter((e) => e.seq > lastTest && ((e.kind === "tool" && browserLook(e.tool)) || scriptLook(e)));
+      const looks = ev.filter((e) => e.seq > lastTest && ((e.kind === "tool" && !e.refused && browserLook(e.tool)) || scriptLook(e)));
       if (!looks.length) return [];
       const vars = { n: looks.length, first: looks[0].seq, last: looks[looks.length - 1].seq };
       return [F("browser_check_not_in_test", "medium", looks[0].seq, T(looks.length === 1 ? "browser_unasserted_one" : "browser_unasserted", vars))];
@@ -5791,7 +5807,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.152";
+  const ANALYSIS_VERSION = "0.1.153";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
