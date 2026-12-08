@@ -28,7 +28,7 @@
     RULES_TARGET_FILES = { claude: ["CLAUDE.md"], codex: ["AGENTS.md"], cursor: [".cursor/rules/sessionlens.mdc"], both: ["CLAUDE.md", "AGENTS.md"] };
     rulesTargetFiles = () => RULES_TARGET_FILES[state.settings.rulesTarget] || RULES_TARGET_FILES.claude;
     rulesTargetLabel = () => rulesTargetFiles().join(" and ");
-    rulesFileText = (md) => state.settings.rulesTarget === "cursor" ? "---\ndescription: Rules from SessionLens reviews of agent sessions\nalwaysApply: true\n---\n\n" + md : md;
+    rulesFileText = (md) => state.settings.rulesTarget === "cursor" ? LensRules.mdcFile(md) : md;
     T = (k, v) => I18N.t(k, v);
     const SRC_KEYS = { formal: "chip_formal", lint: "chip_lint", spec: "chip_spec", ai: "chip_ai", gherkin: "src_gherkin", external: "src_external" };
     srcLabel = (src) => SRC_KEYS[src || "formal"] ? T(SRC_KEYS[src || "formal"]) : String(src);

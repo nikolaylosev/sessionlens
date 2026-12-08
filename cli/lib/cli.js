@@ -22,6 +22,7 @@ const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
 const { reviewText, ciContext } = require("./session");
+const Preset = require("./preset");
 
 const FAIL_ON = { none: [], red: ["red"], yellow: ["red", "yellow"] };
 
@@ -55,6 +56,15 @@ Options:
 
 Exit codes: 0 the report is written; 1 --fail-on matched; 2 the CLI could not do its work.
 
+       sessionlens rules --profile <name> [--as rule|mdc|skill] [--topic <topic>]... [--rules <file>] [--verdicts <path>]
+
+The rules of the profile's checks, to give an agent before it works, worded as this command checks them (the panel's
+Starter rules). --as rule (default): the topics an agent should always have in its context, as Markdown for
+.claude/rules/, CLAUDE.md or AGENTS.md; mdc: the same as a Cursor rule (.cursor/rules/sessionlens.mdc); skill: the
+other topics as a SKILL.md the agent loads when it writes tests. --topic picks topics (can be given several times):
+${Preset.TOPICS.join(", ")}; without it, all but with_person. --rules and --verdicts as above: a check switched off there is left
+out. --json: both texts and the topics, as JSON.
+
        sessionlens mcp [--profile <name>] [--rules <file>] [--verdicts <path>]
 
 An MCP server on stdin and stdout (experimental), for an agent that hands it the finished sessions of the agents it
@@ -81,6 +91,8 @@ const OPTIONS = {
   model: { type: "string" },
   "base-url": { type: "string" },
   "no-color": { type: "boolean" },
+  as: { type: "string" },
+  topic: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean" },
 };
@@ -107,6 +119,7 @@ async function run(argv, io) {
   }
   const [command, given, ...rest] = args.positionals;
   if (command === "mcp") return mcp(o, given, rest, io, fail);
+  if (command === "rules") return rules(o, given, rest, io, fail);
   if (command !== "analyze" || (!given && !o.latest) || rest.length)
     return fail(`expected: sessionlens analyze <log | folder | --latest> --profile <name>\nRun sessionlens --help for the options.`);
   if (given && o.latest) return fail("a log or --latest: one of them");
@@ -261,6 +274,17 @@ async function mcp(o, given, rest, io, fail) {
   if (given || rest.length) return fail("sessionlens mcp takes no log: the client gives each session to submit_session");
   if (o.profile && !Lens.PROFILES.includes(o.profile)) return fail(`unknown profile "${o.profile}": ${Lens.PROFILES.join(", ")}`);
   if (!io.stdin) return fail("sessionlens mcp needs stdin");
+  const team = readTeam(o, io);
+  if (team.error) return fail(team.error);
+  const { overrides, calib } = team;
+  const { serve } = require("./mcp");
+  const from = calib ? `${calib.verdicts} verdicts from ${calib.files} file(s)` : "calibrated by ~/.sessionlens/verdicts/ when it exists";
+  io.stderr.write(`sessionlens: MCP server on stdio, ${from}\n`);
+  return serve(io, { profile: o.profile, overrides, calib, version: Lens.ANALYSIS_VERSION });
+}
+
+/* --rules and --verdicts of sessionlens mcp and sessionlens rules, read once. → { overrides, calib } or { error } */
+function readTeam(o, io) {
   const cwd = io.cwd || process.cwd();
   let overrides = {};
   if (o.rules) {
@@ -268,14 +292,14 @@ async function mcp(o, given, rest, io, fail) {
     try {
       text = fs.readFileSync(path.resolve(cwd, o.rules), "utf8");
     } catch (e) {
-      return fail(`cannot read ${o.rules}: ${e.code === "ENOENT" ? "no such file" : e.message}`);
+      return { error: `cannot read ${o.rules}: ${e.code === "ENOENT" ? "no such file" : e.message}` };
     }
     try {
       const r = LensRules.fromJson(text);
       overrides = r.overrides;
       for (const x of r.ignored) io.stderr.write(`sessionlens: ${o.rules}: rule ${x.index + 1} (${x.check || "no check"}) is ignored: ${x.reason}\n`);
     } catch (e) {
-      return fail(`${o.rules} is not a rules.json: ${e.message}`);
+      return { error: `${o.rules} is not a rules.json: ${e.message}` };
     }
   }
   let calib = null;
@@ -283,12 +307,48 @@ async function mcp(o, given, rest, io, fail) {
     try {
       calib = readVerdicts(o.verdicts, cwd);
     } catch (e) {
-      return fail(e.message);
+      return { error: e.message };
     }
-  const { serve } = require("./mcp");
-  const from = calib ? `${calib.verdicts} verdicts from ${calib.files} file(s)` : "calibrated by ~/.sessionlens/verdicts/ when it exists";
-  io.stderr.write(`sessionlens: MCP server on stdio, ${from}\n`);
-  return serve(io, { profile: o.profile, overrides, calib, version: Lens.ANALYSIS_VERSION });
+  return { overrides, calib };
+}
+
+/* sessionlens rules (Phase 12, step D, 0.1.156): a preset of the profile's rules on stdout (cli/lib/preset.js), as
+   the panel's Starter rules give it. Exit 2 when an option is wrong or the topics picked have no rule in this form. */
+const RULES_OPTIONS = new Set(["profile", "rules", "verdicts", "as", "topic", "json"]);
+const AS = ["rule", "mdc", "skill"];
+function rules(o, given, rest, io, fail) {
+  const other = Object.keys(o).find((k) => !RULES_OPTIONS.has(k));
+  if (other) return fail(`--${other} is not an option of sessionlens rules: --profile, --as, --topic, --rules, --verdicts, --json`);
+  if (given || rest.length) return fail("sessionlens rules takes no log: it gives the rules of a profile");
+  if (!o.profile) return fail(`--profile is required: ${Lens.PROFILES.join(", ")}`);
+  if (!Lens.PROFILES.includes(o.profile)) return fail(`unknown profile "${o.profile}": ${Lens.PROFILES.join(", ")}`);
+  const as = o.as || "rule";
+  if (!AS.includes(as)) return fail(`--as is rule, mdc or skill, not "${as}"`);
+  if (o.json && o.as) return fail("--json gives both texts: no --as with it");
+  const topics = o.topic || [];
+  const unknown = topics.find((t) => !Preset.TOPICS.includes(t));
+  if (unknown) return fail(`unknown topic "${unknown}": ${Preset.TOPICS.join(", ")}`);
+  const team = readTeam(o, io);
+  if (team.error) return fail(team.error);
+  const p = Preset.presetOf(o.profile, { overrides: team.overrides, stats: team.calib ? team.calib.stats : null, topics });
+  if (o.json) {
+    const out = {
+      schema: "sessionlens/rules@1",
+      sessionlens: Lens.ANALYSIS_VERSION,
+      profile: o.profile,
+      topics: p.topics.map((t) => ({ ...t, picked: p.picked.includes(t.id) })),
+      rule: p.rule,
+      skill: p.skill,
+      name: p.name,
+    };
+    io.stdout.write(JSON.stringify(out, null, 1) + "\n");
+    return 0;
+  }
+  const form = as === "skill" ? "skill" : "rule";
+  const text = form === "skill" ? p.skill : p.rule;
+  if (!text) return fail(`the topics picked (${p.picked.join(", ")}) give the ${form} nothing: its topics are ${Preset.topicsOf(form).join(", ")}`);
+  io.stdout.write(as === "mdc" ? LensRules.mdcFile(text) : text);
+  return 0;
 }
 
 module.exports = { run };

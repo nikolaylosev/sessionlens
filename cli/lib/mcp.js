@@ -41,9 +41,8 @@ const { readVerdicts } = require("./verdicts");
 const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
+const Preset = require("./preset");
 const LensReport = require(path.join(MEDIA, "report.js"));
-const LensChecks = require(path.join(MEDIA, "checks.js"));
-const LensLint = require(path.join(MEDIA, "lint.js"));
 const LensSpec = require(path.join(MEDIA, "spec.js"));
 const Inbox = require(path.join(MEDIA, "inbox.js"));
 
@@ -184,10 +183,14 @@ const TOOLS = [
     name: "rules",
     title: "The rules of a profile's checks",
     description:
-      "The rules SessionLens checks a session against, for the project's profile, with the team's edits (--rules), without the checks the team's verdicts switched off and without those submit_session takes as context (approving a plan, giving a specification). Give them to an agent before it works.",
+      "The rules SessionLens checks a session against, for the project's profile, with the team's edits (--rules), without the checks the team's verdicts switched off and without those submit_session takes as context (approving a plan, giving a specification). Give them to an agent before it works. as: list (default), each rule with its topic; rule, the topics an agent should always have in its context, as Markdown for CLAUDE.md, AGENTS.md or .claude/rules/; mdc, the same as a Cursor rule file; skill, the other topics as a SKILL.md the agent loads when it writes tests. topic: the topics to give (default: all but with_person, rules that stop for a person's answer).",
     inputSchema: {
       type: "object",
-      properties: { profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" } },
+      properties: {
+        profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" },
+        as: { type: "string", enum: ["list", "rule", "mdc", "skill"], description: "list (default), rule, mdc or skill" },
+        topic: { type: "array", items: { type: "string", enum: Preset.TOPICS }, description: "The topics to give; default: all but with_person" },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -376,22 +379,39 @@ function createServer(opts) {
   function rules(a) {
     const cfg = profileOf(a);
     fresh();
-    const own = Lens.profileInfo(cfg.profile, { checks: LensChecks, lint: LensLint, spec: LensSpec, overrides }).groups.flatMap((g) =>
-      g.checks.map((c) => c.name),
-    );
-    const spec = Object.keys(LensChecks.CHECKS).filter((c) => LensChecks.CHECKS[c].group === "spec");
+    const as = a.as == null ? "list" : a.as;
+    if (!["list", "rule", "mdc", "skill"].includes(as)) throw new ToolError(`as is list, rule, mdc or skill, not "${String(as).slice(0, 40)}"`);
+    if (a.topic != null && !Array.isArray(a.topic)) throw new ToolError("topic must be an array of topics");
+    const topics = a.topic || [];
+    const unknown = topics.find((t) => !Preset.TOPICS.includes(t));
+    if (unknown !== undefined) throw new ToolError(`unknown topic "${String(unknown).slice(0, 40)}": ${Preset.TOPICS.join(", ")}`);
+    // the checks submit_session takes as context (a plan approved, a specification given) are no rule for an agent here
     const context = ciContext(false);
-    const shown = [...own, ...spec].filter((c) => !context.has(c));
+    const head = { schema: "sessionlens/mcp-rules@1", sessionlens: version, profile: cfg.profile };
+    if (as !== "list") {
+      const p = Preset.presetOf(cfg.profile, { overrides, stats, topics, leave: context });
+      const form = as === "skill" ? "skill" : "rule";
+      const text = form === "skill" ? p.skill : p.rule;
+      if (!text)
+        throw new ToolError(`the topics asked for (${p.picked.join(", ")}) give the ${form} nothing: its topics are ${Preset.topicsOf(form).join(", ")}`);
+      return {
+        ...head,
+        as,
+        topics: p.picked.filter((t) => p.topics.some((x) => x.id === t && x.n && x.form === form)),
+        text: as === "mdc" ? LensRules.mdcFile(text) : text,
+        ...(form === "skill" ? { name: p.name } : {}),
+      };
+    }
+    const shown = Preset.profileNames(cfg.profile, overrides).filter((c) => !context.has(c) && (!topics.length || topics.includes(Preset.topicOf(c))));
     const verdictsOf = (check) =>
       Object.values((stats && stats[check]) || {}).reduce((t, c) => ({ ok: t.ok + (Number(c.ok) || 0), fp: t.fp + (Number(c.fp) || 0) }), { ok: 0, fp: 0 });
     return {
-      schema: "sessionlens/mcp-rules@1",
-      sessionlens: version,
-      profile: cfg.profile,
+      ...head,
       // on, with a text, and not switched off by the team's verdicts under every source they have (the Starter rules' rows)
       rules: LensRules.presetRows(shown, overrides, stats).map((r) => ({
         check: r.check,
         group: r.group,
+        topic: Preset.topicOf(r.check),
         severity: r.severity,
         rule: r.rule,
         ...(r.good ? { good: r.good } : {}),
