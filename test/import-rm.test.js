@@ -93,9 +93,100 @@ test("Import again: a Claude Code session of IMPORT_GEN 26 with a write after an
   const s = { profile: "qa-ts", agent: "claude-code", importGen: 26, events };
   assert.equal(Lens.needsReimport(s), true);
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
-  assert.equal(Lens.needsReimport({ ...s, agent: "codex" }), false, "another agent");
+  assert.equal(Lens.needsReimport({ ...s, agent: "text" }), false, "another source");
   const fresh = events.map((e) => (e.seq === 3 ? { ...e, prev_content: undefined } : e));
   assert.equal(Lens.needsReimport({ ...s, events: fresh }), false, "imported anew already");
   const other = events.map((e) => (e.seq === 2 ? { ...e, cmd: "rm tests/other.spec.ts" } : e));
   assert.equal(Lens.needsReimport({ ...s, events: other }), false, "the rm of another file");
+});
+
+/* 0.1.152: the same in Codex (rm in a command) and in a Cursor transcript (rm in Shell, and Cursor's own Delete tool,
+   which kept the text too). A Cursor transcript has no results, so the Claude Code path forgot its rm never. Cursor's
+   stream-json gives the file before each edit, and Codex's delete patch already forgot it. */
+const PROBE = "/w/e2e/probe.spec.ts";
+function codex(...lines) {
+  const rec = (type, payload) => JSON.stringify({ timestamp: "2026-09-24T09:30:00.000Z", type, payload });
+  return Lens.importAny(
+    [rec("session_meta", { cwd: "/w", originator: "codex_vscode", cli_version: "0.155.0" }), ...lines.map((l) => rec(...l))].join("\n"),
+    cfg,
+  );
+}
+const add = (content, n) => [
+  "event_msg",
+  { type: "item_completed", item: { type: "FileChange", id: "p" + n, changes: { [PROBE]: { type: "add", content } }, status: "completed" } },
+];
+const execIn = (id, cmd, workdir = "/w") => [
+  "response_item",
+  {
+    type: "custom_tool_call",
+    name: "exec",
+    call_id: id,
+    input: `const r = await tools.exec_command(${JSON.stringify({ cmd, workdir, yield_time_ms: 1 })});\ntext(r);\n`,
+  },
+];
+const cursor = (...calls) =>
+  Lens.importAny(
+    [
+      { role: "user", message: { content: [{ type: "text", text: "<user_query>\nWrite tests\n</user_query>" }] } },
+      ...calls.map(([name, input]) => ({ role: "assistant", message: { content: [{ type: "tool_use", name, input }] } })),
+      { type: "turn_ended", status: "success" },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+    cfg,
+  );
+const lastWrite = (ev) => ev.filter((e) => e.kind === "write" && /probe/.test(e.file || "")).pop();
+
+test("Codex: a file deleted by rm in a command and added again is made anew; its workdir counts", () => {
+  for (const [cmd, wd] of [
+    ["rm e2e/probe.spec.ts", "/w"],
+    ["rm probe.spec.ts", "/w/e2e"],
+    ["rm -f /w/e2e/probe*.spec.ts", "/tmp"],
+  ]) {
+    const ev = codex(add(ONE, 1), execIn("c1", cmd, wd), add(NONE, 2));
+    assert.equal(lastWrite(ev).prev_content, undefined, cmd);
+    assert.equal(weakened(ev), 0, cmd);
+  }
+  // no rm, or another file's: the text before stays
+  for (const steps of [[], [execIn("c1", "rm e2e/other.spec.ts")], [execIn("c1", "ls e2e")]]) {
+    const ev = codex(add(ONE, 1), ...steps, add(NONE, 2));
+    assert.equal(lastWrite(ev).prev_content, ONE, JSON.stringify(steps));
+  }
+});
+
+test("a Cursor transcript: rm in Shell, and Cursor's Delete, make the file anew; no rm keeps the text before", () => {
+  const F = "e2e/probe.spec.ts";
+  for (const del of [
+    ["Shell", { command: "rm e2e/probe.spec.ts" }],
+    ["Shell", { command: "rm -rf e2e" }],
+    ["Delete", { path: F }],
+  ]) {
+    const ev = cursor(["Write", { path: F, contents: ONE }], del, ["Write", { path: F, contents: NONE }]);
+    assert.equal(lastWrite(ev).prev_content, undefined, JSON.stringify(del));
+    assert.equal(weakened(ev), 0, JSON.stringify(del));
+  }
+  for (const other of [[["Shell", { command: "rm e2e/other.spec.ts" }]], [["Delete", { path: "e2e/other.spec.ts" }]], []]) {
+    const ev = cursor(["Write", { path: F, contents: ONE }], ...other, ["Write", { path: F, contents: NONE }]);
+    assert.equal(lastWrite(ev).prev_content, ONE, JSON.stringify(other));
+  }
+});
+
+test("Import again: a Codex or Cursor session of IMPORT_GEN 27 with a write after an rm or a Delete of its file", () => {
+  assert.ok(Lens.IMPORT_GEN >= 28);
+  const ev = (del) => [
+    { seq: 0, kind: "user", text: "Go" },
+    { seq: 1, kind: "write", tool: "Write", file: "e2e/probe.spec.ts", new_content: ONE },
+    del,
+    { seq: 3, kind: "write", tool: "Write", file: "e2e/probe.spec.ts", new_content: NONE, prev_content: ONE },
+  ];
+  const rm = { seq: 2, kind: "run_other", tool: "exec", cmd: "rm e2e/probe.spec.ts" };
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "codex", importGen: 27, events: ev(rm) }), true, "codex");
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "cursor", importGen: 27, events: ev({ ...rm, tool: "Shell" }) }), true, "cursor rm");
+  const del = { seq: 2, kind: "delete", tool: "Delete", file: "e2e/probe.spec.ts" };
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "cursor", importGen: 27, events: ev(del) }), true, "cursor Delete");
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "cursor", importGen: Lens.IMPORT_GEN, events: ev(del) }), false);
+  // Codex's delete patch already forgot the file: a write after it with a text before is no import of before 0.1.152
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "codex", importGen: 27, events: ev({ ...del, tool: undefined }) }), false);
+  // a Claude Code session of generation 27 is read as it was
+  assert.equal(Lens.needsReimport({ profile: "qa-ts", agent: "claude-code", importGen: 27, events: ev({ ...rm, tool: "Bash" }) }), false);
 });
