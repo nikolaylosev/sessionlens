@@ -3,6 +3,10 @@
 ## 0.1.153
 
 ### Fixed
+- **A call you refused did nothing, in Claude Code too.** When you said no to a Claude Code call, SessionLens read it
+  as made: a refused edit that took an assertion out was a weakened test, a refused `rm` of a test was a deleted test
+  (and the weaker version written next went unnoticed), a refused write made a file, and a refused browser call was a
+  look at the page. Such a call is now a step that changed nothing. Sessions imported before offer **Import again**.
 - **A call Cursor refused did nothing.** In a Cursor Agent CLI log (`agent -p --output-format stream-json`), a call that
   the project's `.cursor/cli.json` denied was read as if it had run: a refused `rm` of a test was a deleted test, a
   refused here-document wrote its file (and its hard-coded URL was a finding), and a refused browser call was a look at
