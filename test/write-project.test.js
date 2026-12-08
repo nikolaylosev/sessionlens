@@ -42,6 +42,20 @@ test("a file of its own: new, as written last, changed by hand since, or there b
   assert.equal(PW.fileText("y\n", "y", undefined).edited, false, "there before, the same text");
 });
 
+test("line ends do not count: a file saved with CRLF (a new file on Windows, a person's AGENTS.md) is the same text", () => {
+  const written = PW.blockText("# Ours\n", "# Rules\n\n- one").text;
+  const crlf = written.replace(/\n/g, "\r\n");
+  const again = PW.blockText(crlf, "# Rules\n\n- one");
+  assert.equal(again.edited, false, "not an edit by hand");
+  assert.equal((again.text.match(/BEGIN SESSIONLENS/g) || []).length, 1, "the block is found, not added twice");
+  assert.ok(PW.same(again.text, crlf), "nothing to write");
+  assert.ok(PW.blockText(crlf, "# Rules\n\n- two").text.includes("- two"));
+  assert.deepEqual(PW.fileText("x\r\n", "x", PW.sha8("x\n")), { text: "x\n", edited: false });
+  assert.equal(PW.fileText("x\r\n", "x", undefined).edited, false);
+  assert.equal(PW.same("a\r\nb", "a\nb"), true);
+  assert.equal(PW.same(null, ""), false);
+});
+
 test(".git/info/exclude: a line per file, a skill's folder, none twice", () => {
   const r = PW.excludeText("# git ls-files --others --exclude-from=.git/info/exclude\n/.claude/rules/sessionlens.md", [
     ".claude/rules/sessionlens.md",
@@ -150,6 +164,12 @@ test("host: text SessionLens did not write is named before anything is written",
   );
   assert.equal(calls.commands.find((c) => c[0] === "vscode.diff")[1].fsPath, path.join(project, file), "the diff starts from the file as it is");
   assert.deepEqual(calls.edits, []);
+});
+
+test("host: a file saved with CRLF is the same text: nothing to write, no warning", async () => {
+  const { wv, calls } = await boot({ files: { ".claude/rules/sessionlens.md": "# Rules\r\n\r\n- keep red tests\r\n" } });
+  assert.deepEqual(await wv.send("write:project", { files: rule() }), { ok: true, same: true });
+  assert.deepEqual([calls.warning.length, calls.commands.filter((c) => c[0] === "vscode.diff").length], [0, 0]);
 });
 
 test("host: nothing to write when the project has it already; no folder open, no write", async () => {

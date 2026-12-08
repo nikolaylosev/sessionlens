@@ -17,10 +17,16 @@ const FILE_RX =
 const BLOCK_RX = /^(?:CLAUDE|AGENTS)\.md$/;
 const BLOCK_ID = "rules";
 
-const sha8 = (text) => crypto.createHash("sha256").update(String(text), "utf8").digest("hex").slice(0, 8);
+/* Line ends do not count (0.1.155, the integration test on Windows): a file the editor makes there has CRLF, and a
+   person's AGENTS.md may have them anywhere. Read with \r\n, a block was not found and came in twice, and what
+   SessionLens wrote read as changed by hand. The editor puts a text in with the document's own line ends. */
+const lf = (text) => String(text).replace(/\r\n/g, "\n");
+const sha8 = (text) => crypto.createHash("sha256").update(lf(text), "utf8").digest("hex").slice(0, 8);
+// the same text, whatever its line ends
+const same = (a, b) => a != null && b != null && lf(a) === lf(b);
 // the body as written: one newline at its end
 const body = (content) => String(content).replace(/\s*$/, "") + "\n";
-const markers = (id) => new RegExp(`<!-- BEGIN SESSIONLENS: ${id} sha=([0-9a-f]{8}) -->\\n([\\s\\S]*?)<!-- END SESSIONLENS: ${id} -->`);
+const markers = (id) => new RegExp(`<!-- BEGIN SESSIONLENS: ${id} sha=([0-9a-f]{8}) -->\\r?\\n([\\s\\S]*?)<!-- END SESSIONLENS: ${id} -->`);
 
 /* The person's file with the block in it: replaced where its markers are, else added at the end. current: the file's
    text, or null when there is none. → { text, edited: the block's text is not what SessionLens wrote } */
@@ -51,4 +57,4 @@ function excludeText(current, paths) {
   return { text: (cur && !cur.endsWith("\n") ? cur + "\n" : cur) + lines.join("\n") + "\n", added: lines };
 }
 
-module.exports = { FILE_RX, BLOCK_RX, BLOCK_ID, sha8, blockText, fileText, excludeText };
+module.exports = { FILE_RX, BLOCK_RX, BLOCK_ID, sha8, same, blockText, fileText, excludeText };

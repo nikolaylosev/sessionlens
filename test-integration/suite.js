@@ -138,7 +138,8 @@ it("Write to project: an edit makes the file in new folders, unsaved; the diff o
     edit.replace(mine, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), "# Ours\n\nblock\n");
     assert.ok(await vscode.workspace.applyEdit(edit), "the editor took the edit");
     const made = await vscode.workspace.openTextDocument(uri);
-    assert.strictEqual(made.getText(), "# Rules\n");
+    // a new file has the platform's line ends (CRLF on Windows): presetwrite.js does not count them
+    assert.strictEqual(made.getText().replace(/\r\n/g, "\n"), "# Rules\n");
     assert.strictEqual(made.isDirty, true, "unsaved until the person saves");
     assert.strictEqual((await vscode.workspace.openTextDocument(mine)).getText(), "# Ours\n\nblock\n");
     assert.strictEqual(fs.readFileSync(mine.fsPath, "utf8"), "# Ours\n", "the person's file on disk is untouched until saved");

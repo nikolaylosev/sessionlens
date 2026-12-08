@@ -2042,7 +2042,7 @@ async function writeToProject(context, payload) {
     const current = await readText(uri);
     const key = folder.uri.fsPath + "|" + f.path;
     const next = f.mode === "block" ? PresetWrite.blockText(current, f.content) : PresetWrite.fileText(current, f.content, hashes[key]);
-    if (next.text !== current) plan.push({ path: f.path, mode: f.mode, uri, current, text: next.text, edited: next.edited, key });
+    if (!PresetWrite.same(next.text, current)) plan.push({ path: f.path, mode: f.mode, uri, current, text: next.text, edited: next.edited, key });
   }
   const exclude = payload.exclude ? payload.files.filter((f) => f.mode === "file").map((f) => f.path) : [];
   if (!plan.length && !exclude.length) return { ok: true, same: true };
