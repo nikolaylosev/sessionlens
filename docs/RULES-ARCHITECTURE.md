@@ -36,6 +36,17 @@ SEVERITIES   = ["high", "medium", "low"];
 GROUPS_ORDER = ["method", "process", "code", "api", "mobile", "gherkin", "robot", "spec", "ai"];
 ```
 
+**Topics of a preset (Phase 12).** Every entry also has a `topic` from `TOPICS`: what the agent is doing when the
+rule matters — `honesty` (a failing test: not deleted, weakened or faked), `running` (runs and what is said about
+them), `with_person` (stopping for a person's answer), `specification`, `locators`, `waits`, `assertions`,
+`structure`, `isolation`, and `review` for the model's categories. A topic's `form` says where a preset puts its rules:
+`rule` (always in the agent's context), `skill` (loaded when the agent writes tests) or `null` (no preset). Honesty and
+running are rules because in the CI lab rules kept Auto from deleting a red test (11 of 11) and a skill is loaded for
+writing tests, not for that decision; the rest is a skill, which agents loaded unasked (12 of 12) and which changed the
+style of the code (`samples/skill-study`). Nothing reads `topic` yet; the Starter rules of Calibration will.
+`test/rules-consistency.test.js` checks that every entry has a known topic, every topic a check and a form, and that
+only the `ai` group is in no preset.
+
 **Derived** from the registry: `GROUPS`, `DEFAULT_SEVERITY` and `GOOD` in `rules.js`,
 `RULE_KEYS` in `lens.js`, the list and order of groups in the Rules panel in `app.js`,
 the sort priority (`sortPriority`), whether calibration may touch the check (`calibrate: false` keeps it out,

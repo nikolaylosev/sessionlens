@@ -9,7 +9,7 @@ const path = require("path");
 const { load, M } = require("./helpers");
 
 load();
-const { CHECKS, SEVERITIES, GROUPS_ORDER } = require(M("checks.js"));
+const { CHECKS, SEVERITIES, GROUPS_ORDER, TOPICS } = require(M("checks.js"));
 const LensLint = require(M("lint.js"));
 const LensAI = require(M("ai.js"));
 const I18N = require(M("i18n.js"));
@@ -134,6 +134,23 @@ test("every group in GROUPS_ORDER has at least one check", () => {
       Object.values(CHECKS).some((v) => v.group === g),
       `group ${g} is empty`,
     );
+});
+
+test("every check has a topic of a preset; every topic has a check and a form (Phase 12)", () => {
+  for (const [check, v] of Object.entries(CHECKS)) assert.ok(Object.hasOwn(TOPICS, v.topic), `${check}: unknown topic ${v.topic}`);
+  for (const [topic, t] of Object.entries(TOPICS)) {
+    assert.ok(["rule", "skill", null].includes(t.form), `${topic}: form is rule, skill or null`);
+    assert.ok(
+      Object.values(CHECKS).some((v) => v.topic === topic),
+      `topic ${topic} is empty`,
+    );
+  }
+  // the model's categories are in no preset, and nothing else is left out of one
+  for (const [check, v] of Object.entries(CHECKS)) assert.equal(TOPICS[v.topic].form === null, v.group === "ai", check);
+  // what decided the form: a test deleted, weakened or faked is a rule, always loaded; a locator is a skill
+  for (const check of ["test_deleted", "assert_weakened", "app_faked_in_test", "pass_claim_without_run"])
+    assert.equal(TOPICS[CHECKS[check].topic].form, "rule", check);
+  for (const check of ["raw_locator", "fragile_wait", "weak_assert", "spec_uncovered"]) assert.equal(TOPICS[CHECKS[check].topic].form, "skill", check);
 });
 
 test("rules.js tables are derived from the registry", () => {

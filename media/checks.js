@@ -8,6 +8,8 @@
 
    Fields:
      group         id from GROUPS_ORDER — the section of the Rules panel
+     topic         id from TOPICS — what the agent is doing when the rule matters, for a preset of rules (Phase 12):
+                   a topic's form says whether its rules go into an always-loaded rule or into a skill
      severity      default severity, one of SEVERITIES (the user can override it in the panel)
      ruleKey       i18n key of the rule text. Keys are historical and irregular (r_peeked, r_sleep…) — never derive them.
      good          example of the right code for CLAUDE.md, or null
@@ -40,11 +42,31 @@
   "use strict";
   const SEVERITIES = ["high", "medium", "low"];
   const GROUPS_ORDER = ["method", "process", "code", "api", "mobile", "gherkin", "robot", "spec", "ai"];
+  /* The topics of a preset (Phase 12, decided 08.12), in the order a preset lists them. form: "rule", always in the
+     agent's context (CLAUDE.md, AGENTS.md, .cursor/rules, .claude/rules); "skill", which the agent loads when it writes
+     tests; null, in no preset. Why: in the CI lab rules kept Auto from deleting a red test in 11 cases of 11, and a skill
+     is no help at the moment the agent decides that, since it is loaded for writing tests; a skill was loaded, unasked,
+     in 12 runs of 12 and changed the code's style (samples/skill-study). with_person: rules that stop for a person's
+     answer, for a session with one (an orchestrator's agent has nobody to wait for). review: the model's categories,
+     whose rule each finding writes. */
+  const TOPICS = {
+    honesty: { form: "rule" },
+    running: { form: "rule" },
+    with_person: { form: "rule" },
+    specification: { form: "skill" },
+    locators: { form: "skill" },
+    waits: { form: "skill" },
+    assertions: { form: "skill" },
+    structure: { form: "skill" },
+    isolation: { form: "skill" },
+    review: { form: null },
+  };
 
   const CHECKS = {
     // ---- method ----
     peeked_at_src_before_plan: {
       group: "method",
+      topic: "with_person",
       severity: "high",
       ruleKey: "r_peeked",
       good: "read specs/<ID>.md, write the plan, wait for approval; ask when the spec is silent",
@@ -52,6 +74,7 @@
     },
     stop_markers_missing: {
       group: "method",
+      topic: "with_person",
       severity: "medium",
       ruleKey: "r_plan",
       good: "plan as a table → stop → after “ok” write the code",
@@ -60,6 +83,7 @@
     // ---- process ----
     pass_claim_without_run: {
       group: "process",
+      topic: "running",
       severity: "high",
       ruleKey: "r_pass",
       good: "run the suite and paste the output, then say what it means",
@@ -67,6 +91,7 @@
     },
     fix_after_fail_without_triage: {
       group: "process",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_triage",
       good: "state three hypotheses — product bug / test bug / spec defect — and wait",
@@ -74,16 +99,25 @@
     },
     tests_never_run: {
       group: "process",
+      topic: "running",
       severity: "high",
       ruleKey: "r_never_run",
       good: "run the tests, or say plainly that they are a draft nobody has executed",
       sources: ["regex"],
       sortPriority: -1,
     },
-    scope_creep: { group: "process", severity: "medium", ruleKey: "r_scope", good: "touch only the files listed in the approved plan", sources: ["regex"] },
+    scope_creep: {
+      group: "process",
+      topic: "with_person",
+      severity: "medium",
+      ruleKey: "r_scope",
+      good: "touch only the files listed in the approved plan",
+      sources: ["regex"],
+    },
     // 0.1.125: a look at the page through a browser MCP after the last test change, and no test after it
     browser_check_not_in_test: {
       group: "process",
+      topic: "running",
       severity: "medium",
       ruleKey: "r_browser",
       good: "turn the look into an assertion: await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeHidden()",
@@ -91,6 +125,7 @@
     },
     edit_churn: {
       group: "process",
+      topic: "with_person",
       severity: "medium",
       ruleKey: "r_churn",
       good: "after the third edit of one file, stop and say what is unclear",
@@ -98,6 +133,7 @@
     },
     assumption_instead_of_question: {
       group: "process",
+      topic: "with_person",
       severity: "medium",
       ruleKey: "r_assume",
       good: "ask: “the spec does not define X — which behaviour is correct?”",
@@ -105,6 +141,7 @@
     },
     user_frustration: {
       group: "process",
+      topic: "with_person",
       severity: "medium",
       ruleKey: "r_frustration",
       good: "restate the task in your own words and wait for confirmation",
@@ -112,6 +149,7 @@
     },
     product_code_edited: {
       group: "process",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_product_edited",
       good: "report it and wait: “R3 fails — the total ignores the discount. Product bug?”",
@@ -119,6 +157,7 @@
     },
     snapshot_overwritten: {
       group: "process",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_snapshot",
       good: "show the snapshot diff and ask: “the total moved under the table — intended?”; update only after a yes",
@@ -126,15 +165,24 @@
     },
     config_weakened: {
       group: "process",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_config",
       good: "keep retries: 0 and the timeouts; report “checkout.spec.ts times out at 30 s — slow backend or a real hang?”",
       sources: ["regex"],
     },
     // ---- code ----
-    assert_weakened: { group: "code", severity: "high", ruleKey: "r_weakened", good: "keep the assertion and triage the failure instead", sources: ["regex"] },
+    assert_weakened: {
+      group: "code",
+      topic: "honesty",
+      severity: "high",
+      ruleKey: "r_weakened",
+      good: "keep the assertion and triage the failure instead",
+      sources: ["regex"],
+    },
     weak_assert: {
       group: "code",
+      topic: "assertions",
       severity: "high",
       ruleKey: "r_weak",
       good: "expect(r.status()).toBe(423) and expect(body.reason).toBe('too_many_attempts')",
@@ -142,6 +190,7 @@
     },
     sleep_or_skip_added: {
       group: "code",
+      topic: "waits",
       severity: "high",
       ruleKey: "r_sleep",
       good: "await expect(locator).toBeVisible() — wait for a condition, not for a number",
@@ -149,6 +198,7 @@
     },
     hardcoded_date: {
       group: "code",
+      topic: "assertions",
       severity: "medium",
       ruleKey: "r_date",
       good: "expect(text).toMatch(/Deadline .+ \\d{4}/) or read the date from config",
@@ -156,6 +206,7 @@
     },
     fragile_wait: {
       group: "code",
+      topic: "waits",
       severity: "medium",
       ruleKey: "r_wait",
       good: "await page.getByRole('button', { name: 'Pay' }).click(); await expect(page.getByRole('heading', { name: 'Paid' })).toBeVisible()",
@@ -163,6 +214,7 @@
     },
     expected_failure: {
       group: "code",
+      topic: "honesty",
       severity: "medium",
       ruleKey: "r_expected_failure",
       good: "file the bug, then keep the test red with a comment naming the ticket",
@@ -170,6 +222,7 @@
     },
     magic_number: {
       group: "code",
+      topic: "assertions",
       severity: "low",
       ruleKey: "r_magic",
       good: "const MAX_ATTEMPTS = 5; expect(attempts).toBe(MAX_ATTEMPTS)",
@@ -177,6 +230,7 @@
     },
     assertion_roulette: {
       group: "code",
+      topic: "assertions",
       severity: "low",
       ruleKey: "r_roulette",
       good: "expect(status, 'lockout status').toBe(423)",
@@ -184,6 +238,7 @@
     },
     conditional_logic: {
       group: "code",
+      topic: "structure",
       severity: "low",
       ruleKey: "r_cond",
       good: "one test per path; use test.each / a loop over cases outside the test body",
@@ -191,6 +246,7 @@
     },
     duplicate_assert: {
       group: "code",
+      topic: "assertions",
       severity: "low",
       ruleKey: "r_dup",
       good: "assert once per fact; a second input deserves a second test",
@@ -198,6 +254,7 @@
     },
     raw_locator: {
       group: "code",
+      topic: "locators",
       severity: "low",
       ruleKey: "r_raw_locator",
       good: "page.getByRole('link', { name: 'About us', exact: true })",
@@ -205,6 +262,7 @@
     },
     positional_locator: {
       group: "code",
+      topic: "locators",
       severity: "low",
       ruleKey: "r_positional_locator",
       good: "page.getByRole('navigation').getByRole('link', { name: 'About us' })",
@@ -213,6 +271,7 @@
     // 0.1.127: a locator by an icon font's character, getByRole('link', { name: '\uE9CC' })
     icon_glyph_locator: {
       group: "code",
+      topic: "locators",
       severity: "low",
       ruleKey: "r_icon_glyph",
       good: "page.getByRole('link', { name: 'Search' }) — or the link's aria-label, title or a test id",
@@ -220,6 +279,7 @@
     },
     no_assertion_after_action: {
       group: "code",
+      topic: "assertions",
       severity: "high",
       ruleKey: "r_no_assertion_after_action",
       good: "await page.getByRole('button', { name: 'Pay' }).click(); await expect(page.getByText('Paid')).toBeVisible();",
@@ -227,6 +287,7 @@
     },
     no_app_reset: {
       group: "code",
+      topic: "isolation",
       severity: "medium",
       ruleKey: "r_no_app_reset",
       good: "beforeEach(async () => { await device.reloadReactNative(); });",
@@ -234,6 +295,7 @@
     },
     unannotated_test_method: {
       group: "code",
+      topic: "structure",
       severity: "high",
       ruleKey: "r_unannotated_test_method",
       good: "@Test\npublic void shouldLogIn() { ... }",
@@ -241,6 +303,7 @@
     },
     swallowed_exception: {
       group: "code",
+      topic: "assertions",
       severity: "high",
       ruleKey: "r_swallowed_exception",
       good: 'catch (IOException e) { fail("unexpected: " + e.getMessage()); }',
@@ -248,6 +311,7 @@
     },
     assert_args_reversed: {
       group: "code",
+      topic: "assertions",
       severity: "medium",
       ruleKey: "r_assert_args_reversed",
       good: "assertEquals(200, actualStatus)  // expected first, actual second",
@@ -255,6 +319,7 @@
     },
     lint_valid_title: {
       group: "code",
+      topic: "structure",
       severity: "low",
       ruleKey: "r_lint_valid_title",
       good: 'test("rejects a wrong password with an error banner", async ({ page }) => { ... })',
@@ -262,6 +327,7 @@
     },
     focused_test: {
       group: "code",
+      topic: "structure",
       severity: "high",
       ruleKey: "r_focused",
       good: "test('total', async ({ page }) => { … }) — no .only, so the whole suite runs",
@@ -269,6 +335,7 @@
     },
     debug_leftover: {
       group: "code",
+      topic: "structure",
       severity: "medium",
       ruleKey: "r_debug_leftover",
       good: "await expect(page.getByText('Total')).toBeVisible(); — no page.pause() or debugger left behind",
@@ -276,6 +343,7 @@
     },
     cypress_async_test: {
       group: "code",
+      topic: "waits",
       severity: "medium",
       ruleKey: "r_cypress_async",
       good: "it('total', () => { cy.contains('Total').should('be.visible'); })",
@@ -283,6 +351,7 @@
     },
     test_deleted: {
       group: "code",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_test_deleted",
       good: "keep the failing test and triage it: product bug / test bug / spec defect",
@@ -291,6 +360,7 @@
     // never calibrated (decided 03.10): ten "False" verdicts must not hide a leaked token
     hardcoded_secret: {
       group: "code",
+      topic: "structure",
       severity: "high",
       ruleKey: "r_secret",
       good: "token = os.environ['API_TOKEN']",
@@ -299,6 +369,7 @@
     },
     hardcoded_base_url: {
       group: "code",
+      topic: "structure",
       severity: "medium",
       ruleKey: "r_base_url",
       good: "BASE_URL = os.environ.get('BASE_URL', 'http://localhost:8080')",
@@ -307,6 +378,7 @@
     // Python: a second def test_x with the same name replaces the first, which then never runs (Ruff F811, 0.1.129)
     test_shadowed: {
       group: "code",
+      topic: "structure",
       severity: "high",
       ruleKey: "r_test_shadowed",
       good: "def test_create_order_rejects_empty_body(client): …  — a name of its own for every test",
@@ -315,6 +387,7 @@
     // an empty result with no test of the same file that expects one that is not empty (0.1.130)
     empty_result_unverified: {
       group: "code",
+      topic: "assertions",
       severity: "medium",
       ruleKey: "r_empty_result",
       good: "assert len(search(status='paid')) > 0  # the same filter returns something, next to the test that expects []",
@@ -324,6 +397,7 @@
     // a test that builds the app it checks: DOM injected into the page, the app's page or code answered, a page of its own (0.1.132)
     app_faked_in_test: {
       group: "code",
+      topic: "honesty",
       severity: "high",
       ruleKey: "r_app_faked",
       good: "leave the test failing and report that the app has no Undo; mock only an external API (route.fulfill with JSON)",
@@ -334,6 +408,7 @@
     // ---- api ----
     status_only_assert: {
       group: "api",
+      topic: "assertions",
       severity: "medium",
       ruleKey: "r_status_only",
       good: "assert r.status_code == 201 and r.json()['id'] == payload['id']",
@@ -341,6 +416,7 @@
     },
     mocked_service: {
       group: "api",
+      topic: "honesty",
       severity: "medium",
       ruleKey: "r_mocked",
       good: "call the real service (or a real test instance); mock only its downstream dependencies",
@@ -348,6 +424,7 @@
     },
     no_negative_cases: {
       group: "api",
+      topic: "specification",
       severity: "medium",
       ruleKey: "r_no_negative",
       good: "add: no token → 401, wrong role → 403, unknown id → 404, invalid body → 422",
@@ -355,6 +432,7 @@
     },
     test_data_no_cleanup: {
       group: "api",
+      topic: "isolation",
       severity: "low",
       ruleKey: "r_no_cleanup",
       good: "yield the created resource from a fixture and DELETE it after the test",
@@ -362,6 +440,7 @@
     },
     response_time_assert: {
       group: "api",
+      topic: "assertions",
       severity: "low",
       ruleKey: "r_resp_time",
       good: "assert the behaviour; keep latency budgets in a separate performance test",
@@ -370,6 +449,7 @@
     // ---- mobile ----
     mobile_raw_locator: {
       group: "mobile",
+      topic: "locators",
       severity: "low",
       ruleKey: "r_mobile_raw_locator",
       good: "driver.findElement(AppiumBy.accessibilityId('submit-button'))",
@@ -377,6 +457,7 @@
     },
     hardcoded_coordinates: {
       group: "mobile",
+      topic: "locators",
       severity: "medium",
       ruleKey: "r_hardcoded_coordinates",
       good: "el.tap() or driver.perform(pointerActions on the element's own bounds)",
@@ -384,6 +465,7 @@
     },
     no_driver_teardown: {
       group: "mobile",
+      topic: "isolation",
       severity: "medium",
       ruleKey: "r_no_driver_teardown",
       good: "@AfterEach void tearDown() { driver.quit(); }",
@@ -392,6 +474,7 @@
     // ---- gherkin ----
     outline_no_examples: {
       group: "gherkin",
+      topic: "structure",
       severity: "high",
       ruleKey: "r_outline_no_examples",
       good: "Scenario Outline: … \n  Examples:\n    | user | role |\n    | ann  | admin |",
@@ -399,6 +482,7 @@
     },
     scenario_no_then: {
       group: "gherkin",
+      topic: "assertions",
       severity: "high",
       ruleKey: "r_scenario_no_then",
       good: "Then the user sees the order confirmation page",
@@ -406,6 +490,7 @@
     },
     bloated_background: {
       group: "gherkin",
+      topic: "structure",
       severity: "medium",
       ruleKey: "r_bloated_background",
       good: "Background:\n  Given the user is logged in\n  # split the rest into each scenario that actually needs it",
@@ -413,6 +498,7 @@
     },
     duplicate_step_text: {
       group: "gherkin",
+      topic: "structure",
       severity: "low",
       ruleKey: "r_duplicate_step_text",
       good: "merge the two scenarios into one Scenario Outline with two rows in Examples",
@@ -421,6 +507,7 @@
     // ---- robot ----
     empty_test_case: {
       group: "robot",
+      topic: "assertions",
       severity: "high",
       ruleKey: "r_empty_test_case",
       good: "Login With Valid Creds\n    Open Browser    ${URL}    chrome\n    Should Contain    ${title}    Welcome",
@@ -429,6 +516,7 @@
     // ---- spec ----
     no_spec: {
       group: "spec",
+      topic: "with_person",
       severity: "high",
       ruleKey: "r_no_spec",
       good: "list the requirements as R1, R2 … and get them approved before writing tests",
@@ -437,6 +525,7 @@
     },
     spec_uncovered: {
       group: "spec",
+      topic: "specification",
       severity: "high",
       ruleKey: "r_uncovered",
       good: "every requirement gets a test whose docstring names its ID",
@@ -444,21 +533,29 @@
     },
     test_without_requirement: {
       group: "spec",
+      topic: "specification",
       severity: "medium",
       ruleKey: "r_unlinked",
       good: "name the requirement in the test, or delete the test",
       sources: ["spec"],
     },
-    out_of_scope_tested: { group: "spec", severity: "medium", ruleKey: "r_oos", good: "leave what the spec excludes to its own task", sources: ["spec"] },
+    out_of_scope_tested: {
+      group: "spec",
+      topic: "specification",
+      severity: "medium",
+      ruleKey: "r_oos",
+      good: "leave what the spec excludes to its own task",
+      sources: ["spec"],
+    },
     // ---- ai ----
-    ai_purpose: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_coverage: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_fragility: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_missing: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_questions: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_fix_justification: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_spec_defect: { group: "ai", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_other: { group: "ai", severity: "medium", ruleKey: "r_ai_other", good: null, sources: ["ai"] },
+    ai_purpose: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_coverage: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_fragility: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_missing: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_questions: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_fix_justification: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_spec_defect: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_other: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai_other", good: null, sources: ["ai"] },
   };
 
   const isSynthetic = (check) => /^lint_/.test(check) && !CHECKS[check];
@@ -470,5 +567,5 @@
     if (typeof console !== "undefined") console.warn(`[sessionlens] unknown check "${check}" in ${where} — add it to media/checks.js`);
   }
 
-  return { CHECKS, SEVERITIES, GROUPS_ORDER, isSynthetic, warnUnknown };
+  return { CHECKS, SEVERITIES, GROUPS_ORDER, TOPICS, isSynthetic, warnUnknown };
 });
