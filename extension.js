@@ -2305,12 +2305,17 @@ async function takeSuggestions(why) {
       host.log(`inbox: suggestions for ${w.id}, whose session is not here, dropped`);
       continue;
     }
-    let n = 0;
+    let n = 0,
+      reviewed = false,
+      named = 0; // of them, those that name a finding the session has
     for (let attempt = 0; attempt < 3; attempt++) {
       const r = await host.store.get(id);
       if (!r) break;
+      reviewed = !!r.session.reviewed;
       const items = LensSuggest.fromKeys(w.body.findings, r.session.events || []);
       n = Object.keys(items).length;
+      const has = new Set([...(r.session.findings || []), ...(r.session.calibHidden || [])].map((f) => Lens.fkey(f)));
+      named = Object.keys(items).filter((k) => has.has(k)).length;
       r.session.suggest = LensSuggest.merge(r.session.suggest || null, { at: String(w.body.at || ""), items }, "orchestrator");
       const put = await host.store.put(r.session, { baseRev: r.rev });
       if (put.ok) {
@@ -2319,7 +2324,24 @@ async function takeSuggestions(why) {
       }
     }
     fs.rmSync(w.file, { force: true });
-    host.log(`inbox: the orchestrator's suggestions for ${n} finding(s) of "${(host.store.meta(id) || {}).name || id}" (${why})`);
+    const name = (host.store.meta(id) || {}).name || id;
+    host.log(`inbox: the orchestrator's suggestions for ${n} finding(s) of "${name}" (${why})${reviewed ? ", after it was marked reviewed" : ""}`);
+    /* 0.1.152: they came after the person marked the session reviewed, so the person decided without them (the owner's
+       DD24 of 07.12: two sessions of three). Said once, with Open: the verdicts may be worth a second look. */
+    if (reviewed && named)
+      Promise.resolve(
+        vscode.window.showInformationMessage(`SessionLens: the orchestrator's suggestions for "${name}" came after you marked it reviewed`, "Open"),
+      ).then(
+        (b) => {
+          if (b === "Open" && inboxContext)
+            try {
+              openSessionPanel(inboxContext, id);
+            } catch (e) {
+              host.log(`inbox: could not open "${name}": ${String((e && e.message) || e)}`);
+            }
+        },
+        () => {},
+      );
     // for the developer's log (0.1.148): how many it sent and how many name a finding the session has, no text
     if (dev.log) {
       const r = await host.store.get(id).catch(() => null);
@@ -2332,6 +2354,7 @@ async function takeSuggestions(why) {
         findings: sent.length,
         matched: sent.filter((x) => keys.has(x.key)).length,
         variants: n ? sent.reduce((t, x) => t + (Array.isArray(x.variants) ? x.variants.length : 0), 0) : 0,
+        reviewed, // 0.1.152: they came after the person marked it reviewed
       });
     }
   }

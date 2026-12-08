@@ -99,6 +99,10 @@ test("the handshake: the client's protocol version when the server speaks it, el
     list.result.tools[0].description,
     /block \(do not accept as it is; who: worker, return it, the specification requires the test; who: person, ask a person\)/,
   );
+  // 0.1.152: suggest right after submit_session, not once the person has opened the session (they decided without them)
+  assert.match(init.result.instructions, /Call it right after submit_session, with the keys of its answer, before you wait for the person/);
+  assert.match(list.result.tools[2].description, /^For a session handed to the panel.*Call it right after submit_session, with the keys of its answer/);
+  assert.doesNotMatch(list.result.tools[2].description, /Take the keys from get_report once its state is open/);
   assert.deepEqual(await s.handle({ jsonrpc: "2.0", id: 5, method: "ping" }), { jsonrpc: "2.0", id: 5, result: {} });
 
   // a notification and a client's response get no answer; an unknown method, an unknown tool, a message that is not one do

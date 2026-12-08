@@ -647,7 +647,8 @@ claude mcp add sessionlens -- npx -y sessionlens-cli@latest mcp --profile qa-ts
 When a person must decide, the orchestrator hands the session to this panel: it shows up under **From orchestrator**,
 and the verdicts you give there go back to the orchestrator (`get_report`). Since 0.1.148 the orchestrator can also
 suggest verdicts (`suggest_verdicts`): they appear under the findings as **Orchestrator: …**, next to a model's, and
-the decision stays yours. The setup for other clients, where each
+the decision stays yours. If they come after you marked the session reviewed, SessionLens says so, with **Open**
+(since 0.1.152). The setup for other clients, where each
 agent's log is and what to tell the orchestrator are in
 [docs/CLI.md](docs/CLI.md#an-mcp-server-for-an-orchestrating-agent-experimental).
 
