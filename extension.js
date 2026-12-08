@@ -2059,7 +2059,8 @@ async function countDiagnostics() {
     withProblems = 0;
   for (const f of files) {
     const abs = String(f).replace(/^~(?=[\\/]|$)/, os.homedir());
-    const full = path.isAbsolute(abs) ? abs : root ? path.join(root, abs) : null;
+    // resolved, so that a path from ~ (with "/") has the separators of this system (Windows: "\\")
+    const full = path.isAbsolute(abs) ? path.resolve(abs) : root ? path.resolve(root, abs) : null;
     if (!full) continue;
     let n = 0;
     for (const d of vscode.languages.getDiagnostics(vscode.Uri.file(full)) || []) {
