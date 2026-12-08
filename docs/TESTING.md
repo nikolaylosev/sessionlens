@@ -29,7 +29,7 @@ All of these must pass before a commit (see `CLAUDE.md`). CI runs them on Ubuntu
 
 | Command | What it does | Time (local) |
 |---|---|---|
-| `npm test` | Unit and DOM tests: `node --test "test/**/*.test.js"` | about 14 s |
+| `npm test` | Unit and DOM tests: `node --import ./test/tmp-cleanup.js --test "test/**/*.test.js"` | about 14 s |
 | `npm run lint` | ESLint on our own code, tests and perf scripts included | a few s |
 | `npm run format:check` | Prettier on every `.js` file (`npm run format` fixes) | a few s |
 | `npm run typecheck` | `tsc -p .` with `checkJs` on the host and `media/*.js` (tests are not type-checked) | a few s |
@@ -46,6 +46,10 @@ SL_UPDATE_SNAPSHOTS=1 npm test                          # rewrite the snapshots 
 SL_PRINT_MAPPING=1 node --test test/rule-mapping.test.js   # print what the rules review cases report now
 env -u ELECTRON_RUN_AS_NODE npm run test:integration    # integration tests from VS Code's own terminal
 ```
+
+`test/tmp-cleanup.js` removes the folders the tests make with `fs.mkdtempSync` in the system's temp folder (the fake
+extension's `sl-global-…`, homes, stores) when each test file's process ends; `npm test` loads it. A file run alone
+with `node --test` leaves them: add `--import ./test/tmp-cleanup.js` to clean up there too.
 
 At v0.1.130 `npm test` runs 771 tests in 112 files. Off Windows, `cli.test.js` skips its `.cmd` case. On Windows that
 case runs, and the file skips five POSIX cases instead: the `runClaude` prompt, both `runCursor` cases,
