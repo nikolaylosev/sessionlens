@@ -548,6 +548,59 @@
     ].join("\n");
     return { files: [{ path: BAD_DIR + "README.md", content: readme }, ...files], rows, masked: rows.reduce((a, r) => a + r.masked, 0) };
   }
+  /* The rows of a preset of rules (Phase 12): the book's rows of these checks that are on and have a text, without a check
+     the team's verdicts switched off under every source they have and that nobody ticked on by hand (as calibrate()
+     does). names: the checks (a profile's); stats: calibration by check and source, { check: { source: { ok, fp } } }. */
+  function presetRows(names, overrides, stats) {
+    const o = overrides || {},
+      Ls = L(),
+      want = new Set(names);
+    const off = (check) => {
+      const per = Object.entries((stats && stats[check]) || {}).filter(([src]) => Ls.isCalibrated(check, src));
+      return per.length > 0 && per.every(([, c]) => Ls.calibLevel(c).level === "off") && (o[check] || {}).enabled !== true;
+    };
+    return book(o).filter((r) => want.has(r.check) && r.enabled && r.rule && !off(r.check));
+  }
+
+  /* A preset (Phase 12, 0.1.154): the rules of a profile's checks for an agent before it works, worded as SessionLens
+     checks them. The topics whose form is "rule" make the always-loaded rule (CLAUDE.md, AGENTS.md, .cursor/rules,
+     .claude/rules); the others a skill, which the agent loads when it writes tests (decided 08.12). A check with no rule
+     of its own (the model's categories) gives no text. rows: presetRows(); picked: the topics to put in.
+     → { rule, skill: SKILL.md or "", name: the skill's, topics: [{ id, form, n }] } */
+  const skillName = (profile) =>
+    "sessionlens-" +
+    String(profile || "tests")
+      .replace(/#/g, "sharp")
+      .replace(/[^a-z0-9-]+/gi, "-")
+      .toLowerCase();
+  function preset(rows, picked, profile) {
+    const { TOPICS } = C();
+    const pick = new Set(picked || []);
+    const by = {};
+    for (const r of rows) {
+      const c = CHECKS[r.check];
+      if (c && c.topic && c.good !== null && String(r.rule || "").trim()) (by[c.topic] = by[c.topic] || []).push(r);
+    }
+    const topics = Object.keys(TOPICS).map((id) => ({ id, form: TOPICS[id].form, n: (by[id] || []).length }));
+    const ids = (form) => topics.filter((t) => t.form === form && t.n && pick.has(t.id)).map((t) => t.id);
+    // a good example over several lines (Gherkin, Robot) as a block, one line after "Good:"
+    const item = (r) => {
+      const good = String(r.good || "").trim();
+      const ex = !good ? "" : good.includes("\n") ? `\n  Good:\n\n  \`\`\`\n${good.replace(/^/gm, "  ")}\n  \`\`\`` : `\n  Good: ${good}`;
+      return `- ${String(r.rule).trim()}${ex}`;
+    };
+    const sections = (list) => list.map((id) => `## ${T("topic_" + id)}\n\n${by[id].map(item).join("\n")}\n`).join("\n");
+    const ruleIds = ids("rule"),
+      skillIds = ids("skill"),
+      name = skillName(profile);
+    const rule = ruleIds.length ? `# ${T("preset_rule_title", { p: profile })}\n\n${T("preset_rule_intro")}\n\n${sections(ruleIds)}` : "";
+    const about = skillIds.map((id) => T("topic_" + id).toLowerCase()).join(", ");
+    const skill = skillIds.length
+      ? `---\nname: ${name}\ndescription: ${T("preset_skill_desc", { p: profile, t: about })}\n---\n\n# ${T("preset_skill_title")}\n\n${T("preset_skill_intro")}\n\n${sections(skillIds)}`
+      : "";
+    return { rule, skill, name, topics };
+  }
+
   return {
     GROUPS,
     DEFAULT_SEVERITY,
@@ -571,6 +624,8 @@
     checkSkill,
     ruleMarkdown,
     markNotes,
+    presetRows,
+    preset,
     sessionLabel,
     where,
   };
