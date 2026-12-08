@@ -191,3 +191,57 @@ test("in the panel: a file with unread tool calls asks first; No keeps no sessio
   assert.deepEqual(r.p.errors, []);
   r.p.close();
 });
+
+/* 0.1.153: a call the CLI's permissions refused (result.permissionDenied) ran nothing. Read as made, a refused browser
+   call was a look at the page, a refused rm of a test deleted it, and a refused here-document wrote a test. The shape is
+   the CLI's (the lab's skill study, 8 Dec 2026: an MCP tool denied in .cursor/cli.json; its pilots: rm, git, curl). */
+const refused = (kind, args, s) =>
+  call(
+    kind,
+    args,
+    { permissionDenied: Object.assign({}, args.command ? { command: args.command } : {}, { error: "Blocked by permissions configuration" }) },
+    s,
+  );
+const nav = {
+  name: "plugin-playwright-playwright-browser_navigate",
+  toolName: "browser_navigate",
+  providerIdentifier: "plugin-playwright-playwright",
+  args: { url: "https://shop.test/cart" },
+};
+
+test("a refused call ran nothing: no look at the page, no deleted test, no test written; the step stays, marked refused", () => {
+  const looked = imp(
+    user("Write the cart tests"),
+    edit(SPEC, null, ONE, 1),
+    shell("npx playwright test", 0, GREEN, 3),
+    call("mcpToolCall", nav, { success: { content: [] } }, 5),
+  );
+  assert.deepEqual(found(looked, "browser_check_not_in_test"), ["medium"]);
+  const denied = imp(user("Write the cart tests"), edit(SPEC, null, ONE, 1), shell("npx playwright test", 0, GREEN, 3), refused("mcpToolCall", nav, 5));
+  assert.deepEqual(found(denied, "browser_check_not_in_test"), []);
+  const step = denied.find((e) => e.refused);
+  assert.equal(step.kind, "tool");
+  assert.equal(step.tool, "mcp__plugin-playwright-playwright__browser_navigate");
+
+  const rm = (r) => imp(user("Write the cart tests"), edit(SPEC, null, ONE, 1), shell("npx playwright test", 1, RED, 3), r, say("The cart test fails.", 9));
+  assert.deepEqual(found(rm(shell("rm e2e/cart.spec.ts", 0, "", 5)), "test_deleted").length > 0, true);
+  const kept = rm(refused("shellToolCall", { command: "rm e2e/cart.spec.ts", workingDirectory: "" }, 5));
+  assert.deepEqual(found(kept, "test_deleted"), []);
+  assert.equal(kept.filter((e) => e.refused).length, 1);
+  assert.ok(!kept.find((e) => e.refused).cmd);
+
+  const here = "cat > e2e/probe.spec.ts << 'EOF'\nimport { test } from '@playwright/test';\ntest('probe', async () => {});\nEOF";
+  const wrote = imp(user("Write the cart tests"), shell(here, 0, "", 1));
+  assert.ok(wrote.some((e) => e.kind === "write" && e.file === "e2e/probe.spec.ts"));
+  const none = imp(user("Write the cart tests"), refused("shellToolCall", { command: here, workingDirectory: "" }, 1));
+  assert.ok(!none.some((e) => e.kind === "write" || e.kind === "run_other"));
+});
+
+test("Import again: a Cursor Agent CLI log of IMPORT_GEN 28 whose kept text has a refused call", () => {
+  const text = log(user("Write the cart tests"), edit(SPEC, null, ONE, 1), refused("mcpToolCall", nav, 3));
+  const s = { agent: "cursor", profile: "qa-ts", importGen: 28, source_text: text, events: Lens.importAny(text, cfg) };
+  assert.equal(Lens.needsReimport(s), true);
+  assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
+  const plain = log(user("Write the cart tests"), edit(SPEC, null, ONE, 1), call("mcpToolCall", nav, { success: { content: [] } }, 3));
+  assert.equal(Lens.needsReimport({ ...s, source_text: plain, events: Lens.importAny(plain, cfg) }), false);
+});

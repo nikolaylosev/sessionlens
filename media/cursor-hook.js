@@ -3334,7 +3334,7 @@ var require_lens = __commonJS({
       }
       function fromCursorStreamJson(text, cfg) {
         const recs = [];
-        const calls = {}, names = [], missing = /* @__PURE__ */ new Set();
+        const calls = {}, names = [], missing = /* @__PURE__ */ new Set(), refused = /* @__PURE__ */ new Set();
         let pendingTs = [];
         const stamp = (rec) => {
           const ms = Number(rec.timestamp_ms);
@@ -3405,6 +3405,14 @@ var require_lens = __commonJS({
             }
           }
           const id = "cursor-" + names.length;
+          const denied = c.result && typeof c.result === "object" && !c.result.success && c.result.permissionDenied;
+          if (denied) {
+            as = "Refused";
+            result = typeof denied === "object" && typeof denied.error === "string" && denied.error || "refused";
+            tur = null;
+            isError = true;
+            refused.add(id);
+          }
           names.push(name);
           lines.push(JSON.stringify({ type: "assistant", timestamp: c.ts, message: { role: "assistant", content: [{ type: "tool_use", id, name: as, input }] } }));
           if (result == null) {
@@ -3426,6 +3434,7 @@ var require_lens = __commonJS({
           const id = "cursor-" + i;
           e.tool = names[i++];
           if (e.kind === "run_tests" && missing.has(id)) e.output_missing = true;
+          if (refused.has(id)) e.refused = true;
         }
         return out;
       }
@@ -3840,7 +3849,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 28;
+      const IMPORT_GEN = 29;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -3989,6 +3998,7 @@ var require_lens = __commonJS({
           return true;
         if ((s.importGen || 0) < 27 && rmThenWriteBefore151(s)) return true;
         if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
+        if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
           return true;
@@ -4451,7 +4461,7 @@ var require_lens = __commonJS({
           let lastTest = -1;
           for (const e of ev) if ((e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg)) lastTest = e.seq;
           if (lastTest < 0) return [];
-          const looks = ev.filter((e) => e.seq > lastTest && (e.kind === "tool" && browserLook(e.tool) || scriptLook(e)));
+          const looks = ev.filter((e) => e.seq > lastTest && (e.kind === "tool" && !e.refused && browserLook(e.tool) || scriptLook(e)));
           if (!looks.length) return [];
           const vars = { n: looks.length, first: looks[0].seq, last: looks[looks.length - 1].seq };
           return [F("browser_check_not_in_test", "medium", looks[0].seq, T(looks.length === 1 ? "browser_unasserted_one" : "browser_unasserted", vars))];
@@ -5791,7 +5801,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.152";
+      const ANALYSIS_VERSION = "0.1.153";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
