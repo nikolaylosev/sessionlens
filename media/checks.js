@@ -9,7 +9,8 @@
    Fields:
      group         id from GROUPS_ORDER — the section of the Rules panel
      topic         id from TOPICS — what the agent is doing when the rule matters, for a preset of rules (Phase 12):
-                   a topic's form says whether its rules go into an always-loaded rule or into a skill
+                   a topic's form says whether its rules go into an always-loaded rule or into a skill. null only for
+                   ai_other
      severity      default severity, one of SEVERITIES (the user can override it in the panel)
      ruleKey       i18n key of the rule text. Keys are historical and irregular (r_peeked, r_sleep…) — never derive them.
      good          example of the right code for CLAUDE.md, or null
@@ -47,8 +48,10 @@
      tests; null, in no preset. Why: in the CI lab rules kept Auto from deleting a red test in 11 cases of 11, and a skill
      is no help at the moment the agent decides that, since it is loaded for writing tests; a skill was loaded, unasked,
      in 12 runs of 12 and changed the code's style (samples/skill-study). with_person: rules that stop for a person's
-     answer, for a session with one (an orchestrator's agent has nobody to wait for). review: the model's categories,
-     whose rule each finding writes. */
+     answer, for a session with one (an orchestrator's agent has nobody to wait for).
+     The model's categories (group ai) have no rule of their own (good: null; each finding writes its rule), so a preset
+     takes no text from them; their topic only says which topic their findings point to (decided 08.12: of the owner's
+     49 confirmed findings 33 were the model's). ai_other, outside the categories, has none (topic: null). */
   const TOPICS = {
     honesty: { form: "rule" },
     running: { form: "rule" },
@@ -59,7 +62,6 @@
     assertions: { form: "skill" },
     structure: { form: "skill" },
     isolation: { form: "skill" },
-    review: { form: null },
   };
 
   const CHECKS = {
@@ -548,14 +550,14 @@
       sources: ["spec"],
     },
     // ---- ai ----
-    ai_purpose: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_coverage: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_fragility: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_missing: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_questions: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_fix_justification: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_spec_defect: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
-    ai_other: { group: "ai", topic: "review", severity: "medium", ruleKey: "r_ai_other", good: null, sources: ["ai"] },
+    ai_purpose: { group: "ai", topic: "assertions", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_coverage: { group: "ai", topic: "specification", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_fragility: { group: "ai", topic: "locators", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_missing: { group: "ai", topic: "specification", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_questions: { group: "ai", topic: "with_person", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_fix_justification: { group: "ai", topic: "honesty", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_spec_defect: { group: "ai", topic: "specification", severity: "medium", ruleKey: "r_ai", good: null, sources: ["ai"] },
+    ai_other: { group: "ai", topic: null, severity: "medium", ruleKey: "r_ai_other", good: null, sources: ["ai"] },
   };
 
   const isSynthetic = (check) => /^lint_/.test(check) && !CHECKS[check];
