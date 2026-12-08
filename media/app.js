@@ -1866,13 +1866,40 @@ ${en.raw}`).join("\n\n\n");
     if (!Array.isArray(outputs) || !outputs.length) return void 0;
     return outputs.map((o) => ({ command: o.command, output: String(o.output || "").slice(-2e4), exitCode: o.exitCode }));
   }
+  async function profileAtImport(convs, text, from, current) {
+    const events = convs.flatMap((c) => c.events);
+    const dir = Lens.transcriptOrigin(text, from).project;
+    let manifests = [];
+    if (dir && typeof window.__slProjectManifests === "function") {
+      const r = await window.__slProjectManifests(dir);
+      if (r && Array.isArray(r.files)) manifests = r.files;
+    }
+    const hint = Lens.profileHint(events, current, manifests);
+    if (!hint) return current;
+    const why = hint.reasons.map((r) => T(r.kind === "run" ? "guess_run" : r.kind === "file" ? "guess_file" : "guess_manifest", { x: r.text, d: r.dep })).join("; ");
+    const choice = await chooseDialog(T("guess_msg", { p: hint.profile, cur: current, why }), [
+      { label: T("guess_use", { p: hint.profile }), value: hint.profile, primary: true },
+      { label: T("guess_keep", { p: current }), value: current }
+    ]);
+    devLog("import-hint", { hint: hint.profile, current, reasons: hint.reasons.map((r) => r.kind), choice });
+    return choice;
+  }
   async function importText(text, name, from = {}) {
-    const cfg = Lens.profile(state.settings.profile);
-    const res = Lens.importAny(text, cfg, from);
-    const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ name, events: res }];
+    let cfg = Lens.profile(state.settings.profile);
+    const parse = (c) => {
+      const res = Lens.importAny(text, c, from);
+      return Array.isArray(res) && res.length && res[0].events ? res : [{ name, events: res }];
+    };
+    let convs = parse(cfg);
     if (!convs.length || !convs[0].events.length) {
       await alertDialog(T("no_events"));
       return;
+    }
+    const picked = await profileAtImport(convs, text, from, cfg.profile);
+    if (!picked) return;
+    if (picked !== cfg.profile) {
+      cfg = Lens.profile(picked);
+      convs = parse(cfg);
     }
     if (convs.length === 1 && Lens.unreadToolCalls(text, convs[0].events) && !await confirmDialog(T("unread_tools"))) return;
     if (convs.length > 1) {

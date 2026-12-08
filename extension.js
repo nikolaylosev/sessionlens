@@ -806,6 +806,8 @@ function wireMessages(
           vscode.window.showInformationMessage(t("SessionLens: saved to {0}", uri.fsPath));
         }
         reply(!!uri);
+      } else if (msg.type === "project:manifests") {
+        reply(await projectManifests(msg.payload.dir));
       } else if (msg.type === "write:project") {
         reply(await writeToProject(context, msg.payload));
       } else if (msg.type === "save:folder-files") {
@@ -2018,6 +2020,35 @@ function devLogSetting() {
    so. Then one WorkspaceEdit: the files open in the editor unsaved, Undo takes it back, the person saves. A file or a
    block with text SessionLens did not write is named first. With exclude, the files of SessionLens's own (not
    CLAUDE.md or AGENTS.md) get a line in .git/info/exclude, git's own list of files to ignore in this copy only. */
+/* The manifests of a session's project folder (0.1.157), for the hint of a profile at import (Lens.profileHint): only
+   when that folder is open in this window (a workspace folder or inside one), since its path comes from a transcript;
+   only the names Lens.MANIFEST_NAMES lists and up to 5 *.csproj, each up to 256 KB, as text. Anything else: none. */
+const MANIFEST_MAX = 256 * 1024;
+async function projectManifests(dir) {
+  const expand = String(dir).replace(/^~(?=[\\/]|$)/, os.homedir());
+  if (!path.isAbsolute(expand)) return { files: [] };
+  const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+  const same = (a, b) => (process.platform === "win32" || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (!folders.some((f) => same(path.resolve(f), path.resolve(expand)) || V.isInside(f, expand))) return { files: [] };
+  let names = [];
+  try {
+    names = fs.readdirSync(expand);
+  } catch {
+    return { files: [] };
+  }
+  const want = [...Lens.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
+  const files = [];
+  for (const name of want)
+    try {
+      const full = path.join(expand, name);
+      const st = fs.statSync(full);
+      if (st.isFile() && st.size <= MANIFEST_MAX) files.push({ name, text: fs.readFileSync(full, "utf8") });
+    } catch {
+      /* gone or unreadable: left out */
+    }
+  return { files };
+}
+
 const PRESET_SCHEME = "sessionlens-preset";
 const PRESET_HASHES = "presetWrites"; // globalState: { "<folder>|<path>": the hash of what SessionLens last wrote there }
 const presetProposed = new Map(); // a diff's right side (and an empty left one), by its URI

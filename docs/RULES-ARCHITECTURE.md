@@ -1157,6 +1157,11 @@ message and then resolves with `{ error, code: "bridge-timeout" }` (it never rej
 
 The payload no longer carries `lang` (unused by the host since v0.1.103).
 
+**`project:manifests` (since 0.1.157, Phase 12 step E).** `dir`, one line up to 500 characters. The host reads only
+when the folder (after `~`) is absolute and is a workspace folder or inside one, since the path comes from a transcript;
+only the names of `Lens.MANIFEST_NAMES` and up to 5 `*.csproj` in that folder, each up to 256 KB, as text; anything
+else gives `{ files: [] }`. The panel gives them to `Lens.profileHint` at import.
+
 **`write:project` (since 0.1.155, Phase 12 step C).** The files of a preset of rules, by path from the project's folder:
 only the paths of `presetwrite.js` (`FILE_RX`: `.claude/rules/sessionlens.md`, `.cursor/rules/sessionlens.mdc`,
 `.claude|.agents|.cursor/skills/sessionlens-<name>/SKILL.md`, written whole; `BLOCK_RX`: `CLAUDE.md`, `AGENTS.md`,

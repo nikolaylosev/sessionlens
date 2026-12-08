@@ -2968,6 +2968,97 @@
     if (typeof g !== "string" || /[\u0000-\u001f\u007f]/.test(g)) return "";
     return g.replace(/\s+/g, " ").trim().slice(0, GROUP_MAX).trim();
   }
+  /* A hint at import (Phase 12, step E, 0.1.157; RFC §7, decided 08.12): the stack the session's project looks like,
+     when the profile picked for it shows no sign of its own. Only the profiles of one stack are guessed; qa-api,
+     qa-mobile and qa-generic are a person's choice across languages and get no hint (qa-generic still gets one: it is the
+     fallback). The signs: the runner the agent ran, the test files it wrote (a JS/TS test file by what it calls: cy.*
+     for Cypress, detox for Detox, the rest Playwright, Jest or Vitest), and, when the host could read them, the
+     project's manifests (package.json, pyproject.toml, requirements*.txt, Pipfile, pom.xml, build.gradle, *.csproj).
+     events: the session's; manifests: [{ name, text }]. → null, or { profile, reasons: [{ kind: run | file | manifest,
+     text, dep? }] } when one stack has the most signs, two of them or one run or manifest, and the profile none. */
+  const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-robot"];
+  const STACK_RUN = {
+    "qa-ts": /\b(?:playwright\s+test|vitest|jest)\b/,
+    "qa-cypress": /\bcypress\s+(?:run|open)\b/,
+    "qa-detox": /\bdetox\s+test\b/,
+    "qa-python": /\bpytest\b|\bpython3?\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest)\b/,
+    "qa-java": /\b(?:mvnw?|gradlew?)\b[^\n]*\btest\b/,
+    "qa-c#": /\bdotnet\s+test\b/,
+    "qa-robot": /(?:^|[\s;&|(])robot\s+(?!-{1,2}version\b)\S/,
+  };
+  const JS_TEST = /\.(?:spec|test|cy)\.[cm]?[jt]sx?$/;
+  function stackOfFile(file, content) {
+    const f = String(file || "").replace(/\\/g, "/"),
+      c = String(content || "");
+    if (/\.robot$/.test(f)) return "qa-robot";
+    if (/(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(f)) return "qa-python";
+    if (/(?:Test|Tests|IT)\.(?:java|kt)$/.test(f)) return "qa-java";
+    if (/Tests?\.cs$/.test(f)) return "qa-c#";
+    if (!/\.[cm]?[jt]sx?$/.test(f)) return null;
+    if (/\.cy\.[cm]?[jt]sx?$/.test(f) || /(?:^|\/)cypress\//.test(f) || /\bcy\.(?:visit|get|contains|request)\s*\(/.test(c)) return "qa-cypress";
+    if (/\bfrom\s+['"]detox['"]|\brequire\(\s*['"]detox['"]\s*\)|\bdevice\.(?:launchApp|reloadReactNative)\b/.test(c)) return "qa-detox";
+    if (JS_TEST.test(f) || /\bfrom\s+['"](?:@playwright\/test|vitest|@jest\/globals)['"]/.test(c)) return "qa-ts";
+    return null;
+  }
+  function manifestSigns(m) {
+    const name = String((m && m.name) || ""),
+      text = String((m && m.text) || "");
+    if (name === "package.json") {
+      let pkg;
+      try {
+        pkg = JSON.parse(text);
+      } catch {
+        return [];
+      }
+      const deps = new Set([...Object.keys((pkg && pkg.dependencies) || {}), ...Object.keys((pkg && pkg.devDependencies) || {})]);
+      // Cypress and Detox first: their projects often have Jest too
+      const dep = ["cypress", "detox", "@playwright/test", "playwright", "vitest", "jest"].find((d) => deps.has(d));
+      return dep ? [[dep === "cypress" ? "qa-cypress" : dep === "detox" ? "qa-detox" : "qa-ts", dep]] : [];
+    }
+    if (/^(?:pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.cfg)$/.test(name))
+      return /\brobotframework\b/i.test(text) ? [["qa-robot", "robotframework"]] : /\bpytest\b/.test(text) ? [["qa-python", "pytest"]] : [];
+    if (/^(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(name))
+      return /\b(?:junit|testng)\b/i.test(text) ? [["qa-java", /testng/i.test(text) ? "testng" : "junit"]] : [];
+    if (/\.csproj$/.test(name)) {
+      const m2 = /\b(NUnit|xunit|MSTest)\b/i.exec(text);
+      return m2 ? [["qa-c#", m2[1]]] : [];
+    }
+    return [];
+  }
+  function profileHint(events, current, manifests) {
+    if (current !== "qa-generic" && !STACKS.includes(current)) return null;
+    const signs = Object.fromEntries(STACKS.map((p) => [p, []]));
+    const add = (p, r) => {
+      if (p && signs[p] && !signs[p].some((x) => x.kind === r.kind && x.text === r.text)) signs[p].push(r);
+    };
+    for (const e of events || []) {
+      if (e.kind === "run_tests" || e.kind === "run_other")
+        for (const p of STACKS) if (STACK_RUN[p].test(e.cmd || "")) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+      if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
+    }
+    for (const m of manifests || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
+    if (current !== "qa-generic" && signs[current].length) return null;
+    const ranked = STACKS.filter((p) => signs[p].length).sort((a, b) => signs[b].length - signs[a].length);
+    if (!ranked.length || (ranked[1] && signs[ranked[1]].length === signs[ranked[0]].length)) return null;
+    const best = signs[ranked[0]];
+    if (best.length < 2 && !best.some((r) => r.kind !== "file")) return null;
+    // the manifest and the run first: they say most in a line
+    const order = { manifest: 0, run: 1, file: 2 };
+    return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
+  }
+  // the manifests the host reads in the project's folder (= extension.js), by name or pattern
+  const MANIFEST_NAMES = [
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "Pipfile",
+    "setup.cfg",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+  ];
+
   function transcriptOrigin(text, opts) {
     const t = typeof text === "string" ? text.trimStart() : "";
     if (!t) return { agent: "", project: "" };
@@ -5834,7 +5925,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.156";
+  const ANALYSIS_VERSION = "0.1.157";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -6163,6 +6254,8 @@
     homeless,
     clip,
     transcriptOrigin,
+    profileHint,
+    MANIFEST_NAMES,
     usageOf,
     normPrices,
     usageCost,

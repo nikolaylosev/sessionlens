@@ -35,7 +35,7 @@ const TIMING_EVENTS = ["import", "reanalyze", "background"];
 const USAGE_TASKS = ["segment", "review", "verify", "compress", "skill", "suggest", "skill-update"];
 const checkTask = (t) => (t == null || USAGE_TASKS.includes(t) ? null : "unknown task");
 // dev:event (0.1.141): what a page tells the developer's log (devlog.js); kept only while the log is on
-const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "suggest", "starter", "error"];
+const DEV_KINDS = ["view", "import", "reimport", "analyze", "verdict", "import-verdicts", "skill", "compress", "suggest", "starter", "import-hint", "error"];
 const MAX_DEV_EVENT = 2 * 1024 * 1024;
 const PROFILE_RX = /^[a-z][a-z0-9#-]{0,30}$/;
 
@@ -242,6 +242,9 @@ const VALIDATORS = {
   },
   "save:folder-files": (p) => checkSkillFiles(p.skillName, p.files),
   "write:project": checkProjectWrites,
+  // 0.1.157: the manifests of a session's project folder, for the profile's hint at import (an absolute path, one line)
+  "project:manifests": (p) =>
+    typeof p.dir === "string" && p.dir.length >= 1 && p.dir.length <= 500 && !CONTROL_RX.test(p.dir) ? null : "dir must be a folder's path",
   "open:skill-folder": none,
   "open:transcript": (p) =>
     p.source == null || p.source === "claude" || p.source === "codex" || p.source === "cursor" || p.source === "" ? null : "unknown source",

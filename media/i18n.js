@@ -496,6 +496,13 @@
         "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
       starter_none: "No topic picked.",
       starter_save: "Save…",
+      // the profile's hint at import (0.1.157)
+      guess_msg: "This session looks like {p}, not {cur}: {why}. Import it as {p}? The Profile list stays as it is.",
+      guess_use: "Import as {p}",
+      guess_keep: "Keep {p}",
+      guess_run: "the agent ran {x}",
+      guess_file: "it wrote {x}",
+      guess_manifest: "{x} lists {d}",
       starter_write: "Write to project",
       starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",
       starter_exclude_lbl: "Keep out of git: add SessionLens's own files to .git/info/exclude",

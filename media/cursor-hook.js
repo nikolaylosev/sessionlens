@@ -459,6 +459,13 @@ var require_i18n = __commonJS({
           starter_skill_where: "Save asks for a folder and writes skills/{name}/SKILL.md in it: pick your project's .claude folder (Claude Code and Cursor read it), and its .agents folder for Codex (Cursor reads that one too).",
           starter_none: "No topic picked.",
           starter_save: "Save…",
+          // the profile's hint at import (0.1.157)
+          guess_msg: "This session looks like {p}, not {cur}: {why}. Import it as {p}? The Profile list stays as it is.",
+          guess_use: "Import as {p}",
+          guess_keep: "Keep {p}",
+          guess_run: "the agent ran {x}",
+          guess_file: "it wrote {x}",
+          guess_manifest: "{x} lists {d}",
           starter_write: "Write to project",
           starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",
           starter_exclude_lbl: "Keep out of git: add SessionLens's own files to .git/info/exclude",
@@ -3789,6 +3796,84 @@ var require_lens = __commonJS({
         if (typeof g !== "string" || /[\u0000-\u001f\u007f]/.test(g)) return "";
         return g.replace(/\s+/g, " ").trim().slice(0, GROUP_MAX).trim();
       }
+      const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-robot"];
+      const STACK_RUN = {
+        "qa-ts": /\b(?:playwright\s+test|vitest|jest)\b/,
+        "qa-cypress": /\bcypress\s+(?:run|open)\b/,
+        "qa-detox": /\bdetox\s+test\b/,
+        "qa-python": /\bpytest\b|\bpython3?\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest)\b/,
+        "qa-java": /\b(?:mvnw?|gradlew?)\b[^\n]*\btest\b/,
+        "qa-c#": /\bdotnet\s+test\b/,
+        "qa-robot": /(?:^|[\s;&|(])robot\s+(?!-{1,2}version\b)\S/
+      };
+      const JS_TEST = /\.(?:spec|test|cy)\.[cm]?[jt]sx?$/;
+      function stackOfFile(file, content) {
+        const f = String(file || "").replace(/\\/g, "/"), c = String(content || "");
+        if (/\.robot$/.test(f)) return "qa-robot";
+        if (/(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(f)) return "qa-python";
+        if (/(?:Test|Tests|IT)\.(?:java|kt)$/.test(f)) return "qa-java";
+        if (/Tests?\.cs$/.test(f)) return "qa-c#";
+        if (!/\.[cm]?[jt]sx?$/.test(f)) return null;
+        if (/\.cy\.[cm]?[jt]sx?$/.test(f) || /(?:^|\/)cypress\//.test(f) || /\bcy\.(?:visit|get|contains|request)\s*\(/.test(c)) return "qa-cypress";
+        if (/\bfrom\s+['"]detox['"]|\brequire\(\s*['"]detox['"]\s*\)|\bdevice\.(?:launchApp|reloadReactNative)\b/.test(c)) return "qa-detox";
+        if (JS_TEST.test(f) || /\bfrom\s+['"](?:@playwright\/test|vitest|@jest\/globals)['"]/.test(c)) return "qa-ts";
+        return null;
+      }
+      function manifestSigns(m) {
+        const name = String(m && m.name || ""), text = String(m && m.text || "");
+        if (name === "package.json") {
+          let pkg;
+          try {
+            pkg = JSON.parse(text);
+          } catch {
+            return [];
+          }
+          const deps = /* @__PURE__ */ new Set([...Object.keys(pkg && pkg.dependencies || {}), ...Object.keys(pkg && pkg.devDependencies || {})]);
+          const dep = ["cypress", "detox", "@playwright/test", "playwright", "vitest", "jest"].find((d) => deps.has(d));
+          return dep ? [[dep === "cypress" ? "qa-cypress" : dep === "detox" ? "qa-detox" : "qa-ts", dep]] : [];
+        }
+        if (/^(?:pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.cfg)$/.test(name))
+          return /\brobotframework\b/i.test(text) ? [["qa-robot", "robotframework"]] : /\bpytest\b/.test(text) ? [["qa-python", "pytest"]] : [];
+        if (/^(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(name))
+          return /\b(?:junit|testng)\b/i.test(text) ? [["qa-java", /testng/i.test(text) ? "testng" : "junit"]] : [];
+        if (/\.csproj$/.test(name)) {
+          const m2 = /\b(NUnit|xunit|MSTest)\b/i.exec(text);
+          return m2 ? [["qa-c#", m2[1]]] : [];
+        }
+        return [];
+      }
+      function profileHint(events, current, manifests) {
+        if (current !== "qa-generic" && !STACKS.includes(current)) return null;
+        const signs = Object.fromEntries(STACKS.map((p) => [p, []]));
+        const add = (p, r) => {
+          if (p && signs[p] && !signs[p].some((x) => x.kind === r.kind && x.text === r.text)) signs[p].push(r);
+        };
+        for (const e of events || []) {
+          if (e.kind === "run_tests" || e.kind === "run_other") {
+            for (const p of STACKS) if (STACK_RUN[p].test(e.cmd || "")) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+          }
+          if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
+        }
+        for (const m of manifests || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
+        if (current !== "qa-generic" && signs[current].length) return null;
+        const ranked = STACKS.filter((p) => signs[p].length).sort((a, b) => signs[b].length - signs[a].length);
+        if (!ranked.length || ranked[1] && signs[ranked[1]].length === signs[ranked[0]].length) return null;
+        const best = signs[ranked[0]];
+        if (best.length < 2 && !best.some((r) => r.kind !== "file")) return null;
+        const order = { manifest: 0, run: 1, file: 2 };
+        return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
+      }
+      const MANIFEST_NAMES = [
+        "package.json",
+        "pyproject.toml",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "Pipfile",
+        "setup.cfg",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts"
+      ];
       function transcriptOrigin(text, opts) {
         const t = typeof text === "string" ? text.trimStart() : "";
         if (!t) return { agent: "", project: "" };
@@ -5944,7 +6029,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.156";
+      const ANALYSIS_VERSION = "0.1.157";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -6164,6 +6249,8 @@ var require_lens = __commonJS({
         homeless,
         clip,
         transcriptOrigin,
+        profileHint,
+        MANIFEST_NAMES,
         usageOf,
         normPrices,
         usageCost,

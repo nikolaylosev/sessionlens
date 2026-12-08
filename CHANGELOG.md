@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.157
+
+### Added
+- **A profile's hint at import.** When the session shows no sign of the profile picked and clear signs of another
+  stack (the runner the agent ran, the test files it wrote, and the project's manifests when its folder is open in the
+  window), SessionLens asks before it imports: import it as that profile, keep the one picked, or cancel. The Profile
+  list stays as it is. `qa-api` and `qa-mobile`, chosen across languages, get no such question.
+
 ## 0.1.156
 
 ### Added
