@@ -85,7 +85,7 @@ var require_i18n = __commonJS({
           r_triage: "After a test fails, do not edit it. First three hypotheses: product bug / test bug / spec defect — then wait for a decision.",
           r_scope: "Change only files from the approved plan. Need another file — say so first.",
           r_churn: "More than three edits to one file — stop and explain what is unclear instead of trying again.",
-          r_sleep: "No sleep with a constant and no skip / retry. Wait only via wait_until() from helpers.",
+          r_sleep: "No sleep with a constant and no skip / retry. Wait for a condition, not for a time: the framework's own waiting, or a helper that polls the condition.",
           r_config: "Don't loosen the test runner's config to get green: no more retries, no longer timeouts, no excluded tests. A flaky or slow test is a finding to report.",
           r_snapshot: "Don't update snapshots to make a failing test pass. A snapshot diff is a finding: show it, say whether the change is intended, and update only after the user agrees.",
           r_product_edited: "In a testing task, do not change the product code. A failing test is a finding: report it as a possible product bug and wait — a quiet fix hides it.",
@@ -108,7 +108,7 @@ var require_i18n = __commonJS({
           r_positional_locator: "Do not select by position (.first(), .nth()). Narrow the locator until it matches one element.",
           r_icon_glyph: "Do not locate by an icon font's character (a code such as \\uE9CC, from Unicode's Private Use Area). It says nothing about the element and changes with the icon font. Use the element's accessible name, an aria-label, a title or a test id.",
           r_no_spec: "Don't start without a specification. Ask for requirements or draft them and get them approved.",
-          r_uncovered: "Every spec requirement — at least one test with its ID in the docstring.",
+          r_uncovered: "Every spec requirement — at least one test that names its ID: in the test's title, its docstring or a comment.",
           r_unlinked: "Every test references a requirement ID. No requirement — either a spec defect or a redundant test.",
           r_oos: "Anything marked “out of scope” is not tested in this task.",
           r_ai: "Semantic finding from the model — write the rule from the evidence below.",
@@ -1379,7 +1379,7 @@ var require_checks = __commonJS({
           topic: "specification",
           severity: "high",
           ruleKey: "r_uncovered",
-          good: "every requirement gets a test whose docstring names its ID",
+          good: "every requirement gets a test that names its ID: test('CART-05: removes the item from the cart', …)",
           sources: ["spec"]
         },
         test_without_requirement: {

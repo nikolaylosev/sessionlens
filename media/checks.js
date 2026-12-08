@@ -530,7 +530,7 @@
       topic: "specification",
       severity: "high",
       ruleKey: "r_uncovered",
-      good: "every requirement gets a test whose docstring names its ID",
+      good: "every requirement gets a test that names its ID: test('CART-05: removes the item from the cart', …)",
       sources: ["spec"],
     },
     test_without_requirement: {
