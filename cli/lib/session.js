@@ -43,7 +43,14 @@ function reviewText(raw, o) {
   const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ events: res }];
   if (convs.length > 1) return { reason: `${log} holds ${convs.length} conversations; give the CLI one session per file` };
   const events = convs[0].events || [];
-  if (!events.length) return { reason: `${log}: no steps read; is it a session log of Claude Code, Codex or Cursor?` };
+  if (!events.length)
+    // a log of a known agent with nothing of the agent in it (0.1.159): only commands such as /status, or no answer
+    return {
+      reason:
+        ["codex", "cursor"].includes(Lens.transcriptOrigin(raw).agent) || /"sessionId"\s*:\s*"/.test(raw.slice(0, 200000))
+          ? `${log}: the agent did nothing in this session: it holds only the person's messages or commands such as /status`
+          : `${log}: no steps read; is it a session log of Claude Code, Codex or Cursor?`,
+    };
   if (Lens.subagentsMissing({ events }))
     warn(`${log}: the session started subagents and their files are not next to it (<session>/subagents/); the review misses their steps`);
   const noToolCalls = events.every((e) => e.kind === "user" || e.kind === "message");

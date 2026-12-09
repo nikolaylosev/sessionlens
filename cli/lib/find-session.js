@@ -6,7 +6,8 @@
    - Cursor: ~/.cursor/projects/<the same, without the leading dash>/agent-transcripts/<id>/<id>.jsonl
    - Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl, one folder for all, each naming its cwd on its first line
 
-   latestSession(cwd, home, env) → { file, agent } of the file changed last, or null. sessionFiles(folder): the logs in a folder. */
+   latestSession(cwd, home, env) → { file, agent } of the file changed last, or null; a Claude Code log the agent never
+   answered in is passed over (0.1.159). sessionFiles(folder): the logs in a folder. */
 const fs = require("fs");
 const path = require("path");
 const { claudeProjectRoots, claudeSlug: slug } = require(path.join(require("./media"), "claude-subagents.js"));
@@ -78,13 +79,38 @@ function codex(cwd, home) {
     .filter((f) => codexCwd(f) === cwd);
 }
 
+/* A Claude Code log the agent answered in (0.1.159): one with only the person's commands (/status, /dashboard, a
+   session opened and closed) has no "assistant" record, and --latest took it and stopped with exit 2. Read a part at a
+   time until one is found: the newest log is often the long session in progress. */
+const CHUNK = 1024 * 1024;
+function agentAnswered(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const buf = Buffer.alloc(CHUNK);
+    let tail = "",
+      at = 0,
+      n;
+    while ((n = fs.readSync(fd, buf, 0, CHUNK, at)) > 0) {
+      const text = tail + buf.toString("utf8", 0, n);
+      if (/"type"\s*:\s*"assistant"/.test(text)) return true;
+      tail = text.slice(-64);
+      at += n;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
 function latestSession(cwd, home, env = process.env) {
   const found = [
     ...claude(cwd, home, env).map((file) => ({ file, agent: "Claude Code" })),
     ...cursor(cwd, home).map((file) => ({ file, agent: "Cursor" })),
     ...codex(cwd, home).map((file) => ({ file, agent: "Codex" })),
   ];
-  return found.sort((a, b) => changed(b.file) - changed(a.file))[0] || null;
+  return found.sort((a, b) => changed(b.file) - changed(a.file)).find((x) => x.agent !== "Claude Code" || agentAnswered(x.file)) || null;
 }
 
 /* A folder's logs, in its subfolders too, in order of their paths. A subagent's file is part of its session, and Cursor's

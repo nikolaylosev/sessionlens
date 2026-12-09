@@ -26,15 +26,17 @@ const put = (rel, text = "x\n", when = ++tick) => {
   fs.utimesSync(f, when, when);
   return f;
 };
+// a Claude Code log the agent answered in (0.1.159: --latest passes over one it never answered in)
+const ANSWERED = J({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }) + "\n";
 const rollout = (cwd) => J({ timestamp: "t", type: "session_meta", payload: { id: "1", instructions: "y".repeat(2000), cwd } }) + "\n";
 
 test("the newest of each agent's sessions of this folder; other folders are left out", () => {
   assert.equal(latestSession(CWD, home), null, "nothing yet");
-  const first = put(`.claude/projects/${SLUG}/a.jsonl`);
+  const first = put(`.claude/projects/${SLUG}/a.jsonl`, ANSWERED);
   assert.deepEqual(latestSession(CWD, home), { file: first, agent: "Claude Code" });
-  const second = put(`.claude/projects/${SLUG}/b.jsonl`);
+  const second = put(`.claude/projects/${SLUG}/b.jsonl`, ANSWERED);
   assert.deepEqual(latestSession(CWD, home), { file: second, agent: "Claude Code" }, "the newer of two");
-  put(`.claude/projects/-Users-me-Projects-other/c.jsonl`);
+  put(`.claude/projects/-Users-me-Projects-other/c.jsonl`, ANSWERED);
   put(`.claude/projects/${SLUG}/notes.txt`);
   assert.equal(latestSession(CWD, home).file, second, "another folder's, or no session");
   const cur = put(`.cursor/projects/${SLUG.slice(1)}/agent-transcripts/id1/id1.jsonl`);
@@ -86,12 +88,36 @@ test("sessionlens analyze --latest: the review of that file, which it names; non
   assert.match(neither.err, /expected: sessionlens analyze/);
 });
 
+test("a Claude Code log the agent never answered in is passed over: only /status, or a session opened and closed (0.1.159)", () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), "sl-latest-empty-"));
+  const at = (rel, text, when) => {
+    const f = path.join(h, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, text);
+    fs.utimesSync(f, when, when);
+    return f;
+  };
+  const worked = at(`.claude/projects/${SLUG}/worked.jsonl`, ANSWERED, 1_000_000);
+  // the owner's sessions: a /dashboard and its output, with no answer of the agent
+  const command = [
+    J({ type: "user", sessionId: "s", isMeta: true, message: { role: "user", content: "<local-command-caveat>…</local-command-caveat>" } }),
+    J({ type: "user", sessionId: "s", message: { role: "user", content: "<command-name>/dashboard</command-name>" } }),
+    J({ type: "system", sessionId: "s", subtype: "local_command", content: "<local-command-stdout>4 sessions</local-command-stdout>" }),
+  ].join("\n");
+  at(`.claude/projects/${SLUG}/dashboard.jsonl`, command, 2_000_000);
+  assert.deepEqual(latestSession(CWD, h, {}), { file: worked, agent: "Claude Code" });
+  // an answer far into a long file is found: it is read a part at a time
+  const long = at(`.claude/projects/${SLUG}/long.jsonl`, (command + "\n").repeat(4000) + ANSWERED, 3_000_000);
+  assert.ok(fs.statSync(long).size > 1024 * 1024);
+  assert.equal(latestSession(CWD, h, {}).file, long);
+});
+
 test("Claude Code's sessions in another config: CLAUDE_CONFIG_DIR, ~/.claude-<name> (0.1.147)", () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), "sl-latest-cfg-"));
   const at = (rel, when) => {
     const f = path.join(h, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, "x\n");
+    fs.writeFileSync(f, ANSWERED);
     fs.utimesSync(f, when, when);
     return f;
   };
@@ -107,7 +133,7 @@ test("sessionlens analyze --latest reads CLAUDE_CONFIG_DIR from its environment"
   const h = fs.mkdtempSync(path.join(os.tmpdir(), "sl-latest-env-"));
   const f = path.join(h, "cfg", "projects", SLUG, "s.jsonl");
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, J({ type: "user", message: { role: "user", content: "Write a test" } }) + "\n");
+  fs.writeFileSync(f, J({ type: "user", message: { role: "user", content: "Write a test" } }) + "\n" + ANSWERED);
   let err = "";
   const io = (env) => ({ stdout: { write: () => {} }, stderr: { write: (t) => (err += t) }, env, isTTY: false, cwd: CWD, home: h });
   assert.equal(await run(["analyze", "--latest", "--profile", "qa-ts"], io({})), 2, "not without it");

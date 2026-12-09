@@ -153,7 +153,8 @@ The CLI names the file it took on stderr and in the report. Keep these points in
 
 - Run the command from the folder where the agent worked, because the CLI doesn't find the session from a subfolder.
 - The newest session is the one whose file changed last. If an agent is still working, you get a review of an unfinished
-  session.
+  session. A Claude Code session the agent never answered in, such as one where you only ran `/status` or `/dashboard`,
+  is passed over (0.1.159 and newer).
 - For Codex, the CLI looks only at the 200 newest sessions across all projects. Give the path for an older session.
 - For Claude Code, the CLI looks in `~/.claude/projects`, in the folder `CLAUDE_CONFIG_DIR` names, and in any other
   `~/.claude-<name>/projects` (since 0.1.147), for chats run with their own config.
@@ -790,6 +791,7 @@ The CLI has three exit codes, and it always writes the reason for an error to st
 | `cannot read <file>: no such file` | the path is wrong | check the path and the current folder |
 | `is not a session log` | the file is plain text, such as an error message saved in place of the log (0.1.137 and newer) | check that the agent didn't fail and that the log was written |
 | `no steps read; is it a session log` | the file is empty, or it holds JSON in an unknown format | check that the agent didn't fail and that the log was written |
+| `the agent did nothing in this session` | the session holds only your messages or commands such as `/status`, with no answer of the agent (0.1.159 and newer) | give the session the agent worked in |
 | `holds N conversations` | the file holds several sessions | give one file for each session |
 | `no session of Claude Code, Codex or Cursor found` | `--latest` found no session for this folder | run it from the folder where the agent worked, or give the path |
 | `Unknown option '--latest'` | the version is older than 0.1.136 | update the package, or give the path to the log |

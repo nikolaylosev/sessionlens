@@ -24,6 +24,11 @@
   (`fix_after_fail_without_triage`, `pass_claim_without_run`). The profile hint reads runs the same way, and
   **Import again** is offered to the sessions it changes.
 
+- **`--latest` took a session the agent never answered in.** Opening Claude Code to run only `/status` or
+  `/dashboard` leaves a log with no answer of the agent; when it was the newest, `sessionlens analyze --latest` took it
+  and stopped with exit 2. Such a log is passed over now, and given by its path it says that the agent did nothing in
+  it, not that it may not be a session log.
+
 ### Changed
 - **`peeked_at_src_before_plan` in a session with no plan.** With no plan, every read of product code in the whole
   session was a High finding, also in research you asked for ("investigate", "read-only") and in a subagent's
