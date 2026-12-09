@@ -2350,6 +2350,14 @@ function applyDevLog(why) {
     const removed = dev.log.clean();
     dev.log.write("start", devStartInfo(context, why, removed));
     host.log(`dev log: on, ${dev.log.file()}`);
+    /* at the start of a window the store is not open yet, and the start line has sessions: null (22 of 25 in the
+       owner's log): their count follows once it is (0.1.159) */
+    if (!host.storeOpen)
+      Promise.resolve(host.ready)
+        .then(() => {
+          if (dev.log && host.storeOpen) dev.log.write("store", { sessions: host.store.list().length });
+        })
+        .catch(() => {});
   } else if (!on && dev.log) {
     host.log("dev log: off");
     dev.log.write("stop", { why });
