@@ -298,12 +298,27 @@ test("Open today's log opens the file in the editor", async () => {
 
 test("the setting on at the start of a window, and changed by hand; a setting that cannot be written keeps this window's pick", async () => {
   const home = tmp("sl-devhome-");
-  const host = bootHost({ vscode: { config: { global: { "sessionlens.devLog": true } } }, beforeActivate: (ext) => ext._test.setDevHome(() => home) });
+  const FX = makeFixture({ n: 2, bytes: 8 * 1024, seed: 9 });
+  const host = bootHost({
+    globalState: JSON.parse(JSON.stringify(Object.assign({ sessions: FX.sessions }, FX.storage))),
+    vscode: { config: { global: { "sessionlens.devLog": true } } },
+    beforeActivate: (ext) => ext._test.setDevHome(() => home),
+  });
   const d = host.ext._test.dev();
   assert.ok(d.log, "on from the start");
+  // the migrations run, then the store opens: wait for its line
+  for (let i = 0; i < 100 && !(await d.log.flush(), lines(d.log.file())).some((l) => l.kind === "store"); i++) await new Promise((r) => setTimeout(r, 20));
   await d.log.flush();
   const file = d.log.file();
   assert.equal(lines(file)[0].why, "start of the window");
+  assert.equal(lines(file)[0].sessions, null, "the store is not open yet");
+  // their count once it is (0.1.159)
+  assert.deepEqual(
+    lines(file)
+      .filter((l) => l.kind === "store")
+      .map((l) => l.sessions),
+    [2],
+  );
   const log = d.log;
   host.setConfig("sessionlens.devLog", false);
   assert.equal(d.log, null);

@@ -29,6 +29,9 @@
   and stopped with exit 2. Such a log is passed over now, and given by its path it says that the agent did nothing in
   it, not that it may not be a session log.
 
+- **The dev log's count of sessions at the start of a window.** The start line was written before the store opened,
+  so it said `sessions: null` (22 of 25 starts in one log). A `store` line with the count follows once it is open.
+
 ### Changed
 - **`peeked_at_src_before_plan` in a session with no plan.** With no plan, every read of product code in the whole
   session was a High finding, also in research you asked for ("investigate", "read-only") and in a subagent's
