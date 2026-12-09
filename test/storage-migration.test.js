@@ -43,7 +43,7 @@ test("migration: every session moves to a file unchanged; the old key goes; the 
     assert.equal(r.rev, 1);
     assert.equal(r.meta.order, ids.indexOf(id) + 1, "import order kept");
   }
-  assert.ok(h.calls.output.some((l) => /migration: 5 session\(s\)/.test(l)));
+  assert.ok(h.calls.output.some((l) => /migration: 5 sessions, /.test(l)));
 });
 
 test("migration: a second start does nothing", async () => {

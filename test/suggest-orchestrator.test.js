@@ -369,7 +369,7 @@ test("suggestions that come after Mark reviewed: kept, and the person is told on
     h.calls.info.filter((m) => /came after you marked it reviewed/.test(m)),
     ['SessionLens: the orchestrator\'s suggestions for "late" came after you marked it reviewed'],
   );
-  assert.ok(h.calls.output.some((l) => /suggestions for 1 finding\(s\) of "late" .*, after it was marked reviewed$/.test(l)));
+  assert.ok(h.calls.output.some((l) => /suggestions for 1 finding of "late" .*, after it was marked reviewed$/.test(l)));
   got = await sb.window.__slSessionGet(made.id);
   assert.deepEqual(
     got.session.suggest.items[pk].variants.map((v) => v.v),
