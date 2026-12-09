@@ -3869,8 +3869,11 @@ var require_lens = __commonJS({
         };
         for (const e of events || []) {
           if (e.kind === "run_tests" || e.kind === "run_other") {
-            const parts = runParts(e.cmd || "").filter((x) => !SEARCH_PART.test(x));
-            for (const p of STACKS) if (parts.some((x) => STACK_RUN[p].test(x))) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+            const parts = runParts(e.cmd || "").filter((x) => !SEARCH_PART.test(x) && !NOT_A_RUN.test(x) && !LIST_ONLY.test(x));
+            for (const p of STACKS) {
+              const part = parts.find((x) => STACK_RUN[p].test(x));
+              if (part) add(p, { kind: "run", text: part.replace(/\s+/g, " ").trim().slice(0, 80) });
+            }
           }
           if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
         }

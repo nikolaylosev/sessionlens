@@ -32,6 +32,10 @@
 - **The dev log's count of sessions at the start of a window.** The start line was written before the store opened,
   so it said `sessions: null` (22 of 25 starts in one log). A `store` line with the count follows once it is open.
 
+- **The profile hint's reasons.** A reason quoted the whole command, with its variables, paths and line breaks (on
+  stderr the line broke in two), and installing a package (`uv pip install pytest`) or listing the tests counted as a
+  run. It now quotes the part that ran the tests, on one line, and leaves installs and lists out, as a test run does.
+
 ### Changed
 - **`peeked_at_src_before_plan` in a session with no plan.** With no plan, every read of product code in the whole
   session was a High finding, also in research you asked for ("investigate", "read-only") and in a subagent's
