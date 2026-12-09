@@ -1149,9 +1149,24 @@
     parts.push(text.slice(from));
     return parts;
   }
+  /* A runner's name as a word of its own (0.1.159). Before it: the start, a space, / (venv/bin/pytest), a quote, ( = `
+     or : (detox:e2e:test). After it: the end, a space, a quote, : (npm run test:e2e), ) or `; - after a name with a
+     space in it (npm run test-e2e, make test-all); .jar .bat .cmd .exe .ps1 .sh (karate.jar, gradlew.bat). Inside a word
+     it runs nothing: rm -rf $TMP/pytest-of-$USER, cat pytest.ini, .pytest_cache, jest.config.js, vitest.config.ts. */
+  const runnerIn = (part, p) => {
+    for (let i = part.indexOf(p); i >= 0; i = part.indexOf(p, i + 1)) {
+      const before = i ? part[i - 1] : " ",
+        rest = part.slice(i + p.length),
+        after = rest[0] || " ";
+      const startOk = /[\s/"'(=`:]/.test(before) || /^[\s-]/.test(p);
+      const endOk = /[\s"':)`]/.test(after) || /\s$/.test(p) || (after === "-" && /\s/.test(p)) || /^\.(?:jar|bat|cmd|exe|ps1|sh)\b/.test(rest);
+      if (startOk && endOk) return true;
+    }
+    return false;
+  };
   function isTestRun(cmd, cfg) {
     return runParts(cmd).some(
-      (part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part),
+      (part) => cfg.test_runner_patterns.some((p) => runnerIn(part, p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part),
     );
   }
   // how a command was read before 0.1.159 (IMPORT_GEN 31): a runner's name anywhere in a part, here-documents too

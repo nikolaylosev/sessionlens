@@ -22,7 +22,9 @@
   result. A claim that tests pass after it counted as after a run, and a real `node --test` later in the same command
   could lose its result. On a real project's sessions 630 such "runs" are gone, and some findings they hid appear
   (`fix_after_fail_without_triage`, `pass_claim_without_run`). The profile hint reads runs the same way, and
-  **Import again** is offered to the sessions it changes.
+  **Import again** is offered to the sessions it changes. A runner's name inside a word is no run either:
+  `rm -rf …/pytest-of-$USER`, `touch pytest.ini`, `.pytest_cache`, `jest.config.js`; a path to the runner
+  (`.venv/bin/pytest`), `npm run test:e2e`, `gradlew.bat` and `karate.jar` still are.
 
 - **`--latest` took a session the agent never answered in.** Opening Claude Code to run only `/status` or
   `/dashboard` leaves a log with no answer of the agent; when it was the newest, `sessionlens analyze --latest` took it

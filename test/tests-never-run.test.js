@@ -214,3 +214,25 @@ test("a session imported before 0.1.159 with a runner named in a search asks to 
   assert.equal(Lens.needsReimport(s('pgrep -fl "playwright test"', { importGen: Lens.IMPORT_GEN })), false, "imported again");
   assert.equal(Lens.needsReimport(s("cat > notes.md <<'EOF'\nRun npx playwright test.\nEOF")), true, "a here-document");
 });
+
+/* 0.1.159: the runner's name as a word of its own. In the owner's pm-mvp-kit sessions `rm -rf $(python3 -c "…")/pytest-of-$USER`
+   was a pytest run nine times; `cat pytest.ini`, `.pytest_cache` and jest.config.js are no runs either. */
+test("a runner's name inside a word is no run: pytest-of-…, pytest.ini, .pytest_cache, jest.config.js (0.1.159)", () => {
+  const runs = (p, cmd) => Lens.importAny(transcript([["bash", cmd, ""]]), Lens.profile(p)).filter((e) => e.kind === "run_tests").length;
+  for (const cmd of [
+    'rm -rf $(python3 -c "import tempfile;print(tempfile.gettempdir())")/pytest-of-$USER',
+    "touch pytest.ini",
+    "rm -rf .pytest_cache",
+    "du -sh /tmp/pytest-of-me",
+  ])
+    assert.equal(runs("qa-python", cmd), 0, cmd);
+  for (const cmd of ["code jest.config.js", "rm vitest.config.ts", "npx tsc -p tsconfig.jest.json"]) assert.equal(runs("qa-ts", cmd), 0, cmd);
+  // still runs: a path to the runner, a script named after test, a runner with its file ending
+  for (const cmd of ["backend/.venv/bin/pytest -q", "uv run pytest -q -x", "python3 -m pytest", "PYTHONPATH=. pytest tests/test_a.py"])
+    assert.equal(runs("qa-python", cmd), 1, cmd);
+  for (const cmd of ["npm run test:e2e", "npm run test-e2e", "yarn test", "npx jest --ci", "node_modules/.bin/vitest run", "npx playwright test"])
+    assert.equal(runs("qa-ts", cmd), 1, cmd);
+  assert.equal(runs("qa-java", "./gradlew.bat test"), 1);
+  assert.equal(runs("qa-java", "mvn test-compile && mvn test"), 1);
+  assert.equal(runs("qa-detox", "npm run detox:e2e:test"), 1);
+});
