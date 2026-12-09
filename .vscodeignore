@@ -29,6 +29,8 @@ CLAUDE.md
 # local notes: see .gitignore (vsce reads only this file)
 local/**
 .cursor/**
+# Claude Code's own settings of this folder (settings.local.json appears when a person allows a tool here)
+.claude/**
 .codeexplorer/**
 SessionLens-TODO.md
 SMOKE.md
