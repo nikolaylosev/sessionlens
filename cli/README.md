@@ -62,7 +62,7 @@ Give it one session per file.
 | Option | What it does |
 |---|---|
 | `--latest` | Instead of a log: the newest session of Claude Code, Codex or Cursor that worked in this folder. |
-| `--profile <name>` | Required. The kind of project: `qa-ts` (Playwright), `qa-cypress`, `qa-detox`, `qa-python`, `qa-java`, `qa-c#`, `qa-api`, `qa-mobile`, `qa-robot`, `qa-generic`. It picks the checks and the lint engine. |
+| `--profile <name>` | Required. The kind of project: `qa-ts` (Playwright), `qa-cypress`, `qa-detox`, `qa-python`, `qa-java`, `qa-c#`, `qa-api`, `qa-mobile`, `qa-robot`, `qa-generic`. It picks the checks and the lint engine. When the session looks like another stack, a line on stderr says so (0.1.159); the review goes on with the profile given. |
 | `--spec <file>` | The specification the tests should cover. With it, SessionLens checks which requirements have a test. |
 | `--rules <file>` | A `rules.json` exported from the Rules tab of the extension: your team's severities and switched-off checks. |
 | `--verdicts <path>` | Your reviewers' verdicts: a `verdicts.json` exported from the Calibration tab of the extension, or a folder of them. Can be given several times. See [Calibration](#calibration). |

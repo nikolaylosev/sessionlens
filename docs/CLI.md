@@ -180,6 +180,17 @@ of your tests. There's no settings file, so you give the profile in every comman
 If your project uses several languages, choose the profile for the language of the tests, not the language of the app.
 `qa-generic` has few checks, so use it only when no other profile fits.
 
+Since 0.1.159 the CLI says so when a session looks like another stack: no sign of the profile you gave, and clear signs
+of another one (the runner the agent ran, the test files it wrote, and the project's manifests such as `package.json`
+or `pyproject.toml` when the session's folder is the one you run the CLI in, or inside it). It prints one line on
+stderr and goes on with the profile you gave; the report, `--json` and the exit code are as before:
+
+```
+sessionlens: agent.jsonl: this session looks like qa-python, not qa-ts: the agent ran pytest -q tests/. If it is, run it again with --profile qa-python
+```
+
+`qa-api` and `qa-mobile` cover several languages, so they get no such line, as in the editor's panel.
+
 ## Options
 
 Only `--profile` is required, and you can add the other options when you need them.

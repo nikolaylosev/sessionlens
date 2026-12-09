@@ -2,6 +2,12 @@
 
 ## 0.1.159
 
+### Added
+- **The CLI says when a session looks like another stack.** As the panel asks at import (0.1.157), `sessionlens
+  analyze` prints one line on stderr when the session shows no sign of the profile given and clear signs of another
+  one: the runner the agent ran, the test files it wrote, and the project's manifests when the session's folder is the
+  one the CLI runs in. The review goes on with the profile given; the report and the exit code do not change.
+
 ### Fixed
 - **The badge of the editor's problems after a delete.** Deleting a session or clearing all of them did not count the
   problems again, so the badge kept the gone session's number until the diagnostics changed. Now it counts the newest

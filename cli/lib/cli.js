@@ -21,7 +21,7 @@ const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
-const { reviewText, ciContext } = require("./session");
+const { reviewText, ciContext, profileHintLine } = require("./session");
 const Preset = require("./preset");
 
 const FAIL_ON = { none: [], red: ["red"], yellow: ["red", "yellow"] };
@@ -212,6 +212,9 @@ async function run(argv, io) {
     });
     if (r.reason) return r;
     const { s, subagents, noToolCalls } = r;
+    // the profile given does not fit the session: said, the review goes on with it (0.1.159)
+    const hint = profileHintLine(r.text, s.events, cfg.profile, cwd);
+    if (hint) io.stderr.write(`sessionlens: ${log}: ${hint}\n`);
     return { s, opts: { ...base, file: log, subagents, noToolCalls } };
   };
 
