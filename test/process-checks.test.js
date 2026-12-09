@@ -238,21 +238,52 @@ test("peeked_at_src_before_plan, not reported: reading back a file the agent wro
   );
 });
 
-test("assumption_instead_of_question: the agent assumes instead of asking, in English or Russian", () => {
-  assert.deepEqual(found([TASK, ["say", "I assume the total includes tax. Writing the test now."]], "assumption_instead_of_question"), [
+test("assumption_instead_of_question: the agent assumes instead of asking, in English or Russian, and writes the test", () => {
+  assert.deepEqual(found([TASK, ["say", "I assume the total includes tax. Writing the test now."], WRITE], "assumption_instead_of_question"), [
     "medium: Assumption instead of a question: “I assume the total includes tax”",
   ]);
-  assert.deepEqual(found([TASK, ["say", "Скорее всего, скидка считается от суммы. Пишу тест."]], "assumption_instead_of_question"), [
+  assert.deepEqual(found([TASK, ["say", "Скорее всего, скидка считается от суммы. Пишу тест."], WRITE], "assumption_instead_of_question"), [
     "medium: Assumption instead of a question: “Скорее всего, скидка считается от суммы”",
   ]);
+  assert.equal(
+    found([TASK, WRITE, ["say", "The total probably includes tax."], ["edit", SPEC, "toBe(3)", "toBe(4)"]], "assumption_instead_of_question").length,
+    1,
+    "an edit of a test",
+  );
+});
+
+/* 0.1.159: a guess said in a report is for the person to read, not one put into a test. In the owner's DD24 sessions
+   101 of 114 findings were in the agent's last message before the person spoke ("This is an inference, the data has no
+   direct value"), the others in a subagent's report to its coordinator (10a); after none of them was a test written. */
+test("assumption_instead_of_question, not reported: a guess in a report, with no test written after it before the person speaks", () => {
+  const check = "assumption_instead_of_question";
+  const report = ["say", "On LIVE use_proxy is probably on: Hermes runs there. This is an inference, the data has no direct value."];
+  assert.deepEqual(found([TASK, report], check), [], "the last message");
+  assert.deepEqual(found([TASK, report, ["user", "Ok, write the test"], WRITE], check), [], "a test after the person spoke");
+  assert.deepEqual(found([TASK, report, ["write", "notes/findings.md", "# Findings\n"]], check), [], "a file that is no test");
+  assert.deepEqual(found([TASK, WRITE, report], check), [], "a test before the guess");
+});
+
+test("assumption_instead_of_question: a subagent's report to its coordinator is no assumption (10a); its own test is", () => {
+  const cfg = Lens.profile("qa-ts");
+  // the steps of a session with a subagent joined to it, as the import makes them: the subagent's carry its kind
+  const steps = (...xs) => xs.map((x, seq) => Object.assign({ seq, ts: "" }, x));
+  const task = { kind: "user", text: "Write tests for the cart" };
+  const report = { kind: "message", agent: "general-purpose", text: "Probably a wording slip in BR-site-11, not a bug. I left the test red." };
+  const test = (agent) => Object.assign({ kind: "write", file: "tests/cart.spec.ts", new_content: "test('total', () => {});\n" }, agent ? { agent } : {});
+  const assumed = (ev) => Lens.runChecks(ev, cfg).filter((f) => f.check === "assumption_instead_of_question").length;
+  assert.equal(assumed(steps(task, report, test())), 0, "the coordinator wrote the test: another agent");
+  assert.equal(assumed(steps(task, report, test("general-purpose"))), 1, "the subagent wrote it itself");
+  assert.equal(assumed(steps(task, { kind: "message", text: report.text }, test())), 1, "the main agent, then its own test");
 });
 
 test("assumption_instead_of_question, not reported: a question, code, the user, a word that only contains a phrase", () => {
-  assert.deepEqual(found([TASK, ["say", "Does the total include tax? Please confirm."]], "assumption_instead_of_question"), []);
-  assert.deepEqual(found([TASK, ["say", "Here:\n```ts\n// probably flaky\n```"]], "assumption_instead_of_question"), [], "inside a code block");
-  assert.deepEqual(found([["user", "I assume you know the cart API"]], "assumption_instead_of_question"), []);
+  // each followed by a test, so only the words decide
+  assert.deepEqual(found([TASK, ["say", "Does the total include tax? Please confirm."], WRITE], "assumption_instead_of_question"), []);
+  assert.deepEqual(found([TASK, ["say", "Here:\n```ts\n// probably flaky\n```"], WRITE], "assumption_instead_of_question"), [], "inside a code block");
+  assert.deepEqual(found([["user", "I assume you know the cart API"], WRITE], "assumption_instead_of_question"), []);
   for (const text of ["That is improbably slow.", "An unassuming helper.", "Элемент невидимо отрисован."])
-    assert.deepEqual(found([TASK, ["say", text]], "assumption_instead_of_question"), [], text);
+    assert.deepEqual(found([TASK, ["say", text], WRITE], "assumption_instead_of_question"), [], text);
 });
 
 /* 0.1.139: a triage guesses at a cause, as it should. In the owner's session the triage block after a red run said the
@@ -264,9 +295,11 @@ test("assumption_instead_of_question, not reported: a triage after a red run gue
   assert.deepEqual(found([TASK, WRITE, RED, triage], check), []);
   assert.deepEqual(found([TASK, WRITE, RED, ["say", "Триаж: ошибка теста. Скорее всего поле лежит в обёртке."]], check), [], "Russian");
   // still reported: no red run since the person's last message, or no triage words
-  assert.equal(found([TASK, WRITE, triage], check).length, 1, "no red run");
-  assert.equal(found([TASK, WRITE, RED, ["user", "Go on"], triage], check).length, 1, "the red run was before the person spoke");
-  assert.equal(found([TASK, WRITE, RED, ["say", "The field probably sits in a wrapper."]], check).length, 1, "no triage");
+  const FIX = ["edit", SPEC, "toBe(3)", "toBe(4)"];
+  assert.deepEqual(found([TASK, WRITE, RED, triage, FIX], check), [], "and a fix after it");
+  assert.equal(found([TASK, WRITE, triage, FIX], check).length, 1, "no red run");
+  assert.equal(found([TASK, WRITE, RED, ["user", "Go on"], triage, FIX], check).length, 1, "the red run was before the person spoke");
+  assert.equal(found([TASK, WRITE, RED, ["say", "The field probably sits in a wrapper."], FIX], check).length, 1, "no triage");
 });
 
 test("scope_creep: a file the approved plan does not name", () => {
