@@ -715,6 +715,8 @@ function wireMessages(
         devWrite("delete", gone && gone.session ? devSessionRef(gone.session) : { session: msg.payload.id });
         if (gone && gone.session) writeInboxResult(gone.session, false, "deleted");
         reply({ ok: true });
+        // the badge counts the newest session there is (0.1.159: it kept a deleted one's); no editor change to wait for
+        if (diag.sub) scheduleDiagnostics(0);
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "session", sessionId: msg.payload.id, meta: null });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -728,6 +730,7 @@ function wireMessages(
         devWrite("clear", { sessions: all, fromOrchestrator: gone.length });
         for (const g of gone) if (g && g.session) writeInboxResult(g.session, false, "deleted");
         reply({ ok: true });
+        if (diag.sub) scheduleDiagnostics(0);
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "index" });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -2165,7 +2168,7 @@ async function projectManifests(dir) {
 }
 
 const PRESET_SCHEME = "sessionlens-preset";
-const PRESET_HASHES = "presetWrites"; // globalState: { "<folder>|<path>": the hash of what SessionLens last wrote there }
+const PRESET_HASHES = "presetWrites"; // globalState: { "<folder>|<path>": the hashes of what SessionLens last wrote there }
 const presetProposed = new Map(); // a diff's right side (and an empty left one), by its URI
 let presetSeq = 0;
 async function readText(uri) {
@@ -2231,7 +2234,7 @@ async function writeToProject(context, payload) {
     }
     if (!(await vscode.workspace.applyEdit(edit))) return { error: t("SessionLens: the editor did not take the change") };
     for (const x of plan) {
-      if (x.mode === "file") hashes[x.key] = PresetWrite.sha8(x.text);
+      if (x.mode === "file") hashes[x.key] = PresetWrite.storedAfter(hashes[x.key], x.text);
       await vscode.window.showTextDocument(x.uri, { preview: false });
     }
     await context.globalState.update(PRESET_HASHES, hashes);

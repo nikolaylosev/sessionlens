@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.159
+
+### Fixed
+- **The badge of the editor's problems after a delete.** Deleting a session or clearing all of them did not count the
+  problems again, so the badge kept the gone session's number until the diagnostics changed. Now it counts the newest
+  session left at once, and goes away when there is none.
+- **Write to project after a file was closed unsaved.** The next write said the file had text SessionLens did not
+  write, though it had only what SessionLens wrote before (or nothing, for a new file). SessionLens now remembers its
+  last few writes of a file, and an empty file counts as no text.
+
 ## 0.1.158
 
 ### Added

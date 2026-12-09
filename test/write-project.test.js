@@ -42,6 +42,23 @@ test("a file of its own: new, as written last, changed by hand since, or there b
   assert.equal(PW.fileText("y\n", "y", undefined).edited, false, "there before, the same text");
 });
 
+test("a file of its own closed without saving: what SessionLens wrote before, or empty, is not text by hand", () => {
+  // written x and saved, then y and closed unsaved: the file still has x, the newest hash is y's
+  const stored = PW.storedAfter(PW.storedAfter(undefined, "x\n"), "y\n");
+  assert.deepEqual(stored, [PW.sha8("x\n"), PW.sha8("y\n")]);
+  assert.equal(PW.fileText("x\n", "z", stored).edited, false, "an older write");
+  assert.equal(PW.fileText("x, edited\n", "z", stored).edited, true, "still seen");
+  // a new file the person closed unsaved: the editor made it, empty, on disk
+  assert.equal(PW.fileText("", "z", stored).edited, false);
+  assert.equal(PW.fileText(" \n", "z", undefined).edited, false);
+  assert.equal(PW.fileText("x\n", "z", PW.sha8("x\n")).edited, false, "one hash, as 0.1.155 kept it");
+  // a text written again moves to the end; only the last ones stay
+  assert.deepEqual(PW.storedAfter(stored, "x\n"), [PW.sha8("y\n"), PW.sha8("x\n")]);
+  const many = ["1", "2", "3", "4", "5", "6"].reduce((h, t) => PW.storedAfter(h, t), undefined);
+  assert.equal(many.length, PW.KEEP_HASHES);
+  assert.deepEqual([many[0], many.at(-1)], [PW.sha8("2"), PW.sha8("6")]);
+});
+
 test("line ends do not count: a file saved with CRLF (a new file on Windows, a person's AGENTS.md) is the same text", () => {
   const written = PW.blockText("# Ours\n", "# Rules\n\n- one").text;
   const crlf = written.replace(/\n/g, "\r\n");
@@ -151,7 +168,7 @@ test("host: Write makes one unsaved edit, opens the files, and remembers what it
   assert.equal(fs.existsSync(path.join(project, ".claude")), false, "the editor writes, when the person saves");
   const hashes = context.globalState.get("presetWrites");
   assert.deepEqual(Object.keys(hashes), [project + "|.claude/rules/sessionlens.md"], "a block keeps its hash in its marker");
-  assert.equal(hashes[project + "|.claude/rules/sessionlens.md"], PW.sha8("# Rules\n\n- keep red tests\n"));
+  assert.deepEqual(hashes[project + "|.claude/rules/sessionlens.md"], [PW.sha8("# Rules\n\n- keep red tests\n")]);
 });
 
 test("host: text SessionLens did not write is named before anything is written", async () => {
@@ -164,6 +181,22 @@ test("host: text SessionLens did not write is named before anything is written",
   );
   assert.equal(calls.commands.find((c) => c[0] === "vscode.diff")[1].fsPath, path.join(project, file), "the diff starts from the file as it is");
   assert.deepEqual(calls.edits, []);
+});
+
+test("host: a write the person closed without saving is not named as text by hand the next time", async () => {
+  // the first write made the file: the editor leaves it empty on disk when the person closes it unsaved
+  const { wv, calls, project } = await boot({ vscode: { infoAnswer: "Write" } });
+  assert.equal((await wv.send("write:project", { files: rule() })).ok, true);
+  const file = path.join(project, ".claude", "rules", "sessionlens.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "");
+  assert.equal((await wv.send("write:project", { files: rule("# Rules\n\n- two") })).ok, true);
+  // saved now, then written again and closed unsaved: the file keeps the older write
+  fs.writeFileSync(file, "# Rules\n\n- two\n");
+  assert.equal((await wv.send("write:project", { files: rule("# Rules\n\n- three") })).ok, true);
+  assert.equal((await wv.send("write:project", { files: rule("# Rules\n\n- four") })).ok, true);
+  assert.deepEqual(calls.warning, [], "no false warning");
+  assert.equal(calls.info.length, 4);
 });
 
 test("host: a file saved with CRLF is the same text: nothing to write, no warning", async () => {
