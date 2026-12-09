@@ -145,6 +145,8 @@ function countLabel(n, kind) {
 /* The date is the one the Sessions tree groups by (0.1.124): when the agent ran the session, or when it was imported for
    a transcript with no times, as the local day. Until 0.1.124 it was the import's, so a session imported today that ran
    last week sat under "Earlier" with today's date. */
+// "1 session", "2 sessions": a count in the host's log (0.1.159; it said "session(s)")
+const counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function describeSession(s) {
   const n = s.findingsCount || 0,
     done = s.verdictsCount || 0;
@@ -545,7 +547,7 @@ async function migrateSessions(context, store) {
         );
       else await work(null);
       log(
-        `migration: ${moved} session(s), ${Math.round(bytes / 1024)} KB, moved from globalState to ${store.dir} in ${Date.now() - t0} ms` +
+        `migration: ${counted(moved, "session")}, ${Math.round(bytes / 1024)} KB, moved from globalState to ${store.dir} in ${Date.now() - t0} ms` +
           (skipped ? `; ${skipped} skipped` : ""),
       );
     }
@@ -1021,11 +1023,11 @@ async function readTranscriptText(uri) {
   } else {
     // a Claude Code session's subagents are in <session>/subagents/ next to its file (0.1.127)
     const subs = uri.scheme === "file" ? claudeSubagents(uri.fsPath) : [];
-    if (subs.length) host.log(`claude: ${subs.length} subagent transcript(s) added to ${path.basename(uri.fsPath)}`);
+    if (subs.length) host.log(`claude: ${counted(subs.length, "subagent transcript")} added to ${path.basename(uri.fsPath)}`);
     const joined = subs.length ? Lens.joinSubagents(text, subs) : text;
     // the whole of a document's output that Claude Code saved to <session>/tool-results/ (0.1.142)
     const outs = uri.scheme === "file" ? claudeOutputs(uri.fsPath, Lens.persistedWanted(joined)) : [];
-    if (outs.length) host.log(`claude: ${outs.length} saved command output(s) added to ${path.basename(uri.fsPath)}`);
+    if (outs.length) host.log(`claude: ${counted(outs.length, "saved command output")} added to ${path.basename(uri.fsPath)}`);
     return { name: path.basename(uri.fsPath), text: outs.length ? Lens.joinOutputs(joined, outs) : joined };
   }
 }
@@ -1962,7 +1964,7 @@ function maintainCursorHook(context) {
     const home = cursorHome();
     if (CursorHooks.refresh({ home, hookSource: hookSource(context), exe: process.execPath })) host.log("cursor hook: updated to this version");
     const gone = CursorHooks.cleanLogs({ home });
-    if (gone) host.log(`cursor hook: ${gone} log(s) older than ${CursorHooks.LOG_DAYS} days removed`);
+    if (gone) host.log(`cursor hook: ${counted(gone, "log")} older than ${CursorHooks.LOG_DAYS} days removed`);
   } catch (e) {
     host.log("cursor hook: " + String((e && e.message) || e));
   }
@@ -2595,7 +2597,7 @@ async function takeSuggestions(why) {
     }
     fs.rmSync(w.file, { force: true });
     const name = (host.store.meta(id) || {}).name || id;
-    host.log(`inbox: the orchestrator's suggestions for ${n} finding(s) of "${name}" (${why})${reviewed ? ", after it was marked reviewed" : ""}`);
+    host.log(`inbox: the orchestrator's suggestions for ${counted(n, "finding")} of "${name}" (${why})${reviewed ? ", after it was marked reviewed" : ""}`);
     /* 0.1.152: they came after the person marked the session reviewed, so the person decided without them (the owner's
        DD24 of 07.12: two sessions of three). Said once, with Open: the verdicts may be worth a second look. */
     if (reviewed && named)
@@ -2779,7 +2781,7 @@ function activate(context) {
   });
   try {
     const gone = host.usage.clean();
-    if (gone) host.log(`token counts: ${gone} month(s) older than ${KEEP_MONTHS} removed`);
+    if (gone) host.log(`token counts: ${counted(gone, "month")} older than ${KEEP_MONTHS} removed`);
   } catch {
     /* the next start tries again */
   }

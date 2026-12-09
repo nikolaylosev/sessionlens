@@ -281,7 +281,9 @@ async function mcp(o, given, rest, io, fail) {
   if (team.error) return fail(team.error);
   const { overrides, calib } = team;
   const { serve } = require("./mcp");
-  const from = calib ? `${calib.verdicts} verdicts from ${calib.files} file(s)` : "calibrated by ~/.sessionlens/verdicts/ when it exists";
+  const from = calib
+    ? `${calib.verdicts} ${calib.verdicts === 1 ? "verdict" : "verdicts"} from ${calib.files} ${calib.files === 1 ? "file" : "files"}`
+    : "calibrated by ~/.sessionlens/verdicts/ when it exists";
   io.stderr.write(`sessionlens: MCP server on stdio, ${from}\n`);
   return serve(io, { profile: o.profile, overrides, calib, version: Lens.ANALYSIS_VERSION });
 }
