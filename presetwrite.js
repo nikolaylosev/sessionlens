@@ -39,13 +39,22 @@ function blockText(current, content, id = BLOCK_ID) {
   return { text: (cur.trim() ? cur.replace(/\s*$/, "") + "\n\n" : "") + block + "\n", edited: false };
 }
 
-/* A file of its own: its whole text. stored: the hash of what SessionLens last wrote there, or none. → { text,
-   edited: the file has text SessionLens did not write (changed by hand since, or there before) } */
+/* A file of its own: its whole text. stored: the hashes of what SessionLens wrote there, the last ones (or one, as
+   0.1.155 kept it), or none. → { text, edited: the file has text SessionLens did not write (changed by hand since, or
+   there before) }
+   Any of the last ones, not only the newest (0.1.159): a write is an unsaved edit, so a person who closed the file
+   without saving keeps what SessionLens wrote before, and a new file stays empty on disk. Neither is text by hand. */
+const KEEP_HASHES = 5;
 function fileText(current, content, stored) {
   const text = body(content);
-  if (current == null) return { text, edited: false };
+  if (current == null || !String(current).trim()) return { text, edited: false };
   const now = sha8(current);
-  return { text, edited: stored ? now !== stored : now !== sha8(text) };
+  return { text, edited: now !== sha8(text) && ![].concat(stored || []).includes(now) };
+}
+// the hashes to keep after a write of text: it last, the ones before it after it in time, up to KEEP_HASHES
+function storedAfter(stored, text) {
+  const h = sha8(text);
+  return [...[].concat(stored || []).filter((x) => x !== h), h].slice(-KEEP_HASHES);
 }
 
 /* .git/info/exclude with a line for each path that is not there yet (a skill: its folder). → { text, added } */
@@ -57,4 +66,4 @@ function excludeText(current, paths) {
   return { text: (cur && !cur.endsWith("\n") ? cur + "\n" : cur) + lines.join("\n") + "\n", added: lines };
 }
 
-module.exports = { FILE_RX, BLOCK_RX, BLOCK_ID, sha8, same, blockText, fileText, excludeText };
+module.exports = { FILE_RX, BLOCK_RX, BLOCK_ID, KEEP_HASHES, sha8, same, blockText, fileText, storedAfter, excludeText };

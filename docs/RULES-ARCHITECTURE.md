@@ -1159,7 +1159,8 @@ The payload no longer carries `lang` (unused by the host since v0.1.103).
 
 **`diag:topics` (since 0.1.158, Phase 12 step F).** No payload: the host's last count of the editor's diagnostics
 (`null` while `sessionlens.watchDiagnostics` is off). The host counts by itself, from `vscode.languages` (3 s after the
-diagnostics change, and when a session is imported): in the newest imported session (not the demo), the test files the
+diagnostics change, when a session is imported, and at once when one is deleted or all are cleared): in the newest
+imported session (not the demo), the test files the
 agent wrote or edited (`Lens.isTestFile`), the diagnostics of ESLint (the rule id) and Ruff (`ruff/<code>`) that a lint
 rule map turns into a check, by the check's topic. It sets the SessionLens view's badge and sends the count to the
 pages (`__slRefresh`, scope `diagnostics`); nothing comes from the page.
@@ -1176,7 +1177,8 @@ where only a block between `<!-- BEGIN SESSIONLENS: rules sha=… -->` and `<!--
 4 files of 1 MB, none twice, and `exclude` true or false. The host takes the first workspace folder and checks each file
 with `isInside`; shows a diff of each file that changes (`vscode.diff`, the proposal from a content provider of the
 scheme `sessionlens-preset`); writes nothing until the person clicks **Write**, and names first a file or a block with
-text SessionLens did not write (the block's hash in its marker, a file's in `globalState.presetWrites`); then applies
+text SessionLens did not write (the block's hash in its marker; a file's last 5 in `globalState.presetWrites`, since
+a person may close a file unsaved and keep an older write; an empty file has none); then applies
 one `WorkspaceEdit` (the files open unsaved, the person saves). With `exclude`, SessionLens's own files (never
 `CLAUDE.md` or `AGENTS.md`) get a line in `.git/info/exclude`, only where `.git` is a folder.
 

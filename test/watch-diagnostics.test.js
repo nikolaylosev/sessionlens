@@ -124,6 +124,20 @@ test("a session imported is counted: the newest one is the agent's latest work",
   assert.equal(wv.view.badge.value, 1);
 });
 
+test("counted again when a session is deleted or all are cleared: the badge is never a gone session's", async () => {
+  const { wv } = await host();
+  assert.equal(wv.view.badge.value, 4);
+  assert.deepEqual(await wv.send("session:delete", { id: "newest" }), { ok: true });
+  await new Promise((r) => setTimeout(r, 60));
+  const d = await wv.send("diag:topics", {});
+  assert.deepEqual([d.session, d.total], ["older", 1], "the newest there is now");
+  assert.equal(wv.view.badge.value, 1);
+  assert.deepEqual(await wv.send("session:clear", {}), { ok: true });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(await wv.send("diag:topics", {}), null);
+  assert.equal(wv.view.badge, undefined);
+});
+
 test("no badge without problems, and none from the demo session", async () => {
   const demo = session("demo-login-tests", "2026-12-09T00:00:00.000Z", ["tests/cart.spec.ts"]);
   const { wv } = await host({ sessions: [demo] });
