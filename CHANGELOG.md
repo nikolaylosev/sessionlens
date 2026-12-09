@@ -16,6 +16,14 @@
   write, though it had only what SessionLens wrote before (or nothing, for a new file). SessionLens now remembers its
   last few writes of a file, and an empty file counts as no text.
 
+- **A runner's name in a search was a test run.** A command that only searched for the runner's name, printed it or
+  listed processes (`pgrep -fl "playwright test"`, `ps aux | grep -E 'playwright test|…'`, `grep -rn pytest`), or had
+  it only in a here-document (a commit message, a script for `python3 -`), counted as a test run, usually with no
+  result. A claim that tests pass after it counted as after a run, and a real `node --test` later in the same command
+  could lose its result. On a real project's sessions 630 such "runs" are gone, and some findings they hid appear
+  (`fix_after_fail_without_triage`, `pass_claim_without_run`). The profile hint reads runs the same way, and
+  **Import again** is offered to the sessions it changes.
+
 ### Changed
 - **`peeked_at_src_before_plan` in a session with no plan.** With no plan, every read of product code in the whole
   session was a High finding, also in research you asked for ("investigate", "read-only") and in a subagent's

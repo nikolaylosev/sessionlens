@@ -1127,9 +1127,38 @@
      installs, and `npm init jest@latest` (npm i…) makes a config */
   const NOT_A_RUN =
     /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
-  function isTestRun(cmd, cfg) {
-    return cmd.split(/&&|\|\|?|;|\n/).some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
+  /* 0.1.159: a part that searches for the runner's name, prints it or lists processes runs nothing either: `pgrep -fl
+     "playwright test"`, `ps aux | grep -E 'playwright test|snapshot.py'`, `grep -rn pytest .`, `echo "run pytest"`. Nor
+     does a line of a here-document (a script for python3 -, a commit message). In the owner's sessions such a command,
+     waiting for another run to end, was a test run with no result. */
+  const SEARCH_PART =
+    /^\s*\(?\s*(?:(?:do|then|else)\s+)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+  /* the parts of a command a runner can be in: here-documents blanked, then split at &&, ||, ;, | and line breaks that
+     are not in quotes (grep -E 'unittest|pytest' is one part), each with its quoted text kept (bash -c "pytest") */
+  function runParts(cmd) {
+    const text = shellText(cmd, { quotes: false }),
+      bare = shellText(cmd);
+    const parts = [],
+      rx = /&&|\|\|?|;|\n/g;
+    let from = 0,
+      m;
+    while ((m = rx.exec(bare))) {
+      parts.push(text.slice(from, m.index));
+      from = m.index + m[0].length;
+    }
+    parts.push(text.slice(from));
+    return parts;
   }
+  function isTestRun(cmd, cfg) {
+    return runParts(cmd).some(
+      (part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part),
+    );
+  }
+  // how a command was read before 0.1.159 (IMPORT_GEN 31): a runner's name anywhere in a part, here-documents too
+  const runBefore159 = (cmd, cfg) =>
+    String(cmd)
+      .split(/&&|\|\|?|;|\n/)
+      .some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
   /* A package script that ran tests (0.1.140): `npm run -s unit -- tests/unit/log.spec.ts`, `yarn e2e`, `pnpm exec
      vitest run`. The runner is in package.json, which the session may never show, so the command alone does not tell:
      in the owner's session the agent ran its unit tests 12 times as `npm run -s unit`, and each was "another command",
@@ -1168,7 +1197,8 @@
   };
   /* the shell's own text of a command: what is in quotes and the bodies of here-documents blanked (a script for node -e
      or python3, a commit message), so that their lines, | and ; are not parts of the command */
-  function shellText(cmd) {
+  function shellText(cmd, o) {
+    const quotes = !o || o.quotes !== false; // { quotes: false }: here-documents only
     const t = String(cmd || "");
     let out = "";
     for (let i = 0; i < t.length; i++) {
@@ -1184,7 +1214,7 @@
         const stop = end + 1 + body;
         out += t.slice(i, end + 1) + t.slice(end + 1, stop).replace(/[^\n]/g, " ");
         i = stop - 1;
-      } else if (c === "'" || c === '"') {
+      } else if (quotes && (c === "'" || c === '"')) {
         let j = i + 1;
         while (j < t.length && t[j] !== c) j += c === '"' && t[j] === "\\" ? 2 : 1;
         out += c + t.slice(i + 1, j).replace(/[^\n]/g, " ") + (t[j] || "");
@@ -3032,8 +3062,11 @@
       if (p && signs[p] && !signs[p].some((x) => x.kind === r.kind && x.text === r.text)) signs[p].push(r);
     };
     for (const e of events || []) {
-      if (e.kind === "run_tests" || e.kind === "run_other")
-        for (const p of STACKS) if (STACK_RUN[p].test(e.cmd || "")) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+      // a part that searches for the runner's name or prints it runs nothing (0.1.159: `find . -name pytest.ini`)
+      if (e.kind === "run_tests" || e.kind === "run_other") {
+        const parts = runParts(e.cmd || "").filter((x) => !SEARCH_PART.test(x));
+        for (const p of STACKS) if (parts.some((x) => STACK_RUN[p].test(x))) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+      }
       if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
     }
     for (const m of manifests || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
@@ -3363,7 +3396,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 30;
+  const IMPORT_GEN = 31;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3617,6 +3650,14 @@
     if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
     // a Claude Code session with a call the person refused, read as made (0.1.153)
     if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
+      return true;
+    // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
+    if (
+      (s.importGen || 0) < 31 &&
+      s.events.some(
+        (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile)),
+      )
+    )
       return true;
     // a command that only formats, followed by the files it changed (0.1.142)
     if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;

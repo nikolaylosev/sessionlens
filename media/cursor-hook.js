@@ -2417,9 +2417,24 @@ var require_lens = __commonJS({
       }
       const LIST_ONLY = /(?:^|\s)(?:--list|--listTests|--list-tests|--collect-only|--co)(?=[\s=]|$)|\bvitest\s+list\b/;
       const NOT_A_RUN = /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
-      function isTestRun(cmd, cfg) {
-        return cmd.split(/&&|\|\|?|;|\n/).some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
+      const SEARCH_PART = /^\s*\(?\s*(?:(?:do|then|else)\s+)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+      function runParts(cmd) {
+        const text = shellText(cmd, { quotes: false }), bare = shellText(cmd);
+        const parts = [], rx = /&&|\|\|?|;|\n/g;
+        let from = 0, m;
+        while (m = rx.exec(bare)) {
+          parts.push(text.slice(from, m.index));
+          from = m.index + m[0].length;
+        }
+        parts.push(text.slice(from));
+        return parts;
       }
+      function isTestRun(cmd, cfg) {
+        return runParts(cmd).some(
+          (part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part)
+        );
+      }
+      const runBefore159 = (cmd, cfg) => String(cmd).split(/&&|\|\|?|;|\n/).some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
       const SCRIPT_RUN = /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:npm|pnpm|yarn|bun)\s+(?:-{1,2}[\w-]+\s+)*(?:(?:run(?:-script)?|exec|dlx|x)\s+(?:-{1,2}[\w-]+\s+)*)?([\w:.-]+)/;
       const TEST_SCRIPT = /* @__PURE__ */ new Set([
         "test",
@@ -2459,7 +2474,8 @@ var require_lens = __commonJS({
           return false;
         return !!m && m[1].toLowerCase().split(/[:._-]/).some((w) => TEST_SCRIPT.has(w));
       };
-      function shellText(cmd) {
+      function shellText(cmd, o) {
+        const quotes = !o || o.quotes !== false;
         const t = String(cmd || "");
         let out = "";
         for (let i = 0; i < t.length; i++) {
@@ -2475,7 +2491,7 @@ var require_lens = __commonJS({
             const stop = end + 1 + body;
             out += t.slice(i, end + 1) + t.slice(end + 1, stop).replace(/[^\n]/g, " ");
             i = stop - 1;
-          } else if (c === "'" || c === '"') {
+          } else if (quotes && (c === "'" || c === '"')) {
             let j = i + 1;
             while (j < t.length && t[j] !== c) j += c === '"' && t[j] === "\\" ? 2 : 1;
             out += c + t.slice(i + 1, j).replace(/[^\n]/g, " ") + (t[j] || "");
@@ -3853,7 +3869,8 @@ var require_lens = __commonJS({
         };
         for (const e of events || []) {
           if (e.kind === "run_tests" || e.kind === "run_other") {
-            for (const p of STACKS) if (STACK_RUN[p].test(e.cmd || "")) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
+            const parts = runParts(e.cmd || "").filter((x) => !SEARCH_PART.test(x));
+            for (const p of STACKS) if (parts.some((x) => STACK_RUN[p].test(x))) add(p, { kind: "run", text: String(e.cmd).slice(0, 80) });
           }
           if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
         }
@@ -4078,7 +4095,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 30;
+      const IMPORT_GEN = 31;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4229,6 +4246,10 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 28 && rmThenWriteBefore151(s, ["codex", "cursor"])) return true;
         if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
         if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
+          return true;
+        if ((s.importGen || 0) < 31 && s.events.some(
+          (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
+        ))
           return true;
         if ((s.importGen || 0) < 20 && formatterEditsBefore142(s)) return true;
         if ((s.importGen || 0) < 21 && s.events.some((e) => e.kind === "run_other" && runsOther(e.cmd) && (parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3)))
