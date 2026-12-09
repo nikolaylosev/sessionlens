@@ -44,6 +44,10 @@ const DIAGS = {
   [at("tests/old.spec.ts")]: [eslint("playwright/no-raw-locators")], // an older session's
 };
 
+// waits for a condition, up to 3 s
+async function until(ok) {
+  for (let i = 0; i < 150 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 20));
+}
 async function seeded(sessions) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-diag-"));
   const st = createStore({ dir: path.join(dir, "sessions") });
@@ -128,12 +132,13 @@ test("counted again when a session is deleted or all are cleared: the badge is n
   const { wv } = await host();
   assert.equal(wv.view.badge.value, 4);
   assert.deepEqual(await wv.send("session:delete", { id: "newest" }), { ok: true });
-  await new Promise((r) => setTimeout(r, 60));
+  // the count runs at once but takes its time under load (0.1.159: a fixed 60 ms failed now and then)
+  await until(async () => ((await wv.send("diag:topics", {})) || {}).session === "older");
   const d = await wv.send("diag:topics", {});
   assert.deepEqual([d.session, d.total], ["older", 1], "the newest there is now");
   assert.equal(wv.view.badge.value, 1);
   assert.deepEqual(await wv.send("session:clear", {}), { ok: true });
-  await new Promise((r) => setTimeout(r, 60));
+  await until(async () => (await wv.send("diag:topics", {})) === null);
   assert.equal(await wv.send("diag:topics", {}), null);
   assert.equal(wv.view.badge, undefined);
 });
