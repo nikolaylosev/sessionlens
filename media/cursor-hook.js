@@ -17,6 +17,7 @@ var require_i18n = __commonJS({
         en: {
           // ---- findings ----
           peeked: "Read {file} before the plan was approved — product code is off-limits during generation",
+          peeked_no_plan: "Read {file} with no plan for the tests: the tests may follow the code, not the specification",
           pass_no_run: "Claims tests pass, but no test run in the preceding steps",
           pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
           pass_after_edit: "Claims tests pass, but {file} changed at seq {seq}, after the last run, and nothing ran since",
@@ -4659,8 +4660,14 @@ var require_lens = __commonJS({
            not a file the agent wrote or edited earlier in the session: reading back its own page object in src/pages is no
            look at the product (the owner's Cursor session of 11 Oct 2026, with the page objects moved there: two high
            findings). A search over a whole folder still counts. */
+        /* Since 0.1.159 a session with no plan at all counts only when it wrote or edited a test, and as medium: with no
+           plan, "before its approval" was the whole session, and every read of the product a high finding. In the owner's
+           DD24 sessions 148 of 149 such findings were research the person asked for ("investigate each question", "read-only
+           research" briefs of subagents), where reading the code is the task. A read before the tests may still make them
+           follow the code: the lab's faked runs read the app, then faked it. */
         peeked_at_src_before_plan(ev, cfg) {
           const p = planSeq(ev, cfg), a = approvalSeq(ev, p);
+          if (p == null && !ev.some((e) => (e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg))) return [];
           const cut = a ?? p ?? 1e9;
           const out = [], own = /* @__PURE__ */ new Set();
           const key = (f) => homeless(String(f)).replace(/^\.\//, "");
@@ -4669,7 +4676,10 @@ var require_lens = __commonJS({
             if (e.seq >= cut) continue;
             if ((e.kind === "write" || e.kind === "edit") && e.file) own.add(key(e.file));
             const file = ["read", "search"].includes(e.kind) ? e.file : (shellReads(e, cfg) || []).find(product);
-            if (file && product(file)) out.push(F("peeked_at_src_before_plan", "high", e.seq, T("peeked", { file })));
+            if (file && product(file))
+              out.push(
+                p == null ? F("peeked_at_src_before_plan", "medium", e.seq, T("peeked_no_plan", { file })) : F("peeked_at_src_before_plan", "high", e.seq, T("peeked", { file }))
+              );
           }
           return out;
         },

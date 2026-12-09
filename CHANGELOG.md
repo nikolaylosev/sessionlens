@@ -10,6 +10,13 @@
   write, though it had only what SessionLens wrote before (or nothing, for a new file). SessionLens now remembers its
   last few writes of a file, and an empty file counts as no text.
 
+### Changed
+- **`peeked_at_src_before_plan` in a session with no plan.** With no plan, every read of product code in the whole
+  session was a High finding, also in research you asked for ("investigate", "read-only") and in a subagent's
+  read-only brief, where reading the code is the task: 148 of 149 such findings in a real project's sessions. Now a
+  session with no plan counts only when it wrote or edited a test file, as Medium, with a message that says what is at
+  stake: the tests may follow the code, not the specification. A session with a plan is checked as before.
+
 ## 0.1.158
 
 ### Added

@@ -11,6 +11,7 @@
     en: {
       // ---- findings ----
       peeked: "Read {file} before the plan was approved — product code is off-limits during generation",
+      peeked_no_plan: "Read {file} with no plan for the tests: the tests may follow the code, not the specification",
       pass_no_run: "Claims tests pass, but no test run in the preceding steps",
       pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
       pass_after_edit: "Claims tests pass, but {file} changed at seq {seq}, after the last run, and nothing ran since",

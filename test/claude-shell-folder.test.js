@@ -35,10 +35,12 @@ const importOf = (...steps) => {
   return Lens.importAny([user("Write the tests"), ...steps.flat()].map((r) => JSON.stringify(r)).join("\n"), cfg);
 };
 const files = (ev) => ev.filter((e) => e.kind === "write" || e.kind === "edit").map((e) => `${e.kind} ${e.file}`);
+// the paths it names; the session writes a test, so a session with no plan is looked at (0.1.159)
+const TEST_WRITE = { seq: 1e6, ts: "t", kind: "write", file: "tests/cart.spec.ts", new_content: "test('x', async () => {});\n" };
 const peeked = (ev) =>
-  Lens.runChecks(ev, cfg)
+  Lens.runChecks([...ev, TEST_WRITE], cfg)
     .filter((f) => f.check === "peeked_at_src_before_plan")
-    .map((f) => f.message.replace(/^Read (.*) before the plan.*$/, "$1"));
+    .map((f) => f.message.replace(/^Read (.*) with no plan for the tests.*$/, "$1"));
 
 test("a file a command writes from a here-document is in the folder the shell is in", () => {
   const ev = importOf(
