@@ -383,3 +383,12 @@ test("the bin: a client's session through a real process, and the server ends wi
   assert.equal(lines[1].result.structuredContent.verdict, "red");
   assert.match(err, /MCP server on stdio/);
 });
+
+test("sessionlens mcp: its line on stderr counts the verdicts and their files as words, not file(s) (0.1.159)", async () => {
+  const one = path.join(dir, "one-verdict.json");
+  fs.writeFileSync(one, JSON.stringify([{ session: "s", check: "magic_number", source: "formal", seq: 1, message: "m", verdict: "fp" }]));
+  assert.match((await cli(["mcp", "--verdicts", one])).err, /MCP server on stdio, 1 verdict from 1 file\n/);
+  const two = path.join(dir, "two-verdicts.json");
+  fs.writeFileSync(two, JSON.stringify([5, 6].map((i) => ({ session: "s", check: "magic_number", source: "formal", seq: i, message: "m", verdict: "fp" }))));
+  assert.match((await cli(["mcp", "--verdicts", one, "--verdicts", two])).err, /MCP server on stdio, 3 verdicts from 2 files\n/);
+});
