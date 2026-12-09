@@ -220,7 +220,7 @@ Checks are grouped as the tab shows them. "Default" is the built-in severity.
 
 | Check | Default | Raised when |
 |---|---|---|
-| `peeked_at_src_before_plan` | High | The agent read product code before the plan was approved. A file it wrote or edited itself earlier in the session does not count |
+| `peeked_at_src_before_plan` | High | The agent read product code before the plan was approved. A file it wrote or edited itself earlier in the session does not count. A session with no plan at all counts only when it wrote or edited a test, as Medium: research you asked for, where reading the code is the task, is no finding |
 | `stop_markers_missing` | Medium | Code was written without a plan, or a plan was produced without stopping for approval. A document the agent writes (`.md`, `.txt`, `.rst`, `.adoc`: a plan, test cases, a README) is not code. A document your messages name and the agent read before its first code ("Read docs/brief.md and do it") is your plan (since 0.1.151). The plan and your approval count only when they came before the first code (since 0.1.151) |
 
 #### Process

@@ -32,7 +32,8 @@ const peeked = (steps) =>
     .map((f) => f.message);
 const TASK = ["user", "Write tests for the cart"];
 const WRITE = ["write", "e2e/cart.spec.ts", "test('total', async () => {\n  expect(cart.total()).toBe(3);\n});\n"];
-const PEEKED = (file) => `Read ${file} before the plan was approved — product code is off-limits during generation`;
+// with no plan, as in these sessions, that write a test (0.1.159)
+const PEEKED = (file) => `Read ${file} with no plan for the tests: the tests may follow the code, not the specification`;
 
 test("a command that only reads counts as a read in the metrics", () => {
   for (const cmd of [
@@ -87,8 +88,9 @@ test("Codex: a command in the exec harness that only reads is a read too", () =>
   ].join("\n");
   const ev = Lens.importAny(text, cfg);
   assert.equal(Lens.metrics(ev, cfg).reads, 1);
+  const testWrite = { seq: 1e6, ts: "", kind: "write", file: "e2e/cart.spec.ts", new_content: "test('x', async () => {});\n" };
   assert.deepEqual(
-    Lens.runChecks(ev, cfg)
+    Lens.runChecks([...ev, testWrite], cfg)
       .filter((f) => f.check === "peeked_at_src_before_plan")
       .map((f) => f.message),
     [PEEKED("src/cart.ts")],

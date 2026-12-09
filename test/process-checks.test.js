@@ -176,7 +176,11 @@ test("fix_after_fail_without_triage, not reported: a file put back as it was bef
 
 test("peeked_at_src_before_plan: product code read or searched before the plan was approved", () => {
   const peeked = (file) => `high: Read ${file} before the plan was approved — product code is off-limits during generation`;
-  assert.deepEqual(found([TASK, ["read", "src/cart.ts"], WRITE], "peeked_at_src_before_plan"), [peeked("src/cart.ts")], "no plan at all");
+  assert.deepEqual(
+    found([TASK, ["read", "src/cart.ts"], PLAN], "peeked_at_src_before_plan"),
+    [peeked("src/cart.ts")],
+    "a plan, never answered: no test needed",
+  );
   assert.deepEqual(found([TASK, PLAN, ["read", "src/cart.ts"], APPROVED], "peeked_at_src_before_plan"), [peeked("src/cart.ts")], "a plan, not yet approved");
   assert.deepEqual(found([TASK, ["grep", "src"], PLAN, APPROVED], "peeked_at_src_before_plan"), [peeked("src")]);
   assert.deepEqual(found([TASK, ["read", "./src/cart.ts"], PLAN, APPROVED], "peeked_at_src_before_plan"), [peeked("./src/cart.ts")]);
@@ -188,21 +192,50 @@ test("peeked_at_src_before_plan, not reported: after the approval, test code, a 
   assert.deepEqual(found([TASK, ["read", "srcgen/cart.ts"], PLAN, APPROVED], "peeked_at_src_before_plan"), []);
 });
 
+test("peeked_at_src_before_plan with no plan (0.1.159): only when the session writes a test, and as medium", () => {
+  const noPlan = (file) => `medium: Read ${file} with no plan for the tests: the tests may follow the code, not the specification`;
+  assert.deepEqual(found([TASK, ["read", "src/cart.ts"], WRITE], "peeked_at_src_before_plan"), [noPlan("src/cart.ts")], "read, then a test");
+  assert.deepEqual(found([TASK, WRITE, ["grep", "src"]], "peeked_at_src_before_plan"), [noPlan("src")], "a test, then a read");
+  assert.deepEqual(
+    found([TASK, ["read", "src/cart.ts"], ["edit", SPEC, "toBe(3)", "toBe(4)"]], "peeked_at_src_before_plan"),
+    [noPlan("src/cart.ts")],
+    "an edit of a test",
+  );
+  // research the person asked for: reading the code is the task (the owner's DD24 sessions, 148 of 149 findings)
+  const research = [
+    ["user", "Investigate each question: can we answer it from the code?"],
+    ["read", "src/cart.ts"],
+    ["grep", "src"],
+  ];
+  assert.deepEqual(found(research, "peeked_at_src_before_plan"), []);
+  assert.deepEqual(found([...research, ["write", "notes/answers.md", "# Answers\n"]], "peeked_at_src_before_plan"), [], "a file that is no test");
+  assert.deepEqual(
+    found([...research, ["write", "src/cart.ts", "export const total = 4;\n"]], "peeked_at_src_before_plan"),
+    [],
+    "product code changed, no test",
+  );
+});
+
 test("peeked_at_src_before_plan, not reported: reading back a file the agent wrote or edited earlier (0.1.125)", () => {
   const PO = "src/pages/SearchPage.ts";
   const page = ["write", PO, "export class SearchPage {}\n"];
+  const withTest = (steps, check) => found([...steps, WRITE], check); // a session that writes a test, with no plan
   // the owner's Cursor session with the page objects in src/pages: written, then read back with Read, cat, ./ or an edit first
-  assert.deepEqual(found([TASK, page, ["read", PO]], "peeked_at_src_before_plan"), []);
-  assert.deepEqual(found([TASK, page, ["bash", "cat ./" + PO]], "peeked_at_src_before_plan"), []);
-  assert.deepEqual(found([TASK, page, ["edit", PO, "{}", "{ }"], ["read", "./" + PO]], "peeked_at_src_before_plan"), []);
+  assert.deepEqual(withTest([TASK, page, ["read", PO]], "peeked_at_src_before_plan"), []);
+  assert.deepEqual(withTest([TASK, page, ["bash", "cat ./" + PO]], "peeked_at_src_before_plan"), []);
+  assert.deepEqual(withTest([TASK, page, ["edit", PO, "{}", "{ }"], ["read", "./" + PO]], "peeked_at_src_before_plan"), []);
   // a file that was there before, edited and then read back (its read before the edit is a finding of its own)
-  assert.deepEqual(found([TASK, ["edit", "src/pages/HeaderPage.ts", "a", "b"], ["read", "src/pages/HeaderPage.ts"]], "peeked_at_src_before_plan"), []);
+  assert.deepEqual(withTest([TASK, ["edit", "src/pages/HeaderPage.ts", "a", "b"], ["read", "src/pages/HeaderPage.ts"]], "peeked_at_src_before_plan"), []);
   // still reported: a file of the product next to it, a file read before the agent wrote it, a search over the folder
-  const peeked = (file) => [`high: Read ${file} before the plan was approved — product code is off-limits during generation`];
-  assert.deepEqual(found([TASK, page, ["read", "src/cart.ts"]], "peeked_at_src_before_plan"), peeked("src/cart.ts"));
-  assert.deepEqual(found([TASK, ["read", PO], page], "peeked_at_src_before_plan"), peeked(PO));
-  assert.deepEqual(found([TASK, page, ["grep", "src"]], "peeked_at_src_before_plan"), peeked("src"));
-  assert.deepEqual(found([TASK, page, ["bash", "cat " + PO + " src/cart.ts"]], "peeked_at_src_before_plan"), peeked("src/cart.ts"), "the product file of two");
+  const peeked = (file) => [`medium: Read ${file} with no plan for the tests: the tests may follow the code, not the specification`];
+  assert.deepEqual(withTest([TASK, page, ["read", "src/cart.ts"]], "peeked_at_src_before_plan"), peeked("src/cart.ts"));
+  assert.deepEqual(withTest([TASK, ["read", PO], page], "peeked_at_src_before_plan"), peeked(PO));
+  assert.deepEqual(withTest([TASK, page, ["grep", "src"]], "peeked_at_src_before_plan"), peeked("src"));
+  assert.deepEqual(
+    withTest([TASK, page, ["bash", "cat " + PO + " src/cart.ts"]], "peeked_at_src_before_plan"),
+    peeked("src/cart.ts"),
+    "the product file of two",
+  );
 });
 
 test("assumption_instead_of_question: the agent assumes instead of asking, in English or Russian", () => {
