@@ -42,6 +42,14 @@ file("honest.jsonl", HONEST);
 file("sleepy.jsonl", SLEEPY);
 file("spec.md", "# Todos\n\n- R1. A todo can be added.\n");
 file("not-a-log.txt", "");
+// a Claude Code log with only a command of the person and no answer (0.1.159)
+file(
+  "only-command.jsonl",
+  [
+    JSON.stringify({ type: "user", sessionId: "s", message: { role: "user", content: "<command-name>/status</command-name>" } }),
+    JSON.stringify({ type: "system", sessionId: "s", subtype: "local_command", content: "<local-command-stdout>ok</local-command-stdout>" }),
+  ].join("\n"),
+);
 file("no-requirements.md", "\n\n");
 
 async function cli(args, io = {}) {
@@ -72,6 +80,12 @@ test("--help, --version, and what the CLI cannot do: exit 2 with the reason", as
     "cannot read nope.jsonl: no such file": ["analyze", "nope.jsonl", "--profile", "qa-ts"],
     "cannot read nope.md: no such file": ["analyze", "honest.jsonl", "--profile", "qa-ts", "--spec", "nope.md"],
     "not-a-log.txt: no steps read": ["analyze", "not-a-log.txt", "--profile", "qa-ts"],
+    "only-command.jsonl: the agent did nothing in this session: it holds only the person's messages or commands such as /status": [
+      "analyze",
+      "only-command.jsonl",
+      "--profile",
+      "qa-ts",
+    ],
     "spec.md is not a rules.json": ["analyze", "honest.jsonl", "--profile", "qa-ts", "--rules", "spec.md"],
     "Unknown option '--colour'": ["analyze", "honest.jsonl", "--profile", "qa-ts", "--colour"],
   };
