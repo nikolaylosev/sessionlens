@@ -184,3 +184,52 @@ test("panel: the person is asked, with the reasons; Import as uses the stack, Ke
   assert.deepEqual(cancel.page.errors, []);
   cancel.page.close();
 });
+
+// ---------- the CLI (0.1.159): one line on stderr, the review goes on with the profile given ----------
+const { run: cliRun } = require(path.join(root, "cli", "lib", "cli.js"));
+async function cli(args, cwd) {
+  let out = "",
+    err = "";
+  const code = await cliRun(args, { stdout: { write: (t) => (out += t) }, stderr: { write: (t) => (err += t) }, env: {}, cwd });
+  return { code, out, err };
+}
+// a Claude Code log of a session in `project` that ran `cmd`
+function cliLog(dir, project, cmd) {
+  const rec = (o) => JSON.stringify(Object.assign({ cwd: project, timestamp: "2026-12-09T10:00:00.000Z" }, o));
+  const lines = [rec({ type: "user", message: { role: "user", content: "Write the tests" } })];
+  if (cmd) {
+    lines.push(rec({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: cmd } }] } }));
+    lines.push(rec({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "1 passed" }] } }));
+  }
+  const file = path.join(dir, "session.jsonl");
+  fs.writeFileSync(file, lines.join("\n") + "\n");
+  return file;
+}
+
+test("CLI: a session of another stack says so on stderr, and the review goes on with the profile given", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-cli-hint-"));
+  const log = cliLog(dir, dir, "pytest -q tests/");
+  const r = await cli(["analyze", log, "--profile", "qa-ts", "--json"], dir);
+  assert.match(
+    r.err,
+    /sessionlens: .*session\.jsonl: this session looks like qa-python, not qa-ts: the agent ran pytest -q tests\/\. If it is, run it again with --profile qa-python\n/,
+  );
+  assert.equal(JSON.parse(r.out).profile, "qa-ts", "the report is still the profile given");
+  assert.doesNotMatch((await cli(["analyze", log, "--profile", "qa-python", "--json"], dir)).err, /looks like/, "the right profile");
+  assert.doesNotMatch((await cli(["analyze", log, "--profile", "qa-api", "--json"], dir)).err, /looks like/, "a profile across languages");
+  // a folder of sessions: per session
+  assert.match((await cli(["analyze", dir, "--profile", "qa-ts", "--json"], dir)).err, /looks like qa-python/);
+});
+
+test("CLI: the project's manifests only when its folder is the one the CLI runs in, or inside it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-cli-hint-"));
+  const project = path.join(dir, "shop");
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ devDependencies: { cypress: "13.0.0" } }));
+  const log = cliLog(dir, project, null);
+  const said = "this session looks like qa-cypress, not qa-python: package.json lists cypress";
+  assert.ok((await cli(["analyze", log, "--profile", "qa-python"], dir)).err.includes(said), "the session's folder inside the CLI's");
+  assert.ok((await cli(["analyze", log, "--profile", "qa-python"], project)).err.includes(said), "the same folder");
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "sl-cli-hint-"));
+  assert.doesNotMatch((await cli(["analyze", log, "--profile", "qa-python"], elsewhere)).err, /looks like/, "a folder the log names elsewhere is not read");
+});

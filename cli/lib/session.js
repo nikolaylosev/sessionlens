@@ -10,10 +10,14 @@
    subagent's description (subagentMeta) or the log's file name. file: the log's absolute path, for the files next
    to it (none for a text that came without a file); label: how the reasons and warnings name the log; warn(msg): a
    note about the review that does not stop it (subagents missing, no tool calls). */
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
+const I18N = require(path.join(MEDIA, "i18n.js"));
+I18N.set("en"); // the UI is English only (0.1.110)
 const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
 const { claudeSubagents, subagentMeta } = require(path.join(MEDIA, "claude-subagents.js"));
 const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
@@ -64,4 +68,44 @@ function reviewText(raw, o) {
   return { s, subagents: subagents.length, noToolCalls, text };
 }
 
-module.exports = { reviewText, ciContext };
+/* The manifests of a session's project folder (0.1.159), as the panel's host reads them (extension.js
+   projectManifests): only when that folder is the one the CLI runs in or inside it, since its path comes from the log;
+   only the names of Lens.MANIFEST_NAMES and up to 5 *.csproj, each up to 256 KB. Anything else: none. */
+const MANIFEST_MAX = 256 * 1024;
+function projectManifests(dir, cwd) {
+  if (!dir) return [];
+  const full = path.resolve(cwd, String(dir).replace(/^~(?=[\\/]|$)/, os.homedir()));
+  const rel = path.relative(path.resolve(cwd), full);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return [];
+  let names = [];
+  try {
+    names = fs.readdirSync(full);
+  } catch {
+    return [];
+  }
+  const want = [...Lens.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
+  const files = [];
+  for (const name of want)
+    try {
+      const f = path.join(full, name);
+      const st = fs.statSync(f);
+      if (st.isFile() && st.size <= MANIFEST_MAX) files.push({ name, text: fs.readFileSync(f, "utf8") });
+    } catch {
+      /* gone or unreadable: left out */
+    }
+  return files;
+}
+
+/* The panel's question at import (Lens.profileHint, 0.1.157) as one line for stderr (0.1.159): the session shows no
+   sign of the profile given and clear signs of another stack. → the line, or null. text: the log as reviewText joined
+   it; cwd: the folder the CLI runs in. */
+function profileHintLine(text, events, profile, cwd) {
+  const hint = Lens.profileHint(events, profile, projectManifests(Lens.transcriptOrigin(text).project, cwd));
+  if (!hint) return null;
+  const why = hint.reasons
+    .map((r) => I18N.t(r.kind === "run" ? "guess_run" : r.kind === "file" ? "guess_file" : "guess_manifest", { x: r.text, d: r.dep }))
+    .join("; ");
+  return I18N.t("guess_cli", { p: hint.profile, cur: profile, why });
+}
+
+module.exports = { reviewText, ciContext, profileHintLine, projectManifests };

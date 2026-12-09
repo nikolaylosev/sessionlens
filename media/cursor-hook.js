@@ -468,6 +468,7 @@ var require_i18n = __commonJS({
           guess_run: "the agent ran {x}",
           guess_file: "it wrote {x}",
           guess_manifest: "{x} lists {d}",
+          guess_cli: "this session looks like {p}, not {cur}: {why}. If it is, run it again with --profile {p}",
           starter_write: "Write to project",
           starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",
           starter_exclude_lbl: "Keep out of git: add SessionLens's own files to .git/info/exclude",
