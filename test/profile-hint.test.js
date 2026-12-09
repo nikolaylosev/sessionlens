@@ -238,4 +238,8 @@ test("a runner's name in a search or a printed text is no sign of its stack (0.1
   // the owner's DD24 session: `find … -name pytest.ini` read as a pytest run
   assert.equal(guess([run("find . -path ./.git -prune -o -name 'pytest.ini' -print"), run("ls tests && grep -rn pytest setup.cfg")], "qa-ts"), null);
   assert.equal(guess([run("cd qa && pytest -q")], "qa-ts"), "qa-python", "a run after a cd");
+  assert.equal(guess([run('uv pip install -q "pytest<8" mock'), run("pytest --collect-only -q")], "qa-ts"), null, "an install, a list");
+  // the reason is the part that runs the tests, on one line, not the whole command
+  const h = hint([run("S=/tmp/scratch; cd $S &&\n  python3 -m unittest discover -s tests   -v 2>&1 | tail -5")], "qa-ts");
+  assert.deepEqual(h.reasons, [{ kind: "run", text: "python3 -m unittest discover -s tests -v 2>&1" }]);
 });
