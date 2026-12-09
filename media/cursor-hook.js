@@ -2429,9 +2429,18 @@ var require_lens = __commonJS({
         parts.push(text.slice(from));
         return parts;
       }
+      const runnerIn = (part, p) => {
+        for (let i = part.indexOf(p); i >= 0; i = part.indexOf(p, i + 1)) {
+          const before = i ? part[i - 1] : " ", rest = part.slice(i + p.length), after = rest[0] || " ";
+          const startOk = /[\s/"'(=`:]/.test(before) || /^[\s-]/.test(p);
+          const endOk = /[\s"':)`]/.test(after) || /\s$/.test(p) || after === "-" && /\s/.test(p) || /^\.(?:jar|bat|cmd|exe|ps1|sh)\b/.test(rest);
+          if (startOk && endOk) return true;
+        }
+        return false;
+      };
       function isTestRun(cmd, cfg) {
         return runParts(cmd).some(
-          (part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part)
+          (part) => cfg.test_runner_patterns.some((p) => runnerIn(part, p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part)
         );
       }
       const runBefore159 = (cmd, cfg) => String(cmd).split(/&&|\|\|?|;|\n/).some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
