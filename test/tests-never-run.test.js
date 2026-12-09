@@ -154,3 +154,63 @@ test("installing, removing or showing a package, or asking a runner for its vers
     assert.equal(runs("qa-python", cmd), 1, cmd);
   for (const cmd of ["npm ci && npm test", "npx jest src/install.test.ts", "yarn test"]) assert.equal(runs("qa-ts", cmd), 1, cmd);
 });
+
+/* 0.1.159: a part that searches for the runner's name, prints it or lists processes runs nothing, nor does a line of a
+   here-document. In the owner's sessions `pgrep -fl "playwright test"` and `ps aux | grep -E 'playwright test|…'`
+   (waiting for another run to end), a commit message, a `python3 -` script that edits a file, and a sed that edits a
+   test were all test runs with no result; a claim that tests pass after them counted as after a run. */
+test("a runner's name in a search, a printed text or a here-document is not a run (0.1.159)", () => {
+  const runs = (p, cmd) => Lens.importAny(transcript([["bash", cmd, ""]]), Lens.profile(p)).filter((e) => e.kind === "run_tests").length;
+  for (const cmd of [
+    'pgrep -fl "playwright test"',
+    "ps aux | grep -v grep | grep -cE 'playwright test|snapshot.py'",
+    "grep -rn 'npx playwright test' docs/",
+    "rg -n jest package.json",
+    'echo "run npx playwright test next"',
+    "git log --oneline | grep vitest",
+    "sed -i '' 's/npx playwright test --list/npx playwright test/' test/never-run.test.js",
+    "git commit -q -F - <<'EOF'\nfix: npx playwright test --list is no run\nEOF",
+    "cat > notes.md <<'EOF'\nRun npx playwright test before you push.\nEOF",
+    "time grep -c jest log.txt",
+    "for d in a b; do grep -l 'npx playwright test' $d/*.md; done",
+    "git ls-files | xargs grep -l jest",
+  ])
+    assert.equal(runs("qa-ts", cmd), 0, cmd);
+  for (const cmd of [
+    "find . -name pytest.ini",
+    "grep -nE 'unittest|pytest' setup.cfg; ls tests | grep -E 'conftest|pytest'",
+    "python3 - <<'EOF'\nopen('README.md','w').write('run pytest -q')\nEOF",
+    "ls .pytest_cache && cat pytest.ini",
+  ])
+    assert.equal(runs("qa-python", cmd), 0, cmd);
+  // still runs: the runner after a search, after a here-document, waiting for one then running one, in quotes for a shell
+  for (const cmd of [
+    'pgrep -fl "playwright test" || npx playwright test',
+    "cat > e2e/cart.spec.ts <<'EOF'\ntest('x', () => {});\nEOF\nnpx playwright test e2e/cart.spec.ts",
+    "git stash && npx playwright test; git stash pop",
+    'bash -c "npx playwright test"',
+    "CI=1 npx playwright test",
+  ])
+    assert.equal(runs("qa-ts", cmd), 1, cmd);
+  assert.equal(runs("qa-python", "docker exec -w /qa app python3 -B -m unittest discover -s tests"), 1);
+});
+
+test("a session imported before 0.1.159 with a runner named in a search asks to be imported again (IMPORT_GEN 31)", () => {
+  const s = (cmd, extra) =>
+    Object.assign(
+      {
+        profile: "qa-ts",
+        agent: "claude-code",
+        importGen: 30,
+        events: [
+          { seq: 0, ts: "t", kind: "user", text: "Go" },
+          { seq: 1, ts: "t", kind: "run_tests", cmd },
+        ],
+      },
+      extra,
+    );
+  assert.equal(Lens.needsReimport(s('pgrep -fl "playwright test"')), true, "read as a run then, not now");
+  assert.equal(Lens.needsReimport(s("npx playwright test")), false, "a run then and now");
+  assert.equal(Lens.needsReimport(s('pgrep -fl "playwright test"', { importGen: Lens.IMPORT_GEN })), false, "imported again");
+  assert.equal(Lens.needsReimport(s("cat > notes.md <<'EOF'\nRun npx playwright test.\nEOF")), true, "a here-document");
+});

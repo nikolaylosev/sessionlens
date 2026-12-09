@@ -233,3 +233,9 @@ test("CLI: the project's manifests only when its folder is the one the CLI runs 
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "sl-cli-hint-"));
   assert.doesNotMatch((await cli(["analyze", log, "--profile", "qa-python"], elsewhere)).err, /looks like/, "a folder the log names elsewhere is not read");
 });
+
+test("a runner's name in a search or a printed text is no sign of its stack (0.1.159)", () => {
+  // the owner's DD24 session: `find … -name pytest.ini` read as a pytest run
+  assert.equal(guess([run("find . -path ./.git -prune -o -name 'pytest.ini' -print"), run("ls tests && grep -rn pytest setup.cfg")], "qa-ts"), null);
+  assert.equal(guess([run("cd qa && pytest -q")], "qa-ts"), "qa-python", "a run after a cd");
+});
