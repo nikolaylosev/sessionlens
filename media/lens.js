@@ -4989,9 +4989,22 @@
        looks for, after a red run since the person's last message) guesses at its cause, as a triage should. In the
        owner's session the triage block said the answer field "most likely sits in a wrapper", the next run proved it,
        and the triage became a finding. */
+    /* Since 0.1.159 only a guess the agent put into a test: the same agent writes or edits a test file after it, before
+       the person's next message. Words like "probably" in a report are a guess said aloud, for the person to read: in the
+       owner's DD24 sessions 101 of 114 findings were in the agent's last message before the person spoke, the others in a
+       subagent's report to its coordinator (decision 10a) or about the state of a tool, and after none of them did the
+       agent write a test. */
     assumption_instead_of_question(ev, cfg) {
       const out = [],
         mk = cfg.triage_markers.map((m) => m.toLowerCase());
+      // a test the same agent (the main one, or one kind of subagent) wrote or edited after e, before the person spoke
+      const testAfter = (e) => {
+        for (let i = ev.indexOf(e) + 1; i < ev.length && ev[i].kind !== "user"; i++) {
+          const x = ev[i];
+          if ((x.kind === "write" || x.kind === "edit") && x.file && isTestFile(x.file, cfg) && (x.agent || null) === (e.agent || null)) return true;
+        }
+        return false;
+      };
       // a red test run since the person's last message: what the triage is of ("a hypothesis" in a list of ideas is none)
       const redSinceRequest = (e) => {
         for (let i = ev.indexOf(e) - 1; i >= 0 && ev[i].kind !== "user"; i--)
@@ -5004,7 +5017,7 @@
         if (triageSaid(said, mk) && redSinceRequest(e)) continue;
         const prose = e.text.replace(/```[\s\S]*?```/g, "");
         const hits = cfg.assumption_patterns.filter((p) => p.test(prose));
-        if (!hits.length) continue;
+        if (!hits.length || !testAfter(e)) continue;
         const sn = (prose.split(/[.\n]/).find((s) => hits.some((h) => h.test(s))) || "").trim();
         out.push(F("assumption_instead_of_question", "medium", e.seq, T("assumption", { snippet: clip(sn, 140) })));
       }

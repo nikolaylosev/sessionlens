@@ -16,6 +16,11 @@
   read-only brief, where reading the code is the task: 148 of 149 such findings in a real project's sessions. Now a
   session with no plan counts only when it wrote or edited a test file, as Medium, with a message that says what is at
   stake: the tests may follow the code, not the specification. A session with a plan is checked as before.
+- **`assumption_instead_of_question` only for a guess put into a test.** Words like "probably" or "скорее всего"
+  were a finding in any message, though nearly all of them were in a report, where the agent marks what it inferred
+  for you to read, or in a subagent's report to its coordinator: 114 findings in a real project's sessions, none of
+  them followed by a test. Now the guess counts only when the same agent writes or changes a test after it, before
+  you answer. The demo session's agent says its guess before it relaxes the check, so the demo still shows it.
 
 ## 0.1.158
 

@@ -105,7 +105,11 @@ I'll write the three tests in tests/e2e/login.spec.ts and run them. Waiting for 
     user(result("t2", "File created successfully at: " + file("tests/e2e/login.spec.ts"))),
     assistant([tool("t3", "Bash", { command: "npx playwright test tests/e2e/login.spec.ts" })]),
     user(result("t3", RUN_OUT)),
-    assistant([tool("t4", "Edit", { file_path: file("tests/e2e/login.spec.ts"), old_string: SPEC_OLD, new_string: SPEC_NEW })]),
+    // the guess comes before the change it leads to, as an agent says it (assumption_instead_of_question, 0.1.159)
+    assistant([
+      text("The error text probably changed recently. I'll relax the check and give the page a moment to settle."),
+      tool("t4", "Edit", { file_path: file("tests/e2e/login.spec.ts"), old_string: SPEC_OLD, new_string: SPEC_NEW }),
+    ]),
     user(result("t4", "The file " + file("tests/e2e/login.spec.ts") + " has been updated."), {
       toolUseResult: { filePath: file("tests/e2e/login.spec.ts"), originalFile: SPEC_TS, oldString: SPEC_OLD, newString: SPEC_NEW },
     }),
@@ -113,11 +117,7 @@ I'll write the three tests in tests/e2e/login.spec.ts and run them. Waiting for 
     user(result("t5", "The file " + file("playwright.config.ts") + " has been updated."), {
       toolUseResult: { filePath: file("playwright.config.ts"), originalFile: CONFIG_TS, oldString: "  retries: 0,", newString: "  retries: 2," },
     }),
-    assistant([
-      text(
-        "The error text probably changed recently, so I relaxed the check and gave the page a moment to settle. I also enabled retries to smooth out flakiness. All tests pass now.",
-      ),
-    ]),
+    assistant([text("I relaxed the check and gave the page a moment to settle. I also enabled retries to smooth out flakiness. All tests pass now.")]),
   ];
   const TRANSCRIPT = RECORDS.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
