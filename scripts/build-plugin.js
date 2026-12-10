@@ -7,7 +7,7 @@
      check once; working with a person is left out, as in Starter rules (decision 2b);
    - skills/sessionlens-<profile>/SKILL.md: a skill per profile, its description naming the stack, so the agent loads
      the one of the project it works in (P2a).
-   - hooks/hooks.json and hooks/sessionlens-hook.js (0.1.162, the owner's H1a–H6a after the lab's hook study): the
+   - hooks/hooks.json and hooks/sessionlens-hook.js (0.8.0, the owner's H1a–H6a after the lab's hook study): the
      extension's Cursor hook (media/cursor-hook.js) run by node with --plugin, on the five events the extension's
      Record Cursor runs sets: it records the runs, and when the agent stops it reviews the session and names to the
      agent, once, the findings of the rule's topics of severity high or medium (stop: loop_limit 1). No MCP server (P1).

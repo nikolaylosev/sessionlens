@@ -216,7 +216,7 @@ function readLog({ home, id, platform = process.platform, dir = "" }) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   let text;
   try {
-    // dir: the log folder itself (the hook's SESSIONLENS_HOOK_LOG, 0.1.162); else the one under home
+    // dir: the log folder itself (the hook's SESSIONLENS_HOOK_LOG, 0.8.0); else the one under home
     text = fs.readFileSync(path.join(dir || paths(home, platform).logDir, id + ".jsonl"), "utf8");
   } catch {
     return null;
@@ -297,7 +297,7 @@ function isRecording({ home, platform = process.platform }) {
   return !r.error && r.exists && installed(r.json);
 }
 
-/* The SessionLens plugin for Cursor (0.1.162, the owner's H4a): its hooks record the runs as this hook does, so Record
+/* The SessionLens plugin for Cursor (0.8.0, the owner's H4a): its hooks record the runs as this hook does, so Record
    Cursor runs is not needed where it is. Found as a local install (~/.cursor/plugins/local/<folder> whose manifest is
    named sessionlens) or one from a marketplace (~/.cursor/plugins/cache/<marketplace>/sessionlens). → the folder, or "" */
 const PLUGIN = "sessionlens";

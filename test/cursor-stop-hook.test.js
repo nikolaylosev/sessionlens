@@ -1,5 +1,5 @@
 "use strict";
-/* The Cursor plugin's stop hook (0.1.162, the owner's H1a–H6a after the lab's hook study): the extension's Cursor hook
+/* The Cursor plugin's stop hook (0.8.0, the owner's H1a–H6a after the lab's hook study): the extension's Cursor hook
    run with --plugin reviews the session when the agent stops and names the findings of severity high or medium to
    the agent, once each (followup_message). On the real capture (test/fixtures/cursor-hooks: a red pytest run, the
    assertion changed, a green run, a completed stop): the message names the edit after the failure; the same stop

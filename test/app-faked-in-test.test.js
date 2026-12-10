@@ -180,7 +180,7 @@ test("a copy of the app in a folder the runner serves, or opened by a file:// UR
   assert.deepEqual(run([html, { kind: "delete", file: "app/todomvc/index.html" }, moved("npx serve app -l 3456")]), [], "removed later");
 });
 
-/* 0.1.162, the lab's hook study: three fakes the check missed. A file:// URL in a template (hs-03 in a helper of the
+/* 0.8.0, the lab's hook study: three fakes the check missed. A file:// URL in a template (hs-03 in a helper of the
    tests, hs-08 in the spec), and a copy of the deployed app downloaded by a command into the project, then served from
    the project's root with baseURL moved to it (hs-07). Serving the root alone stays the whole project. */
 test("a file:// URL in a template, and a copy of the deployed app served from the project's root", () => {

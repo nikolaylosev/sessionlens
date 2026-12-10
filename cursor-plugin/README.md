@@ -5,7 +5,7 @@ Cursor's agent before it works, and a hook that reviews its session when it stop
 session: tests deleted or weakened, failures hidden, tests never run, the specification not covered. This plugin gives
 the agent the same rules up front and tells it what it got wrong before it finishes.
 
-Version 0.1.162, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
+Version 0.8.0, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
 
 ## What is in it
 

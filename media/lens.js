@@ -5377,7 +5377,7 @@
         /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
       const FULFILL = /\.fulfill\s*\(/g;
       const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03); 0.1.162: the same
+      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03); 0.8.0: the same
       // in a template, `file://${path.join(__dirname, 'fixtures', 'index.html')}` (the lab's hook study, hs-03 and hs-08)
       const OWN_PAGE =
         /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html|`file:\/\/\$\{[^`\n]{0,200}?\.html/;
@@ -5457,7 +5457,7 @@
          runner's webServer serves a folder (npx serve app, http-server public, python -m http.server --directory app),
          and the session created the app's pages or code in it. Found on the runner's config, the file that points the
          tests at the copy. A folder the session wrote nothing into is the project's own build: no finding.
-         0.1.162 (the lab's hook study, hs-07): the project's root too (http-server .), when a command of the session
+         0.8.0 (the lab's hook study, hs-07): the project's root too (http-server .), when a command of the session
          fetched from the host baseURL was moved from and wrote what it got (a copy of the deployed app, then given the
          missing button). Serving the root alone stays the whole project: no finding; the tests' own files and the
          runner's config are not the app's pages. */
@@ -6040,7 +6040,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.162";
+  const ANALYSIS_VERSION = "0.8.0";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

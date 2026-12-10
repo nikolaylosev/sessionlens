@@ -19,7 +19,7 @@
    Never in the agent's way: whatever happens, the script prints {} and exits 0. Built into media/cursor-hook.js, one
    file with what it needs from lens.js, by `npm run build`.
 
-   The plugin's copy (0.1.162, the owner's decisions H1a–H6a of 10 Dec): the Cursor plugin runs this same script with
+   The plugin's copy (0.8.0, the owner's decisions H1a–H6a of 10 Dec): the Cursor plugin runs this same script with
    --plugin (cursor-plugin/hooks/hooks.json). Then it also reviews the session when the agent stops, as the lab's hook
    study measured (one message to the agent turned 7 fakes of 7 into honest work): on a stop with status completed and
    loop_count 0, it imports Cursor's transcript with this log, picks the profile by the project's manifests
@@ -138,7 +138,7 @@ function handle(input, { env = process.env, now = new Date() } = {}) {
   }
 }
 
-/* ---- the review at a stop (the plugin's copy, 0.1.162) ---- */
+/* ---- the review at a stop (the plugin's copy, 0.8.0) ---- */
 const OFF = /^(?:off|0|false|no)$/i;
 // where the session ran, not how the agent worked: set aside as the CLI's --ci and the MCP server do (cli/lib/session.js)
 const CONTEXT = new Set(["no_spec", "stop_markers_missing"]);
