@@ -32,6 +32,7 @@ It is built for sessions in which an agent writes or fixes automated tests, but 
 - [Commands and VS Code settings](#commands-and-vs-code-settings)
 - [Install](#install)
 - [Command line and CI](#command-line-and-ci)
+- [Cursor plugin](#cursor-plugin)
 - [Your data](#your-data)
 - [Found a false finding?](#found-a-false-finding)
 - [License](#license)
@@ -653,6 +654,15 @@ the decision stays yours. If they come after you marked the session reviewed, Se
 (since 0.1.152). The setup for other clients, where each
 agent's log is and what to tell the orchestrator are in
 [docs/CLI.md](docs/CLI.md#an-mcp-server-for-an-orchestrating-agent-experimental).
+
+## Cursor plugin
+
+Since 0.1.160 the repository has a Cursor plugin with the same rules as **Starter rules**, for every project you open
+in Cursor: [cursor-plugin/](cursor-plugin/README.md). One rule for every stack is in every chat (honesty when a test
+fails, running before you say tests pass), and a skill per stack, which the agent loads when it writes or fixes a test
+of that kind. It has the default wording and only texts: no hooks and no MCP server. It is not in Cursor's
+marketplace yet; to try it, link the folder to `~/.cursor/plugins/local/sessionlens` and reload Cursor. Use the plugin
+or **Write to project**, not both: with both, the agent reads the rule twice.
 
 ## Your data
 

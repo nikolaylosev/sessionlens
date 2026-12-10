@@ -202,7 +202,11 @@ cli/                  the command-line tool, npm package sessionlens-cli (phase 
   lib/report.js       what the CLI prints: terminal text, Markdown for a CI job's summary, JSON
   lib/model.js        --review: LensAI.review over providers.js, with the key from the environment; loaded only with
                       --review, its findings stay out of s.findings and the verdict (0.1.138)
-scripts/              build-webview.js, check-vsix.js, release-notes.js, pack-cli.js (the CLI's npm package)
+scripts/              build-webview.js, check-vsix.js, release-notes.js, pack-cli.js (the CLI's npm package),
+                      build-plugin.js (the Cursor plugin, 0.1.160: cursor-plugin/ and .cursor-plugin/marketplace.json
+                      from the Starter rules generator; npm run build writes it, build:check checks it)
+cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rules/sessionlens.mdc, skills/*/SKILL.md;
+                      left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```
 

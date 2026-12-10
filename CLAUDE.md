@@ -3,6 +3,7 @@
 ## Before you change anything
 - Read the file you are about to edit in full. Read docs/RULES-ARCHITECTURE.md for the part you touch (docs/ARCHITECTURE.md is the overview).
 - media/app.js is generated from src/webview/, and media/cursor-hook.js from src/hook/ — never edit them by hand.
+  The same for cursor-plugin/ and .cursor-plugin/marketplace.json, which scripts/build-plugin.js builds (0.1.160).
   Change the source, run `npm run build`, commit both.
 - Do not touch vendored files: media/vendor-eslint*.js, media/vendor-ruff.js, media/tree-sitter.js, *.wasm.
   media/vendor-ruff.js and media/ruff.wasm come from `node scripts/vendor-ruff.js` (the pinned devDependency).

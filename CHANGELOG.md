@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.160
+
+### Added
+- **A Cursor plugin with the rules** (`cursor-plugin/`, not yet in Cursor's marketplace). One rule for every stack,
+  in every chat: honesty when a test fails, and running before you say tests pass. And a skill per stack (Playwright,
+  Cypress, Detox, Python, Java, C#, API, Appium, Robot, any other), which the agent loads when it writes a test of
+  that kind. The same texts as **Starter rules**, with the default wording; only texts, nothing that runs. Install it by
+  linking the folder to `~/.cursor/plugins/local/sessionlens`: see its README.
+
+### Changed
+- **A skill's description names its stack.** Starter rules, `sessionlens rules --as skill` and the MCP tool's skill
+  now say "(qa-ts: Playwright, Jest, Vitest, TypeScript / JavaScript)", not only the profile's name, so an agent
+  with several such skills loads the one of the project's stack.
+
 ## 0.1.159
 
 ### Added
