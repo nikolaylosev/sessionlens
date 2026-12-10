@@ -212,11 +212,12 @@ function cleanLogs({ home, now = Date.now(), days = LOG_DAYS, platform = process
    version of it in the log, or for its first edit, the file after with the edit undone (afterFileEdit's old and new
    text); a file whose version before cannot be told is not an edit here, its later ones are. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function readLog({ home, id, platform = process.platform }) {
+function readLog({ home, id, platform = process.platform, dir = "" }) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   let text;
   try {
-    text = fs.readFileSync(path.join(paths(home, platform).logDir, id + ".jsonl"), "utf8");
+    // dir: the log folder itself (the hook's SESSIONLENS_HOOK_LOG, 0.1.162); else the one under home
+    text = fs.readFileSync(path.join(dir || paths(home, platform).logDir, id + ".jsonl"), "utf8");
   } catch {
     return null;
   }
@@ -296,7 +297,36 @@ function isRecording({ home, platform = process.platform }) {
   return !r.error && r.exists && installed(r.json);
 }
 
+/* The SessionLens plugin for Cursor (0.1.162, the owner's H4a): its hooks record the runs as this hook does, so Record
+   Cursor runs is not needed where it is. Found as a local install (~/.cursor/plugins/local/<folder> whose manifest is
+   named sessionlens) or one from a marketplace (~/.cursor/plugins/cache/<marketplace>/sessionlens). → the folder, or "" */
+const PLUGIN = "sessionlens";
+function pluginInstalled({ home }) {
+  const base = path.join(home, ".cursor", "plugins");
+  const dirs = (d) => {
+    try {
+      return fs.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory() || x.isSymbolicLink());
+    } catch {
+      return [];
+    }
+  };
+  for (const x of dirs(path.join(base, "local"))) {
+    const d = path.join(base, "local", x.name);
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(d, ".cursor-plugin", "plugin.json"), "utf8")).name === PLUGIN) return d;
+    } catch {
+      /* no manifest, or not one of ours */
+    }
+  }
+  for (const m of dirs(path.join(base, "cache"))) {
+    const d = path.join(base, "cache", m.name, PLUGIN);
+    if (fs.existsSync(d)) return d;
+  }
+  return "";
+}
+
 module.exports = {
+  pluginInstalled,
   HOOK_EVENTS,
   TIMEOUT_S,
   LOG_DAYS,

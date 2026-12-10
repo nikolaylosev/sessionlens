@@ -1,8 +1,8 @@
 {
   "name": "sessionlens",
-  "displayName": "SessionLens rules",
+  "displayName": "SessionLens",
   "version": "0.1.162",
-  "description": "The rules SessionLens checks AI agents' test work against: keep red tests honest, run before you claim a pass, and each stack's locators, waits and assertions.",
+  "description": "The rules SessionLens checks AI agents' test work against (keep red tests honest, run before you claim a pass, each stack's locators, waits and assertions), and a hook that reviews the session when the agent stops.",
   "author": {
     "name": "SessionLens contributors"
   },
@@ -23,8 +23,10 @@
     "testing",
     "qa",
     "rules",
-    "skills"
+    "skills",
+    "hooks"
   ],
   "rules": "./rules/",
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json"
 }

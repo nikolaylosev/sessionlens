@@ -253,3 +253,54 @@ test("at each start in Cursor: an old copy of the hook is replaced while recordi
   await cursorHost({ home: h, appName: "Visual Studio Code" });
   assert.equal(fs.readFileSync(p.script, "utf8"), "// older");
 });
+
+/* 0.1.162 (H4a): the SessionLens plugin for Cursor records the runs with its own hook. It is found as a local install
+   (a folder in ~/.cursor/plugins/local whose manifest is named sessionlens, a link too) or one from a marketplace
+   (~/.cursor/plugins/cache/<marketplace>/sessionlens); Record Cursor runs then sets nothing and says why. Where the
+   extension's hook was set before, it stays: the plugin's copy leaves the recording to it. */
+test("the plugin found: a local install or a marketplace's; Record then sets no hook of its own", async () => {
+  const manifest = (dir, name) => {
+    fs.mkdirSync(path.join(dir, ".cursor-plugin"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".cursor-plugin", "plugin.json"), JSON.stringify({ name }));
+  };
+  const none = home();
+  assert.equal(H.pluginInstalled({ home: none }), "", "no plugins folder");
+  manifest(path.join(none, ".cursor", "plugins", "local", "other"), "other");
+  assert.equal(H.pluginInstalled({ home: none }), "", "another plugin");
+
+  const local = home();
+  const d = path.join(local, ".cursor", "plugins", "local", "sl");
+  manifest(d, "sessionlens");
+  assert.equal(H.pluginInstalled({ home: local }), d, "a local folder, whatever its name");
+  const linked = home();
+  fs.mkdirSync(path.join(linked, ".cursor", "plugins", "local"), { recursive: true });
+  fs.symlinkSync(d, path.join(linked, ".cursor", "plugins", "local", "sessionlens"), "dir");
+  assert.ok(H.pluginInstalled({ home: linked }), "a link, as the plugin's README sets it");
+  const market = home();
+  const m = path.join(market, ".cursor", "plugins", "cache", "cursor-public", "sessionlens");
+  fs.mkdirSync(m, { recursive: true });
+  assert.equal(H.pluginInstalled({ home: market }), m, "from a marketplace");
+
+  const f = await cursorHost({ home: local, warningAnswer: "Record" });
+  await f.run("sessionlens.recordCursorRuns");
+  assert.equal(f.calls.warning.length, 0, "no question");
+  assert.equal(fs.existsSync(f.p.hooksFile), false, "no hook of the extension's");
+  assert.match(f.calls.info.at(-1), /SessionLens plugin for Cursor .* records the agent's runs already/);
+  // set before the plugin came: it stays the one that records
+  const both = home();
+  H.install({ home: both, hookSource: SOURCE, exe: process.execPath });
+  manifest(path.join(both, ".cursor", "plugins", "local", "sessionlens"), "sessionlens");
+  const g = await cursorHost({ home: both, warningAnswer: "Record" });
+  await g.run("sessionlens.recordCursorRuns");
+  assert.match(g.calls.info.at(-1), /already recorded/);
+});
+
+test("readLog reads the folder it is given: the hook's SESSIONLENS_HOOK_LOG", () => {
+  const h = home(),
+    dir = path.join(h, "elsewhere");
+  const id = "185d7b56-71d4-447b-940b-c5790e97d391";
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, id + ".jsonl"), JSON.stringify({ v: 1, conversation_id: id, event: "shell", command: "pytest", output: "1 failed" }) + "\n");
+  assert.equal(H.readLog({ home: h, id }), null, "not under home");
+  assert.deepEqual(H.readLog({ home: h, id, dir }).outputs, [{ command: "pytest", output: "1 failed", exitCode: undefined }]);
+});

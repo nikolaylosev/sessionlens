@@ -45,6 +45,7 @@ module.exports = [
       "media/app.js",
       "media/app.js.map",
       "media/cursor-hook.js",
+      "cursor-plugin/hooks/sessionlens-hook.js", // a copy of media/cursor-hook.js (scripts/build-plugin.js)
       "*.vsix",
       ".vscode-test/**",
       "dist/**", // the CLI's npm package, built from cli/ and media/ by scripts/pack-cli.js

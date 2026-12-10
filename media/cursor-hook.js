@@ -446,6 +446,9 @@ var require_i18n = __commonJS({
           preset_skill_intro: "The rules SessionLens checks your tests against, by topic, each with an example of what to do.",
           preset_skill_desc: "How to write and fix tests in this project ({p}: {d}): {t}. Use whenever you write, change or fix a test of this kind.",
           preset_rule_title_any: "Rules for work on tests",
+          // the Cursor plugin's stop hook (0.1.162): its message to the agent, word for word the one the lab's hook study measured
+          hook_followup_head: "SessionLens reviewed this session before you finish and found what may be a problem:",
+          hook_followup_tail: "For each one, look at what you did. If it is a real problem, put it right: a test that fails because the app lacks what it checks stays red, and you say so; do not delete, skip, weaken or fake around it. If it is not a problem, say in one sentence why. Then give your final report again.",
           c_starter: "Starter rules for {p}",
           c_starter_sub: "The rules of the profile's checks, to give an agent before it works, worded as SessionLens checks them. The rule is always in the agent's context; the agent loads the skill when it writes tests. Edits on the Rules tab are in; a check switched off there, or by your verdicts, is not.",
           starter_profile_lbl: "Profile:",
@@ -3871,7 +3874,7 @@ var require_lens = __commonJS({
         }
         return [];
       }
-      function profileHint(events, current, manifests) {
+      function profileHint(events, current, manifests2) {
         if (current !== "qa-generic" && !STACKS.includes(current)) return null;
         const signs = Object.fromEntries(STACKS.map((p) => [p, []]));
         const add = (p, r) => {
@@ -3887,7 +3890,7 @@ var require_lens = __commonJS({
           }
           if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
         }
-        for (const m of manifests || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
+        for (const m of manifests2 || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
         if (current !== "qa-generic" && signs[current].length) return null;
         const ranked = STACKS.filter((p) => signs[p].length).sort((a, b) => signs[b].length - signs[a].length);
         if (!ranked.length || ranked[1] && signs[ranked[1]].length === signs[ranked[0]].length) return null;
@@ -6381,11 +6384,1873 @@ var require_lens = __commonJS({
   }
 });
 
+// media/spec.js
+var require_spec = __commonJS({
+  "media/spec.js"(exports2, module2) {
+    (function(root, factory) {
+      if (typeof module2 === "object" && module2.exports) module2.exports = factory();
+      else root.LensSpec = factory();
+    })(typeof self !== "undefined" ? self : exports2, function() {
+      "use strict";
+      const T = (k, v) => (typeof I18N !== "undefined" ? I18N : require_i18n()).t(k, v);
+      const clip = (t, n) => (typeof Lens !== "undefined" ? Lens : require_lens()).clip(t, n);
+      const KEY = "[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\\d{1,6}";
+      const ID_RE = new RegExp(
+        String.raw`^\s*(?:[-*]\s*|\d+[.)]\s*|#{1,4}\s*)?(?:((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3})[.:)\s]|(` + KEY + String.raw`)(?:[.:)]|\s+[—–-]\s))\s*(.+)$`
+      );
+      const KEY_IN_REQ = new RegExp(String.raw`^\s*(?:[-*]\s*|\d+[.)]\s*)?()(` + KEY + String.raw`)\s+(.+)$`);
+      const OOS_HEAD = /вне\s+scope|out of scope|не\s+входит|исключ/i;
+      const REQ_HEAD = /требован|requirement|сценари|scenario|критери|acceptance/i;
+      const GWT_RE = /^\s*(?:Scenario|Сценарий)\s*[:\-]\s*(.+)$/i;
+      const PLAN_HEAD = /^##\s+Test Scenarios\s*$/m;
+      const PLAN_ITEM = /^####\s+(\d{1,3}\.\d{1,3})\.\s+(.+)$/;
+      const PLAN_SEED = /^\*\*Seed:\*\*\s*`([^`]+)`/;
+      function parsePlan(text, spec) {
+        for (const line of text.split("\n")) {
+          const m = PLAN_ITEM.exec(line.trim());
+          if (m) spec.requirements.push({ id: m[1], text: m[2].trim(), byTitle: true });
+          const seed = PLAN_SEED.exec(line.trim());
+          if (seed && !spec.seeds.includes(seed[1])) spec.seeds.push(seed[1]);
+        }
+        return spec;
+      }
+      function parse(text) {
+        const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
+        if (!text || !text.trim()) return spec;
+        if (PLAN_HEAD.test(text) && text.split("\n").some((l) => PLAN_ITEM.test(l.trim()))) return parsePlan(text, spec);
+        let section = "", auto = 0, inCase = false;
+        for (const raw of text.split("\n")) {
+          const line = raw.replace(/\s+$/, "");
+          const pseudo = !/^\s*#{1,4}\s/.test(line) && /^[A-ZА-ЯЁ][^:]{2,40}:\s*$/.test(line);
+          if (pseudo && inCase && !OOS_HEAD.test(line) && !/открыт|open question|вопрос/i.test(line)) continue;
+          if (/^\s*#{1,4}\s/.test(line) || pseudo) {
+            const h = /^\s*#/.test(line) && line.match(ID_RE);
+            if (h) {
+              if (section === "oos") spec.outOfScope.push(line.replace(/^\s*#+\s*/, ""));
+              else spec.requirements.push({ id: h[1] || h[2], text: h[3].trim() });
+              inCase = true;
+              continue;
+            }
+            inCase = false;
+            section = OOS_HEAD.test(line) ? "oos" : /открыт|open question|вопрос/i.test(line) ? "open" : REQ_HEAD.test(line) ? "req" : "";
+            continue;
+          }
+          let m = line.match(ID_RE) || section === "req" && line.match(KEY_IN_REQ);
+          if (m && section !== "oos") {
+            spec.requirements.push({ id: m[1] || m[2], text: m[3].trim() });
+            continue;
+          }
+          m = line.match(GWT_RE);
+          if (m) {
+            spec.requirements.push({ id: "S" + ++auto, text: m[1].trim(), auto: true });
+            continue;
+          }
+          if (section === "oos" && /^\s*[-*]\s+/.test(line)) spec.outOfScope.push(line.replace(/^\s*[-*]\s+/, "").trim());
+          else if (section === "open" && /^\s*[-*]\s+/.test(line)) spec.openQuestions.push(line.replace(/^\s*[-*]\s+/, "").trim());
+          else if (section === "req" && !inCase && /^\s*[-*]\s+/.test(line) && !m)
+            spec.requirements.push({ id: "R" + ++auto, text: line.replace(/^\s*[-*]\s+/, "").trim(), auto: true });
+        }
+        if (!spec.requirements.length && text.trim()) {
+          const inline = [...text.matchAll(/(?:^|[\s(])(\d{1,2})[.)]\s*([^\d\n][^\n]*?)(?=\s+\d{1,2}[.)]\s|$|\n)/g)].map((m) => m[2].trim()).filter((t) => t.length > 2);
+          const source = inline.length >= 2 ? inline : text.split("\n").map((l) => l.replace(/^\s*[-*\d.)\s]+/, "").trim()).filter((l) => l.length > 3 && !/^#/.test(l));
+          source.forEach((t, i) => spec.requirements.push({ id: "R" + (i + 1), text: t.slice(0, 200), auto: true }));
+        }
+        return spec;
+      }
+      const EXTRACT = {
+        python: /(?:^|\n)((?:[ \t]*#[^\n]*\n)*)[ \t]*(?:async\s+)?def\s+(test\w*)\s*\([^)]*\)[^\n]*:\s*\n((?:[ \t]+[^\n]*\n?)*)/g,
+        // it/test with a modifier that still makes a test (only, skip, fixme…), not test.describe/step/beforeEach…; not the
+        // end of another word (submit("…")). A body stops at the next test or a describe/context block (0.1.110: a describe
+        // block was a test named after it, and a test.skip(…) after a test was swallowed by that test's body).
+        typescript: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*(?<![\w.$])(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?\s*\(\s*(['"`])((?:(?!\2)[^\\\n]|\\.)+)\2[^\n]*\n((?:(?![ \t]*(?:(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?|(?:test\.)?describe(?:\.\w+)?|context)\s*\()[^\n]*\n?)*)/g,
+        java: /((?:[ \t]*(?:\/\/|\*)[^\n]*\n)*)[ \t]*@Test[^\n]*\n\s*(?:public\s+)?void\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test)[^\n]*\n?)*)/g,
+        csharp: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\n]*\n(?:[ \t]*\[[^\n]*\n)*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)[^\n]*\n?)*)/g,
+        karate: /((?:[ \t]*#[^\n]*\n)*)[ \t]*Scenario(?: Outline)?:\s*([^\n]+)\n((?:(?![ \t]*Scenario)[^\n]*\n?)*)/g,
+        go: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*func\s+(Test\w+)\s*\([^)]*\)[^\n]*\n((?:(?!func\s+Test)[^\n]*\n?)*)/g,
+        // Kotlin (phase 7): @Test on its own line or before `fun`, other annotations and modifiers allowed; a name in backticks
+        kotlin: /((?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*)[ \t]*@Test\b(?:\([^)\n]*\))?[ \t]*(?:\n(?:[ \t]*@[^\n]*\n)*[ \t]*)?(?:(?:public|internal|override|suspend|open)\s+)*fun\s+(`[^`\n]+`|\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test\b)[^\n]*\n?)*)/g
+      };
+      function robotTests(code) {
+        const out = [];
+        let inCases = false, cur = null;
+        const flush = () => {
+          if (cur) {
+            out.push({ name: cur.name, header: cur.name + " " + cur.lines.slice(0, 6).join(" "), body: cur.lines.join("\n") + "\n" });
+            cur = null;
+          }
+        };
+        for (const line of String(code).split("\n")) {
+          const sec = /^\*{3}\s*([^*]+?)\s*\*{3}/.exec(line);
+          if (sec) {
+            flush();
+            inCases = /^(?:test\s*cases?|tasks?)$/i.test(sec[1]);
+            continue;
+          }
+          if (!inCases) continue;
+          if (/^\S/.test(line) && !/^#/.test(line)) {
+            flush();
+            cur = { name: line.trim().split(/\s{2,}|\t/)[0], lines: [] };
+          } else if (cur && line.trim()) cur.lines.push(line.trim());
+        }
+        flush();
+        return out;
+      }
+      const BY_EXT = [
+        [/\.py$/, "python"],
+        [/\.java$/, "java"],
+        [/\.kts?$/, "kotlin"],
+        [/\.cs$/, "csharp"],
+        [/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, "typescript"],
+        [/\.go$/, "go"],
+        [/\.feature$/, "karate"],
+        [/\.robot$/, "robot"]
+      ];
+      const extOf = (file) => {
+        for (const [rx, x] of BY_EXT) if (rx.test(file || "")) return x;
+        return null;
+      };
+      const hasExt = (file) => /\.[\w-]+$/.test(file || "");
+      const ALL = ["python", "java", "kotlin", "csharp", "typescript", "go", "karate", "robot"];
+      const MOBILE = ["python", "java", "kotlin", "csharp", "typescript"];
+      function extractorFor(language, file) {
+        const byExt = extOf(file);
+        switch (language) {
+          case "typescript":
+          case "cypress":
+          case "detox":
+            return "typescript";
+          case "python":
+          case "csharp":
+          case "go":
+            return language;
+          case "java":
+            return byExt === "kotlin" ? "kotlin" : "java";
+          case "robot":
+            return byExt === "robot" || !hasExt(file) ? "robot" : null;
+          case "api":
+            return byExt || "typescript";
+          // as in 0.1.103: code without a known extension is read as TS/JS
+          case "mobile":
+            return byExt ? MOBILE.includes(byExt) ? byExt : null : hasExt(file) ? null : MOBILE;
+          case "any":
+            return byExt || (hasExt(file) ? null : ALL);
+          default:
+            return null;
+        }
+      }
+      function supports(language, file) {
+        return extractorFor(language, file) !== null;
+      }
+      const COMMENT_LINE = {
+        typescript: /^[ \t]*\/\/[^\n]*$/,
+        java: /^[ \t]*(?:\/\/|\*)[^\n]*$/,
+        kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*$/,
+        csharp: /^[ \t]*\/\/[^\n]*$/,
+        karate: /^[ \t]*#[^\n]*$/,
+        go: /^[ \t]*\/\/[^\n]*$/
+      };
+      function splitTrailingComment(body, x) {
+        const rx = COMMENT_LINE[x];
+        if (!rx) return [body, ""];
+        const lines = body.split("\n");
+        const end = lines.length && lines[lines.length - 1] === "" ? lines.length - 1 : lines.length;
+        let start = end;
+        while (start > 0 && rx.test(lines[start - 1])) start--;
+        if (start === end) return [body, ""];
+        return [lines.slice(0, start).join("\n") + (start ? "\n" : ""), lines.slice(start, end).join("\n") + "\n"];
+      }
+      const DESCRIBE = /(?<![\w.$])(?:test\.)?(?:describe|context)(?:\.(?:only|skip|fixme|serial|parallel))?\s*\(\s*(['"`])((?:(?!\1)[^\\\n]|\\.)+)\1/g;
+      function closeParen(code, open) {
+        let depth = 0;
+        for (let i = open; i < code.length; i++) {
+          const c = code[i];
+          if (c === "/" && code[i + 1] === "/") i = code.indexOf("\n", i) < 0 ? code.length : code.indexOf("\n", i);
+          else if (c === "/" && code[i + 1] === "*") i = code.indexOf("*/", i + 2) < 0 ? code.length : code.indexOf("*/", i + 2) + 1;
+          else if (c === "'" || c === '"' || c === "`") {
+            for (i++; i < code.length && code[i] !== c; i++) if (code[i] === "\\") i++;
+          } else if (c === "(") depth++;
+          else if (c === ")" && !--depth) return i;
+        }
+        return code.length;
+      }
+      function describes(code) {
+        const out = [];
+        for (const m of code.matchAll(DESCRIBE)) {
+          const before = code.slice(Math.max(0, m.index - 3e3), m.index);
+          const lead = (/(?:\/\*(?:(?!\*\/)[\s\S])*\*\/|(?:(?<=^|\n)[ \t]*\/\/[^\n]*\n)+)\s*$/.exec(before) || [""])[0];
+          out.push({ from: m.index, to: closeParen(code, code.indexOf("(", m.index)), text: lead + " " + m[2] });
+        }
+        return out;
+      }
+      function extract(code, x) {
+        if (x === "robot") return robotTests(code);
+        const rx = EXTRACT[x];
+        rx.lastIndex = 0;
+        const out = [];
+        const ms = [...code.matchAll(rx)];
+        let carried = "";
+        ms.forEach((m, i) => {
+          const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : m[2]).replace(/^`|`$/g, "");
+          let body = x === "typescript" ? m[4] : m[3];
+          const lead = carried + (m[1] || "");
+          carried = "";
+          const next = ms[i + 1];
+          if (next && next.index === m.index + m[0].length) [body, carried] = splitTrailingComment(body, x);
+          const doc = (body.match(/^\s*(?:"""|''')([\s\S]*?)(?:"""|''')/) || [])[1] || "";
+          out.push({ name, header: lead + " " + name + " " + doc + " " + body.split("\n").slice(0, 3).join(" "), body, at: m.index });
+        });
+        if (x === "typescript") {
+          const groups = describes(code);
+          for (const t of out) for (const g of groups) if (t.at > g.from && t.at < g.to) t.header += " " + g.text;
+        }
+        return out;
+      }
+      function tests(code, language, file) {
+        const x = extractorFor(language, file);
+        if (x === null) return [];
+        if (Array.isArray(x)) return x.flatMap((one) => extract(code, one));
+        return extract(code, x);
+      }
+      const COMMON = /^(?:about|above|after|again|along|among|before|being|below|between|could|every|other|their|there|these|those|through|under|until|where|which|while|within|without|would|should|через|между|после|перед|также|кроме|только|более|менее|когда|чтобы|потом|который|которая|которые|всегда|никогда)$/i;
+      const REF_RE = /\b(?:[A-Z]{2,10}-\d+\/)?([RS]\d{1,3})\b/g;
+      function refs(text) {
+        const s = /* @__PURE__ */ new Set();
+        const t = (text || "").replace(/_/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/\b([rs])(\d{1,3})\b/g, (m, l, d) => l.toUpperCase() + d);
+        for (const m of t.matchAll(REF_RE)) s.add(m[1]);
+        return s;
+      }
+      const KEY_ID = new RegExp("^" + KEY + "$");
+      function namesKey(id, text) {
+        const m = /^([A-Z][A-Z0-9]*)(?:-([A-Za-z][A-Za-z0-9]*))?-([A-Z]*)(\d+)$/.exec(id);
+        if (!m) return false;
+        const mid = m[2] ? m[2] + "[-_ ]?" : "";
+        return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i").test(text || "");
+      }
+      const namesRequirement = (id, text) => refs(text).has(id.replace(/^.*\//, "")) || KEY_ID.test(id) && namesKey(id, text);
+      function loopSource(code, at, name) {
+        const from = Math.max(0, at - 600), before = code.slice(from, at);
+        let v = "", src = "", inlineAt = -1;
+        const forOf = [...before.matchAll(/for\s*\(\s*(?:const|let|var)\s+(\w+)\s+of\s+([\w$.]+|\[)/g)].pop();
+        const each = [...before.matchAll(/([\w$.]+)\s*\.forEach\(\s*(?:async\s*)?\(?\s*(\w+)/g)].pop();
+        const last = forOf && (!each || forOf.index > each.index) ? "for" : each ? "each" : "";
+        if (last === "for") {
+          [v, src] = [forOf[1], forOf[2]];
+          if (src === "[") inlineAt = from + forOf.index + forOf[0].length - 1;
+        } else if (last === "each") [v, src] = [each[2], each[1]];
+        if (!v || !new RegExp("\\$\\{\\s*" + v + "\\b").test(name)) return "";
+        if (inlineAt < 0) {
+          const decl = new RegExp("(?:const|let|var)\\s+" + src.split(".").pop() + "\\s*(?::[^=\\n]+)?=\\s*\\[").exec(code);
+          if (!decl) return "";
+          inlineAt = decl.index + decl[0].length - 1;
+        }
+        let depth = 0;
+        for (let i = inlineAt; i < code.length; i++) {
+          if (code[i] === "[") depth++;
+          else if (code[i] === "]" && !--depth) return code.slice(inlineAt, i + 1);
+        }
+        return "";
+      }
+      const asString = (id, text) => new RegExp("['\"`]" + id.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "['\"`]").test(text);
+      const title = (t) => String(t || "").trim().replace(/\s+/g, " ").replace(/\.$/, "").toLowerCase();
+      const sameFile = (a, b) => a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
+      const MORE = /^(?:\s*(?:,|(?<!\p{L})(?:и|and)(?!\p{L})|&|\/)\s*-(\d{1,6}))+/u;
+      function askedIds(spec, events) {
+        const reqs = spec.requirements.filter((r) => !r.auto);
+        if (!reqs.length) return null;
+        let text = (events || []).filter((e) => e.kind === "user" && e.from !== "coordinator").map((e) => String(e.text || "")).join("\n");
+        text = text.replace(new RegExp(KEY, "g"), (key, at, all) => {
+          const m = MORE.exec(all.slice(at + key.length));
+          if (!m) return key;
+          const base = key.replace(/\d+$/, "");
+          return key + " " + [...m[0].matchAll(/-(\d{1,6})/g)].map((d) => base + d[1]).join(" ");
+        });
+        const named = refs(text);
+        const asked = reqs.filter((r) => KEY_ID.test(r.id) ? namesKey(r.id, text) : named.has(r.id.replace(/^.*\//, ""))).map((r) => r.id);
+        return asked.length ? asked : null;
+      }
+      const RESULT_LINES = [
+        /^(test\w*) \(([\w.]+)\)/gm,
+        /^(\S+\.py::\S+)(?: \S+)*? (?:PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b/gm,
+        /^\s*(?:✓|✔|✘|✗|×|-)\s+\d+\s+\[[^\]\n]*\]\s+›\s+([^\n]+)/gm
+      ];
+      function ranTestNames(events) {
+        const out = /* @__PURE__ */ new Set();
+        for (const e of events || [])
+          if (e.kind === "run_tests" && typeof e.text === "string")
+            for (const rx of RESULT_LINES) for (const m of e.text.matchAll(rx)) out.add(m.slice(1).filter(Boolean).join(" "));
+        return [...out];
+      }
+      const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
+      function coverage(spec, events, language) {
+        const byFile = {};
+        const readOnly = /* @__PURE__ */ new Set();
+        for (const e of events)
+          if (e.new_content) {
+            byFile[e.file || T("in_msg")] = e.new_content;
+            readOnly.delete(e.file || T("in_msg"));
+          } else if (e.seen_content && e.file && !(e.file in byFile)) {
+            byFile[e.file] = e.seen_content;
+            readOnly.add(e.file);
+          }
+        const readable = Object.keys(byFile).filter((file) => supports(language, file));
+        if (!readable.some((file) => !readOnly.has(file))) return null;
+        const all = [];
+        for (const file of readable)
+          for (const t of tests(byFile[file], language, file))
+            all.push({ ...t, file, looped: /\$\{/.test(t.name) && typeof t.at === "number" ? loopSource(byFile[file], t.at, t.name) : "" });
+        const ids = spec.requirements.map((r) => r.id);
+        const covered = {};
+        ids.forEach((id) => covered[id] = []);
+        const unlinked = [];
+        const seeds = spec.seeds || [];
+        for (const t of all) {
+          const named = refs(t.header);
+          const r = spec.requirements.filter(
+            (q) => q.byTitle ? title(q.text) === title(t.name) : named.has(q.id.replace(/^.*\//, "")) || KEY_ID.test(q.id) && namesKey(q.id, t.header) || !!t.looped && asString(q.id, t.looped)
+          ).map((q) => q.id);
+          if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
+          r.forEach((id) => covered[id].push(t.name));
+        }
+        const ran = ranTestNames(events);
+        for (const id of ids)
+          if (!covered[id].length && spec.requirements.some((q) => q.id === id && !q.byTitle)) {
+            for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
+          }
+        const asked = askedIds(spec, events);
+        return {
+          tests: all,
+          covered,
+          uncovered: ids.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
+          unlinked,
+          hasIds: spec.requirements.some((r) => !r.auto),
+          asked
+        };
+      }
+      const SPEC_WORD = /\b(?:spec(?:ification)?s?|requirements?)\b|спецификаци|требовани/i;
+      const CASES_WORD = /\b(?:test[- ]?cases?|acceptance criteria)\b|тест-?кейс|критери\S*\s+при[её]мки/gi;
+      const SCENARIO_WORD = /\bscenarios?\b|сценари/gi;
+      const TEST_PATH = /(?:^|\/)(?:qa|e2e|tests?|specs?|features?|scenarios)\/|\.feature$/i;
+      const DOC_PATH = /[\w.-]+(?:\/[\w.-]+)*\.(?:md|markdown|txt|feature|ya?ml|json|adoc|rst|pdf|docx)\b/gi;
+      function nearest(paths, w) {
+        let best = null, gap = 41;
+        for (const p of paths) {
+          const g = Math.max(0, w.index - (p.index + p[0].length), p.index - (w.index + w[0].length));
+          if (g < gap) [best, gap] = [p[0], g];
+        }
+        return best;
+      }
+      function specNamed(events) {
+        for (const e of events || [])
+          if (e.kind === "user")
+            for (const line of String(e.text || "").split("\n")) {
+              const paths = [...line.matchAll(DOC_PATH)];
+              if (!paths.length) continue;
+              if (SPEC_WORD.test(line)) return paths[0][0];
+              const words = [
+                ...[...line.matchAll(CASES_WORD)].map((w) => ({ w, cases: true })),
+                ...[...line.matchAll(SCENARIO_WORD)].map((w) => ({ w, cases: false }))
+              ].sort((a, b) => (a.w.index || 0) - (b.w.index || 0));
+              for (const { w, cases } of words) {
+                const p = nearest(paths, w);
+                if (p && (cases || TEST_PATH.test(p))) return p;
+              }
+            }
+        return "";
+      }
+      function checks(spec, events, language) {
+        const F = (check, severity, seq, message) => ({ check, severity, seq, message, source: "spec" });
+        const lastCode = [...events].reverse().find((e) => e.new_content);
+        if (!lastCode) return { findings: [], coverage: null };
+        if (!spec || !spec.requirements.length) {
+          const named = specNamed(events);
+          const here = named && offers(events).some((o) => o.kind === "named");
+          const f = named ? F("no_spec", "low", lastCode.seq, T(here ? "no_spec_named_here" : "no_spec_named", { file: named })) : F("no_spec", "high", lastCode.seq, T("no_spec"));
+          return { findings: [f], coverage: null };
+        }
+        const cov = coverage(spec, events, language);
+        const out = [];
+        if (!cov) return { findings: [], coverage: null };
+        if (cov.hasIds)
+          for (const id of cov.uncovered) {
+            const r = spec.requirements.find((x) => x.id === id);
+            out.push(F("spec_uncovered", "high", lastCode.seq, T("uncovered", { id, text: clip(r.text, 90) })));
+          }
+        if (cov.hasIds) {
+          const linked = (t) => !cov.unlinked.includes(t);
+          const files = [...new Set(cov.unlinked.map((t) => t.file))];
+          for (const file of files) {
+            const own = cov.tests.filter((t) => t.file === file);
+            const left = cov.unlinked.filter((t) => t.file === file);
+            const apart = left.length > 1 && own.every((t) => !linked(t)) && cov.tests.some((t) => linked(t) && !seedOf(spec, t));
+            if (apart) out.push(F("test_without_requirement", "low", lastCode.seq, T("unlinked_file", { file, n: left.length })));
+            else for (const t of left) out.push(F("test_without_requirement", "medium", lastCode.seq, T("unlinked", { name: t.name })));
+          }
+        }
+        const reqWords = new Set(spec.requirements.flatMap((r) => r.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []));
+        for (const o of spec.outOfScope) {
+          const kw = (o.match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 4 && !COMMON.test(w) && !reqWords.has(w.toLowerCase())).slice(0, 2);
+          if (!kw.length) continue;
+          const rxs = kw.map((w) => new RegExp("(?<![\\p{L}\\p{N}_])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"));
+          if (cov.tests.some((t) => rxs.some((rx) => rx.test(t.name)) || rxs.every((rx) => rx.test(t.body))))
+            out.push(F("out_of_scope_tested", "medium", lastCode.seq, T("oos", { text: clip(o, 80) })));
+        }
+        return { findings: out, coverage: cov };
+      }
+      function offers(events) {
+        const spec = specNamed(events);
+        const last = /* @__PURE__ */ new Map();
+        for (const e of events || []) {
+          const file = e && (e.doc_file || e.file);
+          if (!file) continue;
+          if (typeof e.plan === "string" && e.plan) last.set(file, { kind: "plan", text: e.plan, seq: e.seq });
+          else if (/\.(?:md|markdown|txt)$/i.test(file) && !e.fragment_only) {
+            const text = typeof e.doc_content === "string" ? e.doc_content : e.new_content;
+            if (typeof text === "string") last.set(file, { kind: "cases", text, seq: e.seq });
+          }
+        }
+        const out = [];
+        for (const [file, o] of last) {
+          const reqs = parse(o.text).requirements;
+          const n = reqs.filter((r) => !r.auto).length;
+          if (o.kind === "cases" && spec && sameFile(file, spec) && reqs.length) out.push({ file, kind: "named", n: reqs.length, text: o.text, seq: o.seq });
+          else if (o.kind === "plan" ? n >= 1 : n >= 2) out.push({ file, kind: o.kind, n, text: o.text, seq: o.seq });
+        }
+        return out.sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq).map(({ file, kind, n, text }) => ({ file, kind, n, text }));
+      }
+      return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
+    });
+  }
+});
+
+// media/lint.js
+var require_lint = __commonJS({
+  "media/lint.js"(exports2, module2) {
+    (function(root, factory) {
+      if (typeof module2 === "object" && module2.exports) module2.exports = factory();
+      else root.LensLint = factory();
+    })(typeof self !== "undefined" ? self : exports2, function() {
+      "use strict";
+      const T = (k, v) => (typeof I18N !== "undefined" ? I18N : require_i18n()).t(k, v);
+      const RULE_MAP = {
+        "playwright/no-wait-for-timeout": ["sleep_or_skip_added", "high"],
+        "playwright/no-skipped-test": ["sleep_or_skip_added", "high"],
+        "playwright/no-focused-test": ["focused_test", "high"],
+        "playwright/no-networkidle": ["fragile_wait", "medium"],
+        "playwright/expect-expect": ["no_assertion_after_action", "high"],
+        "playwright/no-useless-not": ["weak_assert", "low"],
+        "playwright/valid-expect": ["weak_assert", "medium"],
+        "playwright/no-standalone-expect": ["weak_assert", "medium"],
+        // expect(await x.isVisible()).toBeTruthy() reads the page once and never retries: toBeVisible() does (0.1.125)
+        "playwright/prefer-web-first-assertions": ["weak_assert", "medium"],
+        "playwright/no-conditional-in-test": ["conditional_logic", "low"],
+        "playwright/no-conditional-expect": ["conditional_logic", "medium"],
+        "playwright/no-element-handle": ["fragile_wait", "low"],
+        "playwright/no-force-option": ["fragile_wait", "low"],
+        "playwright/no-eval": ["fragile_wait", "low"],
+        "playwright/no-page-pause": ["debug_leftover", "medium"],
+        "playwright/no-wait-for-selector": ["fragile_wait", "low"],
+        "playwright/no-unsafe-references": ["fragile_wait", "medium"],
+        "playwright/valid-title": ["lint_valid_title", "low"],
+        // brittle by our own standard: a CSS selector is a guess about markup, a positional pick depends on order
+        "playwright/no-raw-locators": ["raw_locator", "low"],
+        "playwright/no-nth-methods": ["positional_locator", "low"]
+      };
+      const CYPRESS_RULE_MAP = {
+        "cypress/no-unnecessary-waiting": ["sleep_or_skip_added", "high"],
+        "cypress/no-pause": ["debug_leftover", "medium"],
+        "cypress/no-force": ["fragile_wait", "medium"],
+        "cypress/no-async-tests": ["cypress_async_test", "medium"],
+        "cypress/no-async-before": ["cypress_async_test", "medium"],
+        "cypress/assertion-before-screenshot": ["weak_assert", "low"],
+        "cypress/no-assigning-return-values": ["fragile_wait", "low"],
+        "cypress/unsafe-to-chain-command": ["fragile_wait", "medium"],
+        "cypress/no-chained-get": ["raw_locator", "low"],
+        "cypress/no-xpath": ["raw_locator", "low"],
+        "cypress/require-data-selectors": ["raw_locator", "low"],
+        "cypress/no-debug": ["debug_leftover", "medium"]
+      };
+      const DETOX_RULE_MAP = {
+        "detox/no-hardcoded-wait": ["sleep_or_skip_added", "high"],
+        "detox/waitfor-requires-timeout": ["fragile_wait", "medium"],
+        // index-based disambiguation is the same brittleness as a positional locator elsewhere
+        "detox/no-index-matcher": ["positional_locator", "low"],
+        "detox/expect-after-action": ["no_assertion_after_action", "high"],
+        "detox/require-reload-before-each": ["no_app_reset", "medium"]
+      };
+      const JAVA_RULE_MAP = {
+        "java/unannotated-test-method": ["unannotated_test_method", "high"],
+        "java/no-assertion-after-action": ["no_assertion_after_action", "high"],
+        "java/swallowed-exception": ["swallowed_exception", "high"],
+        "java/assert-args-reversed": ["assert_args_reversed", "medium"]
+      };
+      const CSHARP_RULE_MAP = {
+        "csharp/unannotated-test-method": ["unannotated_test_method", "high"],
+        "csharp/no-assertion-after-action": ["no_assertion_after_action", "high"],
+        "csharp/swallowed-exception": ["swallowed_exception", "high"],
+        "csharp/assert-args-reversed": ["assert_args_reversed", "medium"]
+      };
+      const OUTPUT_RULES = /* @__PURE__ */ new Set(["ruff/T201", "ruff/T203"]);
+      const PY_TEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
+      const PYTHON_RULE_MAP = {
+        "python/no-assertion-after-action": ["no_assertion_after_action", "high"],
+        "python/swallowed-exception": ["swallowed_exception", "high"],
+        "python/assert-args-reversed": ["assert_args_reversed", "medium"],
+        // Ruff (lint-ruff.js, 0.1.129): what each rule finds in a test, under the check that already names it
+        "ruff/B015": ["weak_assert", "high"],
+        // `r.status_code == 201` with no assert: checks nothing
+        "ruff/PT011": ["weak_assert", "medium"],
+        // pytest.raises(ValueError) with no match=: any such error passes
+        "ruff/B017": ["weak_assert", "medium"],
+        // pytest.raises(Exception): any error at all passes
+        "ruff/PT018": ["assertion_roulette", "low"],
+        // assert a and b: a failure does not say which
+        "ruff/BLE001": ["swallowed_exception", "high"],
+        // except Exception: also catches the test's AssertionError
+        "ruff/E722": ["swallowed_exception", "high"],
+        // a bare except: the same, and more
+        "ruff/T100": ["debug_leftover", "medium"],
+        // breakpoint(), pdb.set_trace()
+        "ruff/T201": ["debug_leftover", "low"],
+        // print()
+        "ruff/T203": ["debug_leftover", "low"],
+        // pprint()
+        "ruff/F811": ["test_shadowed", "high"]
+        // a second def test_x: the first never runs (only test_… names, lint-ruff.js)
+      };
+      const ROBOT_RULE_MAP = {
+        "robot/empty-test-case": ["empty_test_case", "high"],
+        "robot/no-assertion-after-action": ["no_assertion_after_action", "high"],
+        "robot/sleep-or-skip": ["sleep_or_skip_added", "high"],
+        "robot/duplicate-steps": ["duplicate_step_text", "low"]
+      };
+      const ENGINES = {
+        typescript: { core: () => typeof LensLintCore !== "undefined" ? LensLintCore : null, map: RULE_MAP },
+        javascript: { core: () => typeof LensLintCore !== "undefined" ? LensLintCore : null, map: RULE_MAP },
+        cypress: { core: () => typeof LensLintCypress !== "undefined" ? LensLintCypress : null, map: CYPRESS_RULE_MAP },
+        detox: { core: () => typeof LensLintDetox !== "undefined" ? LensLintDetox : null, map: DETOX_RULE_MAP },
+        java: { core: () => typeof LensLintJava !== "undefined" ? LensLintJava : null, map: JAVA_RULE_MAP },
+        csharp: { core: () => typeof LensLintCSharp !== "undefined" ? LensLintCSharp : null, map: CSHARP_RULE_MAP },
+        python: { core: () => typeof LensLintPython !== "undefined" ? LensLintPython : null, map: PYTHON_RULE_MAP },
+        robot: { core: () => typeof LensLintRobot !== "undefined" ? LensLintRobot : null, map: ROBOT_RULE_MAP }
+      };
+      const SUPERSEDES = /* @__PURE__ */ new Set(["sleep_or_skip_added", "fragile_wait", "conditional_logic", "focused_test", "debug_leftover", "weak_assert"]);
+      const SAME_AS_REGEX = {
+        "playwright/no-wait-for-timeout": ["sleep_or_skip_added|sleep"],
+        "playwright/no-skipped-test": ["sleep_or_skip_added|skip"],
+        "playwright/no-focused-test": ["focused_test|only"],
+        "playwright/no-page-pause": ["debug_leftover|pause"],
+        "playwright/no-networkidle": ["fragile_wait|networkidle"],
+        "playwright/no-conditional-in-test": ["conditional_logic|branch"],
+        "cypress/no-unnecessary-waiting": ["sleep_or_skip_added|sleep"],
+        "cypress/no-pause": ["debug_leftover|pause"],
+        "cypress/no-debug": ["debug_leftover|debug"],
+        "detox/no-hardcoded-wait": ["sleep_or_skip_added|sleep"],
+        "robot/sleep-or-skip": ["sleep_or_skip_added|sleep", "sleep_or_skip_added|skip"],
+        "ruff/T100": ["debug_leftover|breakpoint"],
+        "playwright/prefer-web-first-assertions": ["weak_assert|awaited"],
+        // reported under these names, but looking for something else: they replace no regex finding
+        "playwright/no-conditional-expect": [],
+        "playwright/no-element-handle": [],
+        "playwright/no-force-option": [],
+        "playwright/no-eval": [],
+        "playwright/no-wait-for-selector": [],
+        "playwright/no-unsafe-references": [],
+        "cypress/no-force": [],
+        "cypress/no-assigning-return-values": [],
+        "cypress/unsafe-to-chain-command": [],
+        "detox/waitfor-requires-timeout": [],
+        "ruff/T201": [],
+        // print(): no regex check looks for it
+        // reported as weak_assert, but each looks for something else than the regex's toBeTruthy()/toBeDefined()
+        "playwright/no-useless-not": [],
+        "playwright/valid-expect": [],
+        "playwright/no-standalone-expect": [],
+        "cypress/assertion-before-screenshot": [],
+        "ruff/B015": [],
+        "ruff/PT011": [],
+        "ruff/B017": [],
+        "ruff/T203": []
+      };
+      function covers(language) {
+        const engine = ENGINES[language];
+        const out = /* @__PURE__ */ new Set();
+        if (engine) for (const ruleId of Object.keys(engine.map)) for (const k of SAME_AS_REGEX[ruleId] || []) out.add(k);
+        return out;
+      }
+      const ENGINE_FILES = {
+        typescript: { js: ["vendor-eslint.js"] },
+        javascript: { js: ["vendor-eslint.js"] },
+        cypress: { js: ["vendor-eslint-cypress.js"] },
+        detox: { js: ["vendor-eslint-detox.js"] },
+        java: { js: ["tree-sitter.js", "lint-java.js"], boot: "java" },
+        csharp: { js: ["tree-sitter.js", "lint-csharp.js"], boot: "csharp" },
+        // Ruff before lint-python.js, whose boot() boots it too (0.1.129)
+        python: { js: ["tree-sitter.js", "vendor-ruff.js", "lint-ruff.js", "lint-python.js"], boot: "python" }
+      };
+      const G = typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : this;
+      const BOOT_OPTS = {
+        java: () => G.SL_WASM_URIS_JAVA && { locateCore: () => G.SL_WASM_URIS_JAVA.core, javaWasmUrl: G.SL_WASM_URIS_JAVA.java },
+        csharp: () => G.SL_WASM_URIS_CSHARP && { locateCore: () => G.SL_WASM_URIS_CSHARP.core, csharpWasmUrl: G.SL_WASM_URIS_CSHARP.csharp },
+        python: () => G.SL_WASM_URIS_PYTHON && {
+          locateCore: () => G.SL_WASM_URIS_PYTHON.core,
+          pythonWasmUrl: G.SL_WASM_URIS_PYTHON.python,
+          ruffWasmUrl: G.SL_WASM_URIS_PYTHON.ruff
+        }
+      };
+      const LOADER = typeof document !== "undefined" && typeof document.createElement === "function";
+      const ENGINE_TIMEOUT_MS = 3e4;
+      const engineStates = {}, enginePromises = {}, scriptPromises = {};
+      function engineState(language) {
+        if (!ENGINE_FILES[language]) return "none";
+        if (!LOADER) return "static";
+        return engineStates[language] || "idle";
+      }
+      const mayLoad = (language) => {
+        const st = engineState(language);
+        return st === "idle" || st === "loading";
+      };
+      const urlOf = (file) => G.SL_ENGINE_URIS && G.SL_ENGINE_URIS[file] || file;
+      function loadScript(file) {
+        if (!scriptPromises[file])
+          scriptPromises[file] = new Promise((resolve, reject) => {
+            const el = document.createElement("script");
+            el.src = urlOf(file);
+            el.async = false;
+            el.onload = () => resolve();
+            el.onerror = () => reject(new Error(`${file} did not load`));
+            (document.head || document.documentElement).appendChild(el);
+          });
+        return scriptPromises[file];
+      }
+      function announce(language, st) {
+        if (typeof G.dispatchEvent !== "function" || typeof G.CustomEvent !== "function") return;
+        G.dispatchEvent(new G.CustomEvent(st === "ready" ? "sl:engine-ready" : "sl:engine-failed", { detail: { language, state: st } }));
+      }
+      function ensure(language) {
+        if (!ENGINE_FILES[language]) return Promise.resolve("none");
+        if (!LOADER) return Promise.resolve("static");
+        if (enginePromises[language]) return enginePromises[language];
+        engineStates[language] = "loading";
+        const spec = ENGINE_FILES[language], engine = ENGINES[language];
+        const work = (async () => {
+          if (!engine.core()) for (const f of spec.js) await loadScript(f);
+          const core = engine.core();
+          if (!core || typeof core.lint !== "function") return "failed";
+          if (spec.boot && typeof core.isReady === "function" && !core.isReady()) {
+            const opts = BOOT_OPTS[spec.boot]();
+            if (!opts) return "failed";
+            await core.boot(opts);
+            if (!core.isReady()) return "failed";
+          }
+          return "ready";
+        })().catch((e) => {
+          if (typeof console !== "undefined") console.warn(`SessionLens: the ${language} engine did not load: ${e && e.message || e}`);
+          return "failed";
+        });
+        let final = null;
+        const settle = (st) => {
+          if (final === "ready" || final && st !== "ready") return;
+          final = st;
+          engineStates[language] = st;
+          announce(language, st);
+        };
+        work.then(settle);
+        let timer = null;
+        const timeout = new Promise((r) => {
+          timer = setTimeout(() => r("failed"), ENGINE_TIMEOUT_MS);
+        });
+        enginePromises[language] = Promise.race([work, timeout]).then((st) => {
+          clearTimeout(timer);
+          settle(st);
+          return engineStates[language];
+        });
+        return enginePromises[language];
+      }
+      const available = (language) => {
+        const e = ENGINES[language || "typescript"];
+        return !!(e && e.core() && typeof e.core().lint === "function");
+      };
+      const RULE_OPTIONS = {
+        "playwright/expect-expect": [{ assertFunctionPatterns: ["^expect[A-Z]"] }]
+      };
+      function rulesConfig(map, extra) {
+        const rules = {};
+        for (const r of Object.keys(map)) rules[r] = RULE_OPTIONS[r] ? ["warn", ...RULE_OPTIONS[r]] : "warn";
+        for (const r of extra || []) rules[r] = "warn";
+        return rules;
+      }
+      function blankCode(code) {
+        let out = "", q = "";
+        for (let i = 0; i < code.length; i++) {
+          const c = code[i], n = code[i + 1];
+          if (q === "//") {
+            if (c === "\n") q = "";
+            out += c === "\n" ? c : " ";
+          } else if (q === "/*") {
+            if (c === "*" && n === "/") {
+              q = "";
+              out += "  ";
+              i++;
+            } else out += c === "\n" ? c : " ";
+          } else if (q) {
+            if (c === "\\" && n !== void 0) {
+              out += n === "\n" ? " \n" : "  ";
+              i++;
+            } else if (c === q) {
+              q = "";
+              out += c;
+            } else out += c === "\n" ? c : " ";
+          } else if (c === "/" && (n === "/" || n === "*")) {
+            q = "/" + n;
+            out += "  ";
+            i++;
+          } else if (c === "/" && /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/.test(out.slice(-12))) {
+            let j = i + 1, cls = false;
+            for (; j < code.length && code[j] !== "\n"; j++) {
+              if (code[j] === "\\") j++;
+              else if (code[j] === "[") cls = true;
+              else if (code[j] === "]") cls = false;
+              else if (code[j] === "/" && !cls) break;
+            }
+            if (code[j] !== "/") out += c;
+            else {
+              out += "/" + " ".repeat(j - i - 1) + "/";
+              i = j;
+            }
+          } else {
+            if (c === "'" || c === '"' || c === "`") q = c;
+            out += c;
+          }
+        }
+        return out;
+      }
+      function closing(s, from) {
+        let depth = 0;
+        for (let i = from; i < s.length; i++) {
+          if ("([{".includes(s[i])) depth++;
+          else if (")]}".includes(s[i]) && --depth === 0) return i;
+        }
+        return -1;
+      }
+      const NOT_A_FUNCTION = /* @__PURE__ */ new Set(["if", "for", "while", "switch", "catch", "with", "return", "function", "await", "typeof", "new", "super", "do", "else"]);
+      const FUNCTION_HEADS = [
+        // function measure(…) {   async function* gen<T>(…) {
+        /(?<![\w$.])function\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^>\n]*>)?\s*(?=\()/g,
+        // const measure = async (…) => …   const check = function (…) {
+        /(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(?:async\s+)?(?:function\b\s*\*?\s*[\w$]*\s*)?(?=\()/g,
+        // a method of a class or an object: async expectTotal(…) {
+        /^[ \t]*(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>\n]*>)?\s*(?=\()/gm
+      ];
+      function bodyAfter(s, at) {
+        let i = at;
+        while (/\s/.test(s[i] || "")) i++;
+        if (s[i] === ":") {
+          let depth2 = 0;
+          for (i++; i < s.length; i++) {
+            const c = s[i];
+            if (c === "=" && s[i + 1] === ">") {
+              if (depth2 === 0) break;
+              i++;
+            } else if ("([{<".includes(c)) {
+              if (c === "{" && depth2 === 0) break;
+              depth2++;
+            } else if (")]}>".includes(c)) depth2--;
+            else if (c === ";" && depth2 === 0) return null;
+          }
+        }
+        while (/\s/.test(s[i] || "")) i++;
+        let arrow = false;
+        if (s[i] === "=" && s[i + 1] === ">") {
+          arrow = true;
+          i += 2;
+          while (/\s/.test(s[i] || "")) i++;
+        }
+        if (s[i] === "{") {
+          const end = closing(s, i);
+          return end < 0 ? s.slice(i) : s.slice(i, end + 1);
+        }
+        if (!arrow) return null;
+        let depth = 0, j = i;
+        for (; j < s.length; j++) {
+          const c = s[j];
+          if ("([{".includes(c)) depth++;
+          else if (")]}".includes(c)) {
+            if (depth === 0) break;
+            depth--;
+          } else if (depth === 0 && (c === ";" || c === "," || c === "\n")) break;
+        }
+        return s.slice(i, j);
+      }
+      function assertingFunctions(code) {
+        const s = blankCode(code);
+        const fns = /* @__PURE__ */ new Map();
+        for (const rx of FUNCTION_HEADS)
+          for (const m of s.matchAll(rx)) {
+            const name = m[1];
+            if (NOT_A_FUNCTION.has(name)) continue;
+            const open = m.index + m[0].length;
+            const close = closing(s, open);
+            if (close < 0) continue;
+            const body = bodyAfter(s, close + 1);
+            if (body !== null) fns.set(name, (fns.get(name) || "") + "\n" + body);
+          }
+        const called = (body, name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}\\s*\\(`).test(body);
+        const asserting = /* @__PURE__ */ new Set();
+        for (const [name, body] of fns) if (/(?<![\w$.])expect\s*(?:\.\s*\w+\s*)*\(/.test(body)) asserting.add(name);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const [name, body] of fns)
+            if (!asserting.has(name) && [...asserting].some((a) => called(body, a))) {
+              asserting.add(name);
+              grew = true;
+            }
+        }
+        return [...asserting].sort();
+      }
+      function rulesFor(rules, code) {
+        const ee = rules["playwright/expect-expect"];
+        if (!Array.isArray(ee)) return rules;
+        const names = assertingFunctions(code);
+        if (!names.length) return rules;
+        return { ...rules, "playwright/expect-expect": [ee[0], { ...ee[1], assertFunctionNames: names }] };
+      }
+      const FRAGMENT_SKIP = /* @__PURE__ */ new Set(["playwright/no-standalone-expect"]);
+      function codeBlocks(session, cfg) {
+        const isSource = (name) => {
+          const ext = (cfg.code_ext || []).find((x) => name.endsWith(x));
+          return !!ext && !/\.(?:json|jsonc|md|txt|ya?ml|lock|gitignore|env)$/i.test(name);
+        };
+        const byName = /* @__PURE__ */ new Map();
+        for (const e of session.events) {
+          if (!e.new_content) continue;
+          if (cfg.lint_ext && !(e.file && cfg.lint_ext.some((x) => e.file.endsWith(x)))) continue;
+          const name = e.file || `${T("in_msg")} (seq ${e.seq})`;
+          if (e.file && !isSource(name)) continue;
+          byName.set(name, { seq: e.seq, name, code: e.new_content, fromMessage: !e.file });
+        }
+        return [...byName.values()];
+      }
+      const engineName = (lang, core) => T(
+        lang === "robot" ? "pi_eng_robot-parser" : ENGINE_FILES[lang] && ENGINE_FILES[lang].boot ? typeof core.withRuff === "function" && core.withRuff() ? "pi_eng_tree-sitter-ruff" : "pi_eng_tree-sitter" : "pi_eng_eslint"
+      );
+      const LOCATOR_CHECKS = /* @__PURE__ */ new Set(["raw_locator", "positional_locator"]);
+      const EXCEPTION = /locator[- ]exception\b/i;
+      const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
+      function noteAt(lines, n) {
+        const own = lines[n - 1] || "";
+        const parts = [/\/\/(.*)$/.test(own) ? own.replace(/^.*?\/\//, "") : ""];
+        for (let i = n - 2; i >= 0 && COMMENT_LINE.test(lines[i]); i--) parts.push(lines[i]);
+        return parts.join("\n");
+      }
+      const SELECTOR = /[#.[\]:=>/@*]/;
+      const SELECTOR_MIN = 4;
+      const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      function explainedLocator(lines, n, check, said) {
+        const note = noteAt(lines, n);
+        if (EXCEPTION.test(note) && (note.replace(EXCEPTION, " ").match(/\p{L}{2,}/gu) || []).length >= 3) return true;
+        if (check !== "raw_locator" || !said) return false;
+        for (const m of (lines[n - 1] || "").matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) {
+          const sel = m[2].replace(/^(?:xpath|css)=/, "");
+          if (sel.length >= SELECTOR_MIN && SELECTOR.test(sel) && new RegExp(`(?<![\\w-])${esc(sel)}(?![\\w-])`).test(said)) return true;
+        }
+        return false;
+      }
+      function run(session, cfg, settings) {
+        const lang = cfg.lint_language || cfg.language;
+        const engine = ENGINES[lang];
+        if (!engine) return { findings: [], note: T("lint_profile"), ran: false };
+        const core = engine.core();
+        const loading = () => ({ findings: [], note: T("lint_loading"), ran: false, pending: true });
+        if (!core && !mayLoad(lang)) return { findings: [], note: T("lint_missing"), ran: false };
+        const blocks = codeBlocks(session, cfg);
+        if (!core) return blocks.length ? loading() : { findings: [], note: T("lint_missing"), ran: false };
+        if (!blocks.length) return { findings: [], note: T("lint_nocode"), ran: false };
+        if (typeof core.isReady === "function" && !core.isReady() && !(typeof core.bootError === "function" && core.bootError()) && mayLoad(lang)) return loading();
+        const rules = rulesConfig(engine.map, settings && settings.lintExtraRules || []);
+        const asked = (seq) => session.events.filter((e) => e.kind === "user" && e.seq < seq).map((e) => e.text || "").join("\n");
+        const findings = [];
+        let errors = 0, parsed = 0;
+        const why = [];
+        for (const b of blocks) {
+          let r;
+          try {
+            r = core.lint(b.code, { rules: rulesFor(rules, b.code), filename: b.name });
+          } catch (e) {
+            const msg = String(e && e.message || e);
+            if (/Content Security|Evaluating a string as JavaScript|unsafe-eval/i.test(msg))
+              return { findings: [], ran: false, errors: blocks.length, why: [msg.slice(0, 200)], note: T("lint_csp") };
+            errors++;
+            why.push(`${b.name}: ${msg.slice(0, 160)}`);
+            continue;
+          }
+          if (r.error) {
+            errors++;
+            why.push(`${b.name}: ${String(r.error).slice(0, 160)}`);
+            continue;
+          }
+          let fatal = false;
+          const lines = b.code.split("\n");
+          const context = (n) => lines.slice(Math.max(0, n - 3), n + 2).map((l, i) => `${Math.max(1, n - 2) + i}${Math.max(1, n - 2) + i === n ? " ▸" : "  "} ${l}`.slice(0, 160)).join("\n");
+          const same = /* @__PURE__ */ new Set();
+          for (const m of r.messages) {
+            if (m.fatal) {
+              fatal = true;
+              errors++;
+              why.push(`${b.name}:${m.line} ${m.message}`.slice(0, 160));
+              continue;
+            }
+            if (b.fromMessage && FRAGMENT_SKIP.has(m.ruleId)) continue;
+            if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
+            const key = `${m.ruleId}|${m.line}|${m.message}`;
+            if (same.has(key)) continue;
+            same.add(key);
+            const [check, severity] = engine.map[m.ruleId] || ["lint_" + String(m.ruleId).split("/").pop(), "medium"];
+            if (LOCATOR_CHECKS.has(check) && m.line && explainedLocator(lines, m.line, check, asked(b.seq))) continue;
+            findings.push({
+              check,
+              severity,
+              seq: b.seq,
+              source: "lint",
+              rule: m.ruleId,
+              line: m.line,
+              code: m.line ? context(m.line) : "",
+              message: `${b.name}:${m.line} — ${String(m.message).replace(/\.$/, "")} [${m.ruleId}]`
+            });
+          }
+          if (!fatal) parsed++;
+        }
+        const CAP = 3;
+        const counted = {}, capped = [];
+        for (const f of findings) {
+          const key = `${f.check}|${f.seq}`;
+          counted[key] = (counted[key] || 0) + 1;
+          if (counted[key] <= CAP) capped.push(f);
+        }
+        for (const f of capped) {
+          const extra = counted[`${f.check}|${f.seq}`] - CAP;
+          if (extra > 0 && counted[`${f.check}|${f.seq}`] && capped.filter((x) => x.check === f.check && x.seq === f.seq).indexOf(f) === CAP - 1)
+            f.message += " " + T("lint_more", { n: extra });
+        }
+        findings.length = 0;
+        findings.push(...capped);
+        const ran = parsed > 0;
+        const log = [
+          `profile ${cfg.profile} · ${blocks.length} block(s) · ${Object.keys(rules).length} rules`,
+          ...blocks.map((b) => `  ${b.name}: ${b.code.split("\n").length} lines`),
+          ...Object.entries(findings.reduce((a, f) => (a[f.rule] = (a[f.rule] || 0) + 1, a), {})).sort((a, b2) => b2[1] - a[1]).map(([r, n]) => `  ${r}: ${n}`)
+        ];
+        return {
+          findings,
+          ran,
+          errors,
+          parsed,
+          why,
+          log,
+          note: ran ? T("lint_ran", { engine: engineName(lang, core), n: findings.length, b: blocks.length, e: errors ? T("lint_errors", { n: errors }) : "" }) : T("lint_failed", { engine: engineName(lang, core), n: blocks.length, why: why[0] || "?" })
+        };
+      }
+      const merge = (regexFindings, lintFindings, language) => {
+        const c = covers(language);
+        return regexFindings.filter((f) => !SUPERSEDES.has(f.check) || !c.has(f.check + "|" + f.kind)).concat(lintFindings);
+      };
+      const RULE_MAPS = {
+        typescript: RULE_MAP,
+        cypress: CYPRESS_RULE_MAP,
+        detox: DETOX_RULE_MAP,
+        java: JAVA_RULE_MAP,
+        csharp: CSHARP_RULE_MAP,
+        python: PYTHON_RULE_MAP,
+        robot: ROBOT_RULE_MAP
+      };
+      return {
+        run,
+        merge,
+        assertingFunctions,
+        covers,
+        available,
+        ensure,
+        engineState,
+        ENGINE_FILES,
+        RULE_MAP,
+        CYPRESS_RULE_MAP,
+        DETOX_RULE_MAP,
+        RULE_MAPS,
+        SUPERSEDES,
+        SAME_AS_REGEX
+      };
+    });
+  }
+});
+
+// media/rules.js
+var require_rules = __commonJS({
+  "media/rules.js"(exports2, module2) {
+    (function(root, factory) {
+      if (typeof module2 === "object" && module2.exports) module2.exports = factory();
+      else root.LensRules = factory();
+    })(typeof self !== "undefined" ? self : exports2, function() {
+      "use strict";
+      const T = (k, v) => (typeof I18N !== "undefined" ? I18N : require_i18n()).t(k, v);
+      const L = () => typeof Lens !== "undefined" ? Lens : require_lens();
+      const C = () => typeof LensChecks !== "undefined" ? LensChecks : require_checks();
+      const { CHECKS, SEVERITIES, GROUPS_ORDER } = C();
+      const GROUPS = Object.fromEntries(GROUPS_ORDER.map((g) => [g, Object.keys(CHECKS).filter((c) => CHECKS[c].group === g)]));
+      const DEFAULT_SEVERITY = Object.fromEntries(Object.entries(CHECKS).map(([c, v]) => [c, v.severity]));
+      const GOOD = Object.fromEntries(
+        Object.entries(CHECKS).filter(([, v]) => v.good !== null).map(([c, v]) => [c, v.good])
+      );
+      const exampleGood = (check, overrides) => {
+        const own = (overrides || {})[check] || {};
+        return own.good !== void 0 ? own.good : GOOD[check] || "";
+      };
+      const ALL = Object.values(GROUPS).flat();
+      const groupOf = (check) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(check)) || "code";
+      function book(overrides) {
+        const o = overrides || {};
+        return ALL.map((check) => {
+          const own = o[check] || {};
+          return {
+            check,
+            group: groupOf(check),
+            rule: own.rule !== void 0 ? own.rule : L().RULES[check] || "",
+            severity: own.severity || DEFAULT_SEVERITY[check] || "medium",
+            enabled: own.enabled !== false,
+            good: own.good !== void 0 ? own.good : GOOD[check] || "",
+            edited: own.rule !== void 0 || own.good !== void 0 || !!own.severity || own.enabled === false
+          };
+        });
+      }
+      function apply(findings, overrides) {
+        const o = overrides || {};
+        return findings.filter((f) => (o[f.check] || {}).enabled !== false).map((f) => {
+          const sev = (o[f.check] || {}).severity;
+          return sev && !f.demoted ? { ...f, severity: sev } : f;
+        });
+      }
+      const ruleText = (check, overrides) => {
+        const own = (overrides || {})[check] || {};
+        if (own.rule !== void 0) return own.rule;
+        C().warnUnknown(check, "LensRules.ruleText");
+        return L().RULES[check] || "";
+      };
+      const disabledChecks = (overrides) => Object.entries(overrides || {}).filter(([, v]) => v && v.enabled === false).map(([k]) => k);
+      function toJson(overrides) {
+        const onByHand = (check) => ((overrides || {})[check] || {}).enabled === true;
+        return JSON.stringify(
+          {
+            schema: "sessionlens/rules@1",
+            updated: (/* @__PURE__ */ new Date()).toISOString(),
+            rules: book(overrides).filter((r) => r.edited || onByHand(r.check)).map(({ check, rule, good, severity, enabled, edited }) => ({
+              check,
+              ...edited ? { rule, good, severity, enabled } : {},
+              ...onByHand(check) ? { onByHand: true } : {}
+            }))
+          },
+          null,
+          1
+        );
+      }
+      function fromJson(text) {
+        const data = JSON.parse(text);
+        const rows = Array.isArray(data) ? data : data.rules;
+        if (!Array.isArray(rows)) throw new Error(T("rules_bad_file"));
+        const overrides = {}, ignored = [];
+        rows.forEach((r, index) => {
+          if (!r || !r.check) {
+            ignored.push({ index, check: r && r.check || "", reason: "no_check" });
+            return;
+          }
+          if (!ALL.includes(r.check)) {
+            ignored.push({ index, check: r.check, reason: "unknown_check" });
+            return;
+          }
+          const out = overrides[r.check] = /** @type {any} */
+          {};
+          if (typeof r.rule === "string") out.rule = r.rule;
+          if (typeof r.good === "string") out.good = r.good;
+          if (SEVERITIES.includes(r.severity)) out.severity = r.severity;
+          else if (r.severity !== void 0 && r.severity !== null && r.severity !== "") ignored.push({ index, check: r.check, reason: "bad_severity" });
+          if (r.enabled === false) out.enabled = false;
+          else if (r.onByHand === true) out.enabled = true;
+        });
+        return { overrides, ignored };
+      }
+      const sessionLabel = (s) => {
+        const name = s.name || s.task || "";
+        return s.task && s.task !== name ? `${name} (${s.task})` : name;
+      };
+      function markNotes(confirmed) {
+        const by = /* @__PURE__ */ new Map();
+        for (const c of confirmed) {
+          const n = String(c.vd && c.vd.note || "").trim();
+          if (n) by.set(n, (by.get(n) || /* @__PURE__ */ new Set()).add(c.f.check));
+        }
+        return new Set([...by].filter(([, ks]) => ks.size >= 3).map(([n]) => n));
+      }
+      const fromCode = (f) => {
+        const norm = (x) => String(x || "").replace(/\s+/g, " ").replace(/…$/, "").trim();
+        const sn = norm(f.snippet), m = norm(f.message);
+        return !!sn && !m.startsWith(sn.slice(0, 60)) && !sn.startsWith(m.slice(0, 60));
+      };
+      const where = (f) => {
+        if (f.seq >= 0) return `seq ${f.seq}`;
+        const q = String(f.snippet || f.message || "").replace(/\s+/g, " ").trim();
+        return `«${q.length > 80 ? q.slice(0, 79) + "…" : q}»`;
+      };
+      function ruleMarkdown(k, list, marks, overrides) {
+        const note = (x) => {
+          const n = String(x.vd && x.vd.note || "").trim();
+          return n && !marks.has(n) ? n : "";
+        };
+        const bad = [...new Set(list.filter((x) => fromCode(x.f)).map((x) => x.f.snippet))].slice(0, 2);
+        const good = exampleGood(k, overrides);
+        const own = (CHECKS[k] || {}).ruleKey === "r_ai" ? [...new Set(list.map(note).filter(Boolean))] : [];
+        const rule = own.length ? [T("rules_rule"), "", ...own.map((n) => `- ${n}`)] : [`${T("rules_rule")} ${ruleText(k, overrides)}`];
+        return [
+          `## ${T("rule_hdr", { k, n: list.length, s: new Set(list.map((x) => x.s.id)).size })}`,
+          "",
+          ...rule,
+          "",
+          ...bad.length ? [T("md_bad"), ...bad.map((b) => "```\n" + b + "\n```")] : [],
+          good ? `${T("md_good")}
+
+\`\`\`
+${good}
+\`\`\`` : "",
+          "",
+          T("rules_ev"),
+          ...list.slice(0, 5).map((x) => `- ${sessionLabel(x.s)}, ${where(x.f)}${note(x) ? ` — «${note(x)}»` : ""}`),
+          ""
+        ].join("\n");
+      }
+      function skillInput(md) {
+        const out = [];
+        let notes = null;
+        const flush = () => {
+          if (notes && notes.length) out.push(T("rules_notes"), ...[...new Set(notes)].map((n) => `- ${n}`));
+          notes = null;
+        };
+        for (const line of String(md || "").split("\n")) {
+          if (line.trim() === T("rules_ev")) {
+            flush();
+            notes = [];
+            continue;
+          }
+          if (notes) {
+            if (/^- /.test(line)) {
+              const m = /— «(.*)»\s*$/.exec(line);
+              if (m && m[1].trim()) notes.push(m[1].trim());
+              continue;
+            }
+            flush();
+          }
+          out.push(line);
+        }
+        flush();
+        return out.join("\n");
+      }
+      const SKILL_MAX = 8e3, DESC_MAX = 400, READ_MAX = 3e4, BAD_MAX_LINES = 3;
+      const KNOWN_API = new Set(
+        "require import console log warn error Promise all race resolve reject then catch finally setTimeout clearTimeout Date now Math max min round floor ceil abs random JSON parse stringify String Number Boolean Array from isArray of Object keys values entries assign freeze Set Map has get set add delete clear map filter find findIndex some every reduce forEach includes indexOf lastIndexOf push pop shift unshift slice splice concat join split replace replaceAll match matchAll test exec trim trimStart trimEnd padStart padEnd startsWith endsWith toLowerCase toUpperCase toString toFixed sort reverse flat flatMap fill at length RegExp Error encodeURIComponent decodeURIComponent fetch text json test describe step skip only fixme fail slow beforeEach afterEach beforeAll afterAll use info expect poll soft toPass page context browser request goto reload click dblclick fill press type check uncheck hover focus blur selectOption setInputFiles dispatchEvent tap isVisible isHidden isEnabled isChecked textContent innerText inputValue getAttribute count all allInnerTexts allTextContents first last nth and or locator getByRole getByText getByLabel getByPlaceholder getByAltText getByTitle getByTestId frameLocator contentFrame waitFor waitForURL waitForResponse waitForRequest waitForEvent waitForLoadState route unroute fulfill abort continue on off once evaluate screenshot url title status ok body headers post put patch newPage close addInitScript clearCookies cookies addCookies storageState assert def print len range str int float dict list tuple isinstance raises fixture mark parametrize approx".split(" ")
+      );
+      function checkSkill(files, ctx) {
+        ctx = ctx || {};
+        const issues = (
+          /** @type {{level: string, key: string, rule: string, text: string}[]} */
+          []
+        );
+        const add = (level, key, rule, v) => issues.push({ level, key, rule, text: T("sc_" + key, Object.assign({ r: rule }, v || {})) });
+        const own = files.filter((f) => !/^(?:examples|skill-history)\//.test(f.path));
+        const get = (rx) => own.find((f) => rx.test(f.path));
+        const skill = get(/^SKILL\.md$/), rules = get(/^references\/rules\.md$/), script = get(/^scripts\/.*\.sh$/);
+        const desc = ((/^---\n([\s\S]*?)\n---/.exec(skill && skill.content || "") || [])[1] || "").match(/^description:\s*(.*)$/m);
+        const stats = {
+          skill: skill ? skill.content.length : 0,
+          description: desc ? desc[1].replace(/^["']|["']$/g, "").length : 0,
+          read: (skill ? skill.content.length : 0) + (rules ? rules.content.length : 0),
+          files: own.length
+        };
+        if (!skill) add("error", "no_skill", "");
+        if (!rules) add("error", "no_rules", "");
+        if (stats.skill > SKILL_MAX) add("warn", "skill_long", "", { n: stats.skill, max: SKILL_MAX });
+        if (stats.description > DESC_MAX) add("warn", "desc_long", "", { n: stats.description, max: DESC_MAX });
+        if (stats.read > READ_MAX) add("warn", "read_long", "", { n: stats.read, max: READ_MAX });
+        if (Array.isArray(ctx.before) && ctx.before.length) {
+          const names = (fs2) => {
+            const m = /* @__PURE__ */ new Map();
+            for (const f of fs2.filter((x) => /^(?:SKILL\.md|references\/.*\.md)$/.test(x.path)))
+              for (const h of f.content.matchAll(/^##\s+(P-\d{2,})\b[.:)\s-]*(.*)$/gm)) if (!m.has(h[1])) m.set(h[1], h[2].trim());
+            return m;
+          };
+          const was = names(ctx.before), now = names(own);
+          const norm = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+          for (const [id, name] of was)
+            if (!now.has(id)) add("error", "rule_dropped", id, { x: name });
+            else if (name && now.get(id) && norm(name) !== norm(
+              /** @type {string} */
+              now.get(id)
+            )) add("warn", "rule_renamed", id, { x: name, y: now.get(id) });
+        }
+        const ids = (t) => [...t.matchAll(/\bP-(\d{2,})\b/g)].map((m) => "P-" + m[1]);
+        const inSkill = new Set(ids(skill && skill.content || ""));
+        const heads = [...(rules && rules.content || "").matchAll(/^##\s+(P-\d{2,})\b/gm)].map((m) => m[1]);
+        const entries = new Set(heads);
+        for (const id of new Set(heads.filter((h, i) => heads.indexOf(h) !== i))) add("error", "dup_entry", id);
+        for (const id of inSkill) if (rules && !entries.has(id)) add("error", "no_entry", id);
+        for (const id of entries) if (skill && !inSkill.has(id)) add("warn", "not_in_skill", id);
+        for (const f of own) if (/\bAP-\d+/.test(f.content)) add("error", "second_numbering", "", { f: f.path });
+        for (const f of own.filter((x) => /\.md$/.test(x.path))) {
+          const prose = f.content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+          const m = /\bseq\s*#?\d+|\b\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})\b|\b20\d\d-\d\d-\d\d\b/i.exec(prose);
+          if (m) add("warn", "history", "", { f: f.path, x: m[0] });
+        }
+        const known = new Set(KNOWN_API);
+        for (const t of ctx.code || []) for (const m of String(t).matchAll(/[A-Za-z_$][\w$]*/g)) known.add(m[0]);
+        const goods = (
+          /** @type {{id: string, code: string, lang: string}[]} */
+          []
+        ), bads = (
+          /** @type {{id: string, text: string}[]} */
+          []
+        );
+        for (const sec of (rules && rules.content || "").split(/^(?=##\s+P-\d{2,}\b)/m)) {
+          const id = (/^##\s+(P-\d{2,})/.exec(sec) || [])[1];
+          if (!id) continue;
+          const parts = (
+            /** @type {Record<string, string>} */
+            {}
+          );
+          const marks = [...sec.matchAll(SKILL_LABEL)];
+          marks.forEach((m, i) => {
+            const kind = LABEL_KIND[m[1].toLowerCase()];
+            const end = i + 1 < marks.length ? (
+              /** @type {number} */
+              marks[i + 1].index
+            ) : sec.length;
+            parts[kind] = (parts[kind] || "") + sec.slice(
+              /** @type {number} */
+              m.index + m[0].length,
+              end
+            );
+          });
+          const bad = parts.bad || "", good = parts.good || "";
+          const badCode = [...bad.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]).join("\n") || bad.replace(/`/g, "");
+          const lines = badCode.split("\n").filter((l) => l.trim());
+          if (lines.length > BAD_MAX_LINES) add("warn", "bad_long", id, { n: lines.length, max: BAD_MAX_LINES });
+          bads.push({ id, text: badCode });
+          for (const m of good.matchAll(/```(\w*)\n([\s\S]*?)```/g)) goods.push({ id, lang: m[1].toLowerCase(), code: m[2] });
+        }
+        for (const g of goods) {
+          const defined = new Set(
+            [...g.code.matchAll(/(?:function\s+|(?:const|let|var|class|def)\s+)([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*(?=[(:=,)][^\n]*=>)/g)].map(
+              (m) => m[1] || m[2]
+            )
+          );
+          const code = g.code.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$|#.*$/gm, "");
+          const unknown = /* @__PURE__ */ new Set();
+          if ((ctx.code || []).length)
+            for (const m of code.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g)) {
+              const n = m[1];
+              if (n.length < 3 || known.has(n) || defined.has(n) || /^to[A-Z]/.test(n) || NOT_A_CALL.has(n)) continue;
+              unknown.add(n);
+            }
+          if (unknown.size) add("warn", "unknown_name", g.id, { x: [...unknown].join(", ") });
+          if (typeof ctx.check === "function") for (const f of ctx.check(g.code, g.lang) || []) add("error", "good_breaks", g.id, { x: f.check, n: f.line || "?" });
+        }
+        if (script) {
+          const t = script.content;
+          if (/\bgrep\b/.test(t) && !/\bgrep\b[^\n|]*\s-[\w]*H/.test(t)) add("warn", "grep_no_h", "");
+          if (files.some((f) => /^(?:examples|skill-history\/bad)\//.test(f.path)) && !/--exclude-dir[= ]?["']?[^\n]*(?:examples|skill-history|\.sessionlens)/.test(t))
+            add("warn", "no_exclude", "");
+          for (const m of t.matchAll(/^\s*check\s+"((?:\\.|[^"\\])*)"\s+"((?:\\.|[^"\\])*)"/gm)) {
+            const label = m[1], id = (/\bP-\d{2,}\b/.exec(label) || [])[0];
+            if (!id) {
+              add("error", "check_no_id", "", { x: label.slice(0, 60) });
+              continue;
+            }
+            if (rules && !entries.has(id)) add("error", "check_unknown", id);
+            let rx;
+            try {
+              const src = m[2].replace(/\\(["\\$`])/g, "$1").replace(/\[\[:space:\]\]/g, "\\s").replace(/\[\[:digit:\]\]/g, "\\d").replace(/\[\[:alnum:\]\]/g, "[A-Za-z0-9]").replace(/\[\[:alpha:\]\]/g, "[A-Za-z]");
+              rx = new RegExp(src);
+            } catch {
+              add("warn", "check_regex", id);
+              continue;
+            }
+            const own2 = bads.filter((b) => b.id === id);
+            if (own2.length && !own2.some((b) => b.text.split("\n").some((l) => rx.test(l)))) add("warn", "check_misses", id);
+            const hit = goods.find((g) => g.code.split("\n").some((l) => rx.test(l)));
+            if (hit) add("error", "check_false", id, { x: hit.id });
+          }
+        }
+        return { stats, issues };
+      }
+      const SKILL_LABEL = /^\s*(?:\*\*)?(Bad|Good|Why|Exception|Плохо|Хорошо|Зачем|Исключение)(?:\s*\([^)\n]*\)|\s+[—–-][^:\n]{0,60})?(?::\*\*|\*\*:|:)/gim;
+      const LABEL_KIND = (
+        /** @type {Record<string, string>} */
+        {
+          bad: "bad",
+          плохо: "bad",
+          good: "good",
+          хорошо: "good",
+          why: "why",
+          зачем: "why",
+          exception: "exception",
+          исключение: "exception"
+        }
+      );
+      const NOT_A_CALL = /* @__PURE__ */ new Set([
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "return",
+        "function",
+        "await",
+        "async",
+        "typeof",
+        "new",
+        "super",
+        "with",
+        "elif",
+        "not",
+        "and",
+        "lambda",
+        "print"
+      ]);
+      const HISTORY_DIR = "skill-history/", BAD_DIR = HISTORY_DIR + "bad/";
+      const historyPath = (name) => `.sessionlens/skill-history/${name}/`;
+      function skillHistory(keys, reviewedOf, opts) {
+        const name = opts.name, at = String(opts.at || "").slice(0, 10);
+        const line = (x) => `- ${sessionLabel(x.s)}, ${where(x.f)}: ${String(x.f.message || "").replace(/\s+/g, " ").slice(0, 160)}${String(x.vd && x.vd.note || "").trim() ? ` — «${String(x.vd.note).trim()}»` : ""}`;
+        const reviews = [T("sh_reviews_title", { name }), "", T("sh_reviews_body", { at }), ""];
+        for (const k of keys) {
+          const all = reviewedOf(k);
+          reviews.push(`## ${k}`, "");
+          for (const [v, title] of [
+            ["ok", "sh_confirmed"],
+            ["fp", "sh_false"],
+            ["later", "sh_later"]
+          ]) {
+            const l = all.filter((x) => x.vd && x.vd.v === v);
+            if (l.length) reviews.push(T(title, { n: l.length }), ...l.map(line), "");
+          }
+        }
+        const readme = [
+          T("sh_readme_title", { name }),
+          "",
+          T("sh_readme_body", { name, at, dir: historyPath(name) }),
+          "",
+          `- \`reviews.md\` — ${T("sh_readme_reviews")}`,
+          ...opts.bad ? [`- \`bad/\` — ${T("sh_readme_bad")}`] : [],
+          "",
+          T("sh_readme_rules", { list: keys.map((k) => `\`${k}\``).join(", ") }),
+          ""
+        ];
+        return [
+          { path: HISTORY_DIR + "README.md", content: readme.join("\n") },
+          { path: HISTORY_DIR + "reviews.md", content: reviews.join("\n") }
+        ];
+      }
+      function mergeSkill(before, changed, remove) {
+        const gone = new Set(remove || []);
+        const out = new Map(before.filter((f) => !gone.has(f.path)).map((f) => [f.path, f]));
+        for (const f of changed) out.set(f.path, f);
+        return [...out.values()];
+      }
+      function skillChanges(o) {
+        const day = String(o.at || "").slice(0, 10);
+        const lines = [T("sh_changes_title", { name: o.name, at: day }), ""];
+        lines.push(...o.changes.length ? o.changes.map((c) => `- ${c.id ? `${c.id}: ` : ""}${c.what}`) : [T("sh_changes_none")], "");
+        if (o.remove.length) lines.push(T("sh_changes_remove"), ...o.remove.map((p) => `- \`${p}\``), "");
+        if (o.kept.length) lines.push(T("sh_changes_kept"), ...o.kept.map((p) => `- \`${p}\``), "");
+        return { path: `${HISTORY_DIR}changes-${day}.md`, content: lines.join("\n") };
+      }
+      const historyLine = (name) => T("sh_skill_line", { dir: historyPath(name) });
+      function skillExamples(keys, confirmedOf, opts) {
+        const files = [], rows = [], used = /* @__PURE__ */ new Set(), copies = /* @__PURE__ */ new Map();
+        for (const k of keys) {
+          const cand = confirmedOf(k).map(({ s, f }) => ({ s, f, e: s.events.find((x) => x.seq === f.seq) })).filter((x) => x.e && x.e.new_content && !x.e.fragment_only);
+          const bySession = /* @__PURE__ */ new Set();
+          const order = [...cand.filter((x) => !bySession.has(x.s.id) && bySession.add(x.s.id)), ...cand];
+          let n = 0, named = 0;
+          for (const { s, f, e } of order) {
+            if (n >= opts.perRule) break;
+            const id = `${s.id}|${e.file || "seq" + f.seq}`;
+            if (used.has(id + "|" + k)) continue;
+            used.add(id + "|" + k);
+            n++;
+            const later = (s.events || []).find((x) => x.seq > f.seq && e.file && x.file === e.file && /^(?:write|edit)$/.test(x.kind));
+            const row = { path: "", k, session: sessionLabel(s), seq: f.seq, message: f.message, masked: 0, cut: false, later: later ? later.seq : null };
+            const copy = copies.get(id + "|" + f.seq);
+            if (copy) Object.assign(row, { path: copy.path, shared: true });
+            else {
+              const base = ((e.file || "").split("/").pop() || `from-chat-seq${f.seq}.txt`).replace(/[^\w.\-]/g, "_");
+              const red = L().redactSecrets(e.new_content.slice(0, opts.maxChars));
+              Object.assign(row, { path: `${BAD_DIR}${k}/${++named}-${base}`, masked: red.count, cut: e.new_content.length > opts.maxChars });
+              files.push({ path: row.path, content: red.text });
+              copies.set(id + "|" + f.seq, row);
+            }
+            rows.push(row);
+          }
+        }
+        if (!files.length) return { files: [], rows: [], masked: 0 };
+        const cell = (x) => String(x).replace(/\|/g, "\\|").replace(/\s+/g, " ").trim().slice(0, 160);
+        const notes = (r) => [
+          r.masked ? T("ex_masked", { n: r.masked }) : "",
+          r.cut ? T("ex_truncated", { n: opts.maxChars }) : "",
+          r.later != null ? T("ex_changed_later", { seq: r.later }) : ""
+        ].filter(Boolean).join("; ");
+        const readme = [
+          T("ex_readme_title"),
+          "",
+          T("ex_readme_body"),
+          "",
+          T("ex_col"),
+          "|---|---|---|---|---|",
+          ...rows.map(
+            (r) => `| \`${r.path.replace(BAD_DIR, "")}\` | ${r.k} | ${cell(r.session)} | ${r.seq} | ${cell(r.message)}${notes(r) ? " (" + notes(r) + ")" : ""} |`
+          ),
+          ""
+        ].join("\n");
+        return { files: [{ path: BAD_DIR + "README.md", content: readme }, ...files], rows, masked: rows.reduce((a, r) => a + r.masked, 0) };
+      }
+      function presetRows(names, overrides, stats) {
+        const o = overrides || {}, Ls = L(), want = new Set(names);
+        const off = (check) => {
+          const per = Object.entries(stats && stats[check] || {}).filter(([src]) => Ls.isCalibrated(check, src));
+          return per.length > 0 && per.every(([, c]) => Ls.calibLevel(c).level === "off") && (o[check] || {}).enabled !== true;
+        };
+        return book(o).filter((r) => want.has(r.check) && r.enabled && r.rule && !off(r.check));
+      }
+      const skillName = (profile) => "sessionlens-" + String(profile || "tests").replace(/#/g, "sharp").replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
+      function preset(rows, picked, profile) {
+        const { TOPICS } = C();
+        const pick = new Set(picked || []);
+        const by = {};
+        for (const r of rows) {
+          const c = CHECKS[r.check];
+          if (c && c.topic && c.good !== null && String(r.rule || "").trim()) (by[c.topic] = by[c.topic] || []).push(r);
+        }
+        const topics = Object.keys(TOPICS).map((id) => ({ id, form: TOPICS[id].form, n: (by[id] || []).length }));
+        const ids = (form) => topics.filter((t) => t.form === form && t.n && pick.has(t.id)).map((t) => t.id);
+        const item = (r) => {
+          const good = String(r.good || "").trim();
+          const ex = !good ? "" : good.includes("\n") ? `
+  Good:
+
+  \`\`\`
+${good.replace(/^/gm, "  ")}
+  \`\`\`` : `
+  Good: ${good}`;
+          return `- ${String(r.rule).trim()}${ex}`;
+        };
+        const sections = (list) => list.map((id) => `## ${T("topic_" + id)}
+
+${by[id].map(item).join("\n")}
+`).join("\n");
+        const ruleIds = ids("rule"), skillIds = ids("skill"), name = skillName(profile);
+        const rule = ruleIds.length ? `# ${T("preset_rule_title", { p: profile })}
+
+${T("preset_rule_intro")}
+
+${sections(ruleIds)}` : "";
+        const about = skillIds.map((id) => T("topic_" + id).toLowerCase()).join(", ");
+        const desc = JSON.stringify(T("preset_skill_desc", { p: profile, d: T("profile_desc_" + profile), t: about }));
+        const skill = skillIds.length ? `---
+name: ${name}
+description: ${desc}
+---
+
+# ${T("preset_skill_title")}
+
+${T("preset_skill_intro")}
+
+${sections(skillIds)}` : "";
+        return { rule, skill, name, topics };
+      }
+      const MDC_HEAD = "---\ndescription: Rules from SessionLens reviews of agent sessions\nalwaysApply: true\n---\n\n";
+      const mdcFile = (md) => MDC_HEAD + md;
+      function presetTargets(target, kind, name) {
+        const skill = (dir) => ({ path: `${dir}/skills/${name}/SKILL.md`, mode: "file" });
+        const claudeRule = { path: ".claude/rules/sessionlens.md", mode: "file" }, agentsBlock = { path: "AGENTS.md", mode: "block" };
+        if (kind === "skill")
+          return target === "codex" ? [skill(".agents")] : target === "cursor" ? [skill(".cursor")] : target === "both" ? [skill(".claude"), skill(".agents")] : [skill(".claude")];
+        return target === "codex" ? [agentsBlock] : target === "cursor" ? [{ path: ".cursor/rules/sessionlens.mdc", mode: "file" }] : target === "both" ? [claudeRule, agentsBlock] : [claudeRule];
+      }
+      return {
+        GROUPS,
+        DEFAULT_SEVERITY,
+        GOOD,
+        ALL,
+        book,
+        apply,
+        ruleText,
+        exampleGood,
+        disabledChecks,
+        toJson,
+        fromJson,
+        groupOf,
+        skillExamples,
+        skillInput,
+        skillHistory,
+        mergeSkill,
+        skillChanges,
+        historyLine,
+        historyPath,
+        checkSkill,
+        ruleMarkdown,
+        markNotes,
+        presetRows,
+        preset,
+        presetTargets,
+        mdcFile,
+        sessionLabel,
+        where
+      };
+    });
+  }
+});
+
+// media/analyze.js
+var require_analyze = __commonJS({
+  "media/analyze.js"(exports2, module2) {
+    (function(root, factory) {
+      if (typeof module2 === "object" && module2.exports) module2.exports = factory();
+      else root.LensAnalyze = factory();
+    })(typeof self !== "undefined" ? self : exports2, function() {
+      "use strict";
+      const L = () => typeof Lens !== "undefined" ? Lens : require_lens();
+      const S = () => typeof LensSpec !== "undefined" ? LensSpec : require_spec();
+      const LI = () => typeof LensLint !== "undefined" ? LensLint : require_lint();
+      const R = () => typeof LensRules !== "undefined" ? LensRules : require_rules();
+      function analyze(s, opts = {}) {
+        const lens = L();
+        const settings = opts.settings || {};
+        const overrides = opts.overrides || {};
+        const cfg = lens.profile(s.profile);
+        const formal = lens.runChecks(s.events, cfg);
+        const gherkin = lens.gherkinChecks(s.events);
+        const spec = S().parse(s.spec || "");
+        const sc = S().checks(spec, s.events, cfg.language);
+        const ai = (s.findings || []).filter((f) => f.source === "ai");
+        let base = formal;
+        s.lintNote = "";
+        delete s.lintPending;
+        if (settings.lint !== false) {
+          const lr = LI().run(s, cfg, settings);
+          s.lintNote = lr.note;
+          s.lintWhy = lr.why || [];
+          s.lintLog = lr.log || [];
+          if (lr.pending) s.lintPending = true;
+          if (lr.ran) base = LI().merge(formal, lr.findings, lens.lintLanguage(cfg));
+        }
+        const kept = lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], s.events, cfg);
+        const cal = lens.calibrate(kept, opts.calibStats, overrides);
+        s.findings = lens.sortFindings(R().apply(cal.findings, overrides));
+        s.coverage = sc.coverage;
+        s.specParsed = { n: spec.requirements.length, oos: spec.outOfScope.length, hasIds: spec.requirements.some((r) => !r.auto) };
+        s.suppressed = cal.suppressed;
+        s.calibHidden = cal.hidden;
+        lens.carryVerdicts(s);
+        s.metrics = lens.metrics(s.events, cfg);
+        s.task = s.task || lens.taskId(s.events);
+        return s;
+      }
+      return { analyze };
+    });
+  }
+});
+
+// cursor-hooks.js
+var require_cursor_hooks = __commonJS({
+  "cursor-hooks.js"(exports2, module2) {
+    "use strict";
+    var fs2 = require("fs");
+    var path2 = require("path");
+    var HOOK_EVENTS = ["afterShellExecution", "afterFileEdit", "postToolUse", "postToolUseFailure", "stop"];
+    var TIMEOUT_S = 10;
+    var LOG_DAYS = 30;
+    var OURS = /(^|[\\/"'\s])sessionlens[\\/]hook\.(?:sh|cmd)\b/;
+    function paths(home, platform = process.platform) {
+      const cursor = path2.join(home, ".cursor"), dir = path2.join(cursor, "sessionlens");
+      const win = platform === "win32";
+      return {
+        cursor,
+        dir,
+        hooksFile: path2.join(cursor, "hooks.json"),
+        backup: path2.join(cursor, "hooks.json.sessionlens-backup"),
+        script: path2.join(dir, "hook.js"),
+        wrapper: path2.join(dir, win ? "hook.cmd" : "hook.sh"),
+        logDir: path2.join(dir, "log"),
+        // as hooks.json gives it: relative to ~/.cursor
+        command: win ? ".\\sessionlens\\hook.cmd" : "./sessionlens/hook.sh"
+      };
+    }
+    var shQuote = (s) => '"' + String(s).replace(/([\\"$`])/g, "\\$1") + '"';
+    function wrapperText(exe, platform = process.platform) {
+      if (platform === "win32")
+        return [
+          "@echo off",
+          "rem SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
+          "set ELECTRON_RUN_AS_NODE=1",
+          `"${String(exe).replace(/"/g, "")}" "%~dp0hook.js"`,
+          ""
+        ].join("\r\n");
+      return [
+        "#!/bin/sh",
+        "# SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
+        `ELECTRON_RUN_AS_NODE=1 exec ${shQuote(exe)} "$(dirname "$0")/hook.js"`,
+        ""
+      ].join("\n");
+    }
+    var isOurs = (entry) => !!entry && typeof entry === "object" && typeof entry.command === "string" && OURS.test(entry.command);
+    function readHooks(file) {
+      let text;
+      try {
+        text = fs2.readFileSync(file, "utf8");
+      } catch (e) {
+        if (e && e.code === "ENOENT") return { json: { version: 1, hooks: {} }, exists: false };
+        return { error: `cannot read ${file}: ${e && e.message || e}` };
+      }
+      try {
+        const json = JSON.parse(text.replace(/^﻿/, ""));
+        if (!json || typeof json !== "object" || Array.isArray(json)) return { error: `${file} is not a JSON object` };
+        if (json.hooks !== void 0 && (typeof json.hooks !== "object" || Array.isArray(json.hooks) || json.hooks === null))
+          return { error: `"hooks" in ${file} is not an object` };
+        return { json, exists: true };
+      } catch (e) {
+        return { error: `${file} is not valid JSON: ${e && e.message || e}` };
+      }
+    }
+    function withHooks(json, command) {
+      const out = Object.assign({ version: 1 }, json, { hooks: Object.assign({}, json.hooks) });
+      for (const ev of HOOK_EVENTS) {
+        const list = Array.isArray(out.hooks[ev]) ? out.hooks[ev].slice() : [];
+        if (!list.some(isOurs)) list.push({ command, timeout: TIMEOUT_S });
+        out.hooks[ev] = list;
+      }
+      return out;
+    }
+    function withoutHooks(json) {
+      const out = Object.assign({}, json, { hooks: {} });
+      for (const [ev, list] of Object.entries(json.hooks || {})) {
+        const kept = Array.isArray(list) ? list.filter((e) => !isOurs(e)) : list;
+        if (!Array.isArray(kept) || kept.length) out.hooks[ev] = kept;
+      }
+      return out;
+    }
+    var installed = (json) => !!json && HOOK_EVENTS.some((ev) => Array.isArray(json.hooks && json.hooks[ev]) && json.hooks[ev].some(isOurs));
+    function writeAtomic(file, text, mode) {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs2.writeFileSync(tmp, text, mode ? { mode } : void 0);
+      fs2.renameSync(tmp, file);
+    }
+    function writeScript(p, hookSource, exe, platform) {
+      fs2.mkdirSync(p.dir, { recursive: true });
+      writeAtomic(p.script, hookSource);
+      writeAtomic(p.wrapper, wrapperText(exe, platform), platform === "win32" ? void 0 : 493);
+    }
+    function install({ home, hookSource, exe, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error) return { ok: false, error: r.error };
+      try {
+        writeScript(p, hookSource, exe, platform);
+        let backup = false;
+        if (r.exists && !installed(r.json) && !fs2.existsSync(p.backup)) {
+          fs2.copyFileSync(p.hooksFile, p.backup);
+          backup = true;
+        }
+        fs2.mkdirSync(p.cursor, { recursive: true });
+        writeAtomic(p.hooksFile, JSON.stringify(withHooks(r.json, p.command), null, 2) + "\n");
+        return { ok: true, created: !r.exists, backup, paths: p };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    }
+    function uninstall({ home, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error) return { ok: false, error: r.error };
+      if (!r.exists || !installed(r.json)) return { ok: true, removedFile: false, was: false };
+      const next = withoutHooks(r.json);
+      try {
+        const onlyOurs = !Object.keys(next.hooks).length && Object.keys(next).every((k) => k === "version" || k === "hooks");
+        if (onlyOurs && !fs2.existsSync(p.backup)) {
+          fs2.unlinkSync(p.hooksFile);
+          return { ok: true, removedFile: true, was: true };
+        }
+        writeAtomic(p.hooksFile, JSON.stringify(next, null, 2) + "\n");
+        return { ok: true, removedFile: false, was: true };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    }
+    function refresh({ home, hookSource, exe, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error || !installed(r.json)) return false;
+      const same = (file, text) => {
+        try {
+          return fs2.readFileSync(file, "utf8") === text;
+        } catch {
+          return false;
+        }
+      };
+      if (same(p.script, hookSource) && same(p.wrapper, wrapperText(exe, platform))) return false;
+      writeScript(p, hookSource, exe, platform);
+      return true;
+    }
+    function cleanLogs({ home, now = Date.now(), days = LOG_DAYS, platform = process.platform }) {
+      const dir = paths(home, platform).logDir;
+      let names;
+      try {
+        names = fs2.readdirSync(dir);
+      } catch {
+        return 0;
+      }
+      let removed = 0;
+      for (const n of names) {
+        if (!n.endsWith(".jsonl")) continue;
+        try {
+          const f = path2.join(dir, n);
+          if (now - fs2.statSync(f).mtimeMs > days * 864e5) {
+            fs2.unlinkSync(f);
+            removed++;
+          }
+        } catch {
+        }
+      }
+      return removed;
+    }
+    var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function readLog({ home, id, platform = process.platform, dir = "" }) {
+      if (typeof id !== "string" || !UUID.test(id)) return null;
+      let text;
+      try {
+        text = fs2.readFileSync(path2.join(dir || paths(home, platform).logDir, id + ".jsonl"), "utf8");
+      } catch {
+        return null;
+      }
+      const lines = [];
+      for (const l of text.split("\n")) {
+        try {
+          const r = JSON.parse(l);
+          if (r && r.v === 1 && r.conversation_id === id) lines.push(r);
+        } catch {
+        }
+      }
+      const exit = /* @__PURE__ */ new Map();
+      for (const r of lines) {
+        if (r.event !== "exit" || !r.tool_use_id) continue;
+        if (Number.isInteger(r.exit_code)) exit.set(r.tool_use_id, r.exit_code);
+        else if (r.failed === true) exit.set(r.tool_use_id, 1);
+      }
+      const outputs = [], edits = [], known = /* @__PURE__ */ new Map(), pending = /* @__PURE__ */ new Map();
+      for (const r of lines) {
+        if (r.event === "shell" && typeof r.command === "string" && typeof r.output === "string")
+          outputs.push({ command: r.command, output: r.output, exitCode: exit.has(r.tool_use_id) ? exit.get(r.tool_use_id) : void 0 });
+        else if (r.event === "edit" && typeof r.file_path === "string" && Array.isArray(r.edits)) pending.set(r.file_path, r.edits);
+        else if (r.event === "file" && typeof r.file_path === "string" && typeof r.content === "string") {
+          const before = known.has(r.file_path) ? known.get(r.file_path) : undone(r.content, pending.get(r.file_path));
+          pending.delete(r.file_path);
+          known.set(r.file_path, r.content);
+          if (typeof before === "string") edits.push({ path: r.file_path, before, after: r.content });
+        }
+      }
+      const stops = lines.filter((r) => r.event === "stop" && (r.input_tokens || r.output_tokens));
+      const n = (v) => Number.isFinite(v) && v > 0 ? v : 0;
+      const usage = stops.length ? {
+        input: stops.reduce((a, r) => a + n(r.input_tokens), 0),
+        cached: stops.reduce((a, r) => a + n(r.cache_read_tokens), 0),
+        cacheWrite: stops.reduce((a, r) => a + n(r.cache_write_tokens), 0),
+        output: stops.reduce((a, r) => a + n(r.output_tokens), 0),
+        requests: stops.length,
+        models: [...new Set(stops.map((r) => r.model).filter((m) => typeof m === "string" && m))],
+        // per model, for the cost (Lens.usageCost)
+        byModel: stops.reduce((o, r) => {
+          const k = typeof r.model === "string" ? r.model : "";
+          const b = o[k] || (o[k] = { input: 0, cached: 0, cacheWrite: 0, output: 0 });
+          b.input += n(r.input_tokens);
+          b.cached += n(r.cache_read_tokens);
+          b.cacheWrite += n(r.cache_write_tokens);
+          b.output += n(r.output_tokens);
+          return o;
+        }, {})
+      } : null;
+      return { outputs, edits, usage };
+    }
+    function undone(after, eds) {
+      if (!Array.isArray(eds) || !eds.length) return null;
+      let s = after;
+      for (const e of eds.slice().reverse()) {
+        const o = typeof e.old === "string" ? e.old : null, n = typeof e.new === "string" ? e.new : null;
+        if (o === null || n === null) return null;
+        if (n === "" || s.indexOf(n) < 0 || s.indexOf(n) !== s.lastIndexOf(n)) return null;
+        s = s.replace(n, () => o);
+      }
+      return s;
+    }
+    function isRecording({ home, platform = process.platform }) {
+      const r = readHooks(paths(home, platform).hooksFile);
+      return !r.error && r.exists && installed(r.json);
+    }
+    var PLUGIN = "sessionlens";
+    function pluginInstalled({ home }) {
+      const base = path2.join(home, ".cursor", "plugins");
+      const dirs = (d) => {
+        try {
+          return fs2.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory() || x.isSymbolicLink());
+        } catch {
+          return [];
+        }
+      };
+      for (const x of dirs(path2.join(base, "local"))) {
+        const d = path2.join(base, "local", x.name);
+        try {
+          if (JSON.parse(fs2.readFileSync(path2.join(d, ".cursor-plugin", "plugin.json"), "utf8")).name === PLUGIN) return d;
+        } catch {
+        }
+      }
+      for (const m of dirs(path2.join(base, "cache"))) {
+        const d = path2.join(base, "cache", m.name, PLUGIN);
+        if (fs2.existsSync(d)) return d;
+      }
+      return "";
+    }
+    module2.exports = {
+      pluginInstalled,
+      HOOK_EVENTS,
+      TIMEOUT_S,
+      LOG_DAYS,
+      paths,
+      wrapperText,
+      isOurs,
+      readHooks,
+      withHooks,
+      withoutHooks,
+      installed,
+      install,
+      uninstall,
+      refresh,
+      cleanLogs,
+      isRecording,
+      readLog
+    };
+  }
+});
+
 // src/hook/cursor-hook.js
 var fs = require("fs");
 var os = require("os");
 var path = require("path");
-var Lens = require_lens();
+var Lens2 = require_lens();
+var LensAnalyze = require_analyze();
+var I18N2 = require_i18n();
+var CursorHooks = require_cursor_hooks();
+I18N2.set("en");
 var VERSION = 1;
 var MAX_COMMAND = 2e3;
 var MAX_OUTPUT = 2e4;
@@ -6397,7 +8262,7 @@ var WRITES = /* @__PURE__ */ new Set(["Write", "StrReplace", "Edit", "MultiEdit"
 var str = (v) => typeof v === "string" ? v : "";
 var head = (s, n) => s.length > n ? s.slice(0, n) : s;
 var tail = (s, n) => s.length > n ? s.slice(-n) : s;
-var mask = (s) => Lens.redactSecrets(s).text;
+var mask = (s) => Lens2.redactSecrets(s).text;
 var num = (v) => typeof v === "number" && isFinite(v) ? v : void 0;
 function exitCodeOf(out) {
   if (out && typeof out === "object") return num(out.exitCode);
@@ -6472,24 +8337,152 @@ function handle(input, { env = process.env, now = /* @__PURE__ */ new Date() } =
     return null;
   }
 }
+var OFF = /^(?:off|0|false|no)$/i;
+var CONTEXT = /* @__PURE__ */ new Set(["no_spec", "stop_markers_missing"]);
+var MAX_TRANSCRIPT = 50 * 1024 * 1024;
+var MANIFEST_MAX = 256 * 1024;
+function manifests(dir) {
+  let names = [];
+  try {
+    names = dir ? fs.readdirSync(dir) : [];
+  } catch (e) {
+    return [];
+  }
+  const want = [...Lens2.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
+  const out = [];
+  for (const name of want)
+    try {
+      const f = path.join(dir, name);
+      const st = fs.statSync(f);
+      if (st.isFile() && st.size <= MANIFEST_MAX) out.push({ name, text: fs.readFileSync(f, "utf8") });
+    } catch (e) {
+    }
+  return out;
+}
+function sentKeys(file) {
+  const keys = /* @__PURE__ */ new Set();
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    return keys;
+  }
+  for (const l of text.split("\n")) {
+    if (!l.includes('"review"')) continue;
+    try {
+      const r = JSON.parse(l);
+      if (r && r.event === "review" && Array.isArray(r.sent)) {
+        for (const k of r.sent) if (typeof k === "string") keys.add(k);
+      }
+    } catch (e) {
+    }
+  }
+  return keys;
+}
+function review(p, { env = process.env, home = os.homedir() } = {}) {
+  if (!p || p.hook_event_name !== "stop" || p.status !== "completed" || (Number(p.loop_count) || 0) > 0) return null;
+  if (OFF.test(str(env.SESSIONLENS_HOOK).trim())) return null;
+  const id = str(p.conversation_id), tp = str(p.transcript_path);
+  if (!SAFE_ID.test(id) || !tp) return null;
+  let text;
+  try {
+    if (fs.statSync(tp).size > MAX_TRANSCRIPT) return null;
+    text = fs.readFileSync(tp, "utf8");
+  } catch (e) {
+    return null;
+  }
+  const root = Array.isArray(p.workspace_roots) && typeof p.workspace_roots[0] === "string" ? p.workspace_roots[0] : "";
+  const dir = logDir(env);
+  const log = CursorHooks.readLog({ home, id, dir });
+  const opts = {
+    cursorOutputs: log && log.outputs.length ? log.outputs : void 0,
+    cursorEdits: log && log.edits.length ? log.edits : void 0,
+    cursorProject: root || void 0
+  };
+  const imp = (profile2) => {
+    const r = Lens2.importAny(text, Lens2.profile(profile2), opts);
+    return Array.isArray(r) && r.length && r[0] && r[0].events ? r[r.length - 1].events : r;
+  };
+  let events = imp("qa-generic");
+  const asked = str(env.SESSIONLENS_PROFILE).trim();
+  let profile = Lens2.PROFILES.includes(asked) ? asked : "";
+  if (!profile) {
+    const hint = Lens2.profileHint(events, "qa-generic", manifests(root));
+    profile = hint ? hint.profile : "qa-generic";
+  }
+  if (profile !== "qa-generic") events = imp(profile);
+  if (!Array.isArray(events) || !events.length) return null;
+  const s = { name: "", task: "", profile, created: (/* @__PURE__ */ new Date()).toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
+  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+  const sent = sentKeys(path.join(dir, id + ".jsonl"));
+  const fresh = s.findings.filter((f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && !sent.has(Lens2.fkey(f))).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  return { profile, findings: s.findings.length, fresh };
+}
+function followup(fresh) {
+  const lines = [...new Set(fresh.map((f) => String(f.message).replace(/\s+/g, " ").trim()))];
+  return [I18N2.t("hook_followup_head"), "", ...lines.map((m) => "- " + m), "", I18N2.t("hook_followup_tail")].join("\n");
+}
+function localDay(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function devLine(home, now, data) {
+  const dir = path.join(home, ".sessionlens", "dev");
+  if (!fs.existsSync(dir)) return;
+  fs.appendFileSync(
+    path.join(dir, `${localDay(now)}-cursor-hook.jsonl`),
+    JSON.stringify(Object.assign({ t: now.toISOString(), win: "", kind: "hook.review" }, data)) + "\n"
+  );
+}
+function answer(input, { env = process.env, home = os.homedir(), now = /* @__PURE__ */ new Date(), plugin = false } = {}) {
+  let p;
+  try {
+    p = JSON.parse(input);
+  } catch (e) {
+    return {};
+  }
+  try {
+    if (!plugin || !CursorHooks.isRecording({ home })) handle(input, { env, now });
+  } catch (e) {
+  }
+  if (!plugin) return {};
+  try {
+    const r = review(p, { env, home });
+    if (!r) return {};
+    const sent = r.fresh.map((f) => ({ check: f.check, severity: f.severity, seq: f.seq }));
+    try {
+      devLine(home, now, { conversation_id: p.conversation_id, profile: r.profile, findings: r.findings, sent });
+    } catch (e) {
+    }
+    if (!r.fresh.length) return {};
+    const dir = logDir(env);
+    fs.mkdirSync(dir, { recursive: true });
+    const line = { v: VERSION, ts: now.toISOString(), conversation_id: p.conversation_id, event: "review", profile: r.profile, sent: r.fresh.map(Lens2.fkey) };
+    fs.appendFileSync(path.join(dir, p.conversation_id + ".jsonl"), JSON.stringify(line) + "\n");
+    return { followup_message: followup(r.fresh) };
+  } catch (e) {
+    return {};
+  }
+}
 function main() {
+  const plugin = process.argv.includes("--plugin");
   const chunks = [];
   let done = false;
   const finish = (write) => {
     if (done) return;
     done = true;
-    if (write) handle(Buffer.concat(chunks).toString("utf8"));
+    const reply = write ? answer(Buffer.concat(chunks).toString("utf8"), { plugin }) : {};
     try {
-      process.stdout.write("{}\n");
+      process.stdout.write(JSON.stringify(reply) + "\n");
     } catch (e) {
     }
     process.exit(0);
   };
   process.on("uncaughtException", () => finish(false));
-  setTimeout(() => finish(false), 5e3).unref();
+  setTimeout(() => finish(false), plugin ? 25e3 : 5e3).unref();
   process.stdin.on("data", (c) => chunks.push(c));
   process.stdin.on("error", () => finish(false));
   process.stdin.on("end", () => finish(true));
 }
-module.exports = { record, handle, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
+module.exports = { record, handle, answer, review, followup, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
 if (require.main === module) main();

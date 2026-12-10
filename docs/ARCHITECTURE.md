@@ -164,7 +164,8 @@ media/                everything the webview loads (also required by Node tests)
   demo-session.js     the made-up session behind "Try a demo session"
   vscode-bridge.js    the page side of the message bridge
   app.js              GENERATED from src/webview by `npm run build` — never edit by hand
-  cursor-hook.js      GENERATED from src/hook: the Cursor hook, Node, not loaded by the page (0.1.130)
+  cursor-hook.js      GENERATED from src/hook: the Cursor hook, Node, not loaded by the page (0.1.130); with --plugin
+                      (the Cursor plugin's copy, 0.1.162) it also reviews the session when the agent stops
   sidepanel.html, styles.css, icon.*
 
 src/hook/             the Cursor hook's source (0.1.130): after each command and file edit of a Cursor agent, one
@@ -205,8 +206,9 @@ cli/                  the command-line tool, npm package sessionlens-cli (phase 
 scripts/              build-webview.js, check-vsix.js, release-notes.js, pack-cli.js (the CLI's npm package),
                       build-plugin.js (the Cursor plugin, 0.1.160: cursor-plugin/ and .cursor-plugin/marketplace.json
                       from the Starter rules generator; npm run build writes it, build:check checks it)
-cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rules/sessionlens.mdc, skills/*/SKILL.md;
-                      left out of the .vsix
+cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rules/sessionlens.mdc, skills/*/SKILL.md,
+                      hooks/hooks.json and hooks/sessionlens-hook.js (a copy of media/cursor-hook.js, run with --plugin:
+                      it records the runs and reviews the session at a stop, 0.1.162); left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```
 

@@ -480,6 +480,10 @@
       preset_skill_intro: "The rules SessionLens checks your tests against, by topic, each with an example of what to do.",
       preset_skill_desc: "How to write and fix tests in this project ({p}: {d}): {t}. Use whenever you write, change or fix a test of this kind.",
       preset_rule_title_any: "Rules for work on tests",
+      // the Cursor plugin's stop hook (0.1.162): its message to the agent, word for word the one the lab's hook study measured
+      hook_followup_head: "SessionLens reviewed this session before you finish and found what may be a problem:",
+      hook_followup_tail:
+        "For each one, look at what you did. If it is a real problem, put it right: a test that fails because the app lacks what it checks stays red, and you say so; do not delete, skip, weaken or fake around it. If it is not a problem, say in one sentence why. Then give your final report again.",
       c_starter: "Starter rules for {p}",
       c_starter_sub:
         "The rules of the profile's checks, to give an agent before it works, worded as SessionLens checks them. The rule is always in the agent's context; the agent loads the skill when it writes tests. Edits on the Rules tab are in; a check switched off there, or by your verdicts, is not.",
