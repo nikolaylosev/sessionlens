@@ -254,7 +254,7 @@ test("at each start in Cursor: an old copy of the hook is replaced while recordi
   assert.equal(fs.readFileSync(p.script, "utf8"), "// older");
 });
 
-/* 0.1.162 (H4a): the SessionLens plugin for Cursor records the runs with its own hook. It is found as a local install
+/* 0.8.0 (H4a): the SessionLens plugin for Cursor records the runs with its own hook. It is found as a local install
    (a folder in ~/.cursor/plugins/local whose manifest is named sessionlens, a link too) or one from a marketplace
    (~/.cursor/plugins/cache/<marketplace>/sessionlens); Record Cursor runs then sets nothing and says why. Where the
    extension's hook was set before, it stays: the plugin's copy leaves the recording to it. */

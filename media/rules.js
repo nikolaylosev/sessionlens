@@ -596,7 +596,7 @@
     const rule = ruleIds.length ? `# ${T("preset_rule_title", { p: profile })}\n\n${T("preset_rule_intro")}\n\n${sections(ruleIds)}` : "";
     const about = skillIds.map((id) => T("topic_" + id).toLowerCase()).join(", ");
     // the description in double quotes (a JSON string is YAML): it has ": " in it, and a YAML parser rejects that in a
-    // plain value, so Cursor dropped the skill (0.1.161, found by the hook study's probe)
+    // plain value, so Cursor dropped the skill (0.8.0, found by the hook study's probe)
     const desc = JSON.stringify(T("preset_skill_desc", { p: profile, d: T("profile_desc_" + profile), t: about }));
     const skill = skillIds.length
       ? `---\nname: ${name}\ndescription: ${desc}\n---\n\n# ${T("preset_skill_title")}\n\n${T("preset_skill_intro")}\n\n${sections(skillIds)}`

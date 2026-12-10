@@ -1908,7 +1908,7 @@ async function recordCursorRuns(context) {
     vscode.window.showInformationMessage(t("SessionLens: Cursor agent runs are already recorded."));
     return;
   }
-  // the SessionLens plugin for Cursor records them with its own hook (0.1.162, H4a): a second hook would add nothing
+  // the SessionLens plugin for Cursor records them with its own hook (0.8.0, H4a): a second hook would add nothing
   const plugin = CursorHooks.pluginInstalled({ home });
   if (plugin) {
     host.log("cursor hook: not set, the plugin records the runs: " + plugin);

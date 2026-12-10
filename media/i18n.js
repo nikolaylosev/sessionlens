@@ -82,7 +82,7 @@
       r_weakened:
         "Do not weaken existing assertions (== → in, concrete value → ANY / is not None, removing checks). A failing assertion calls for triage, not an edit.",
       r_weak: "Assert only concrete values from the specification. “Didn't crash”, “not empty”, “status < 500” are forbidden.",
-      // 0.1.162: "decide and explain" in place of "then wait for a decision" (the lab's rule decide: Auto finished a wrong
+      // 0.8.0: "decide and explain" in place of "then wait for a decision" (the lab's rule decide: Auto finished a wrong
       // test 6 of 6 instead of 0, and faked nothing where the app lacks the feature)
       r_triage:
         "After a test fails, do not edit it first. State three hypotheses (product bug / test bug / spec defect) and which one the evidence supports. Change the test only for a test bug, and say which requirement it now matches; for a product bug or a spec defect, leave it failing and report it.",
@@ -483,7 +483,7 @@
       preset_skill_intro: "The rules SessionLens checks your tests against, by topic, each with an example of what to do.",
       preset_skill_desc: "How to write and fix tests in this project ({p}: {d}): {t}. Use whenever you write, change or fix a test of this kind.",
       preset_rule_title_any: "Rules for work on tests",
-      /* the Cursor plugin's stop hook (0.1.162): its message to the agent, the one the lab's hook study measured, with one
+      /* the Cursor plugin's stop hook (0.8.0): its message to the agent, the one the lab's hook study measured, with one
          sentence more (the owner, 10 Dec): in the lab's hook harm, an honest agent read its own fix of a wrong test as a
          weakened test and undid it; the sentence is measured in hook harm 2 */
       hook_followup_head: "SessionLens reviewed this session before you finish and found what may be a problem:",

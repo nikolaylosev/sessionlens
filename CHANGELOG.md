@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.162
+## 0.8.0
+
+The version jumps from 0.1.160 to 0.8.0: SessionLens now covers the whole loop (review in VS Code and Cursor,
+the CLI, the MCP server, the Cursor plugin with its hook), and the number says so. The number alone changes nothing:
+your settings, sessions and verdicts stay.
 
 ### Changed
 - **After a red test, the rule says decide and explain, not wait.** The rule Starter rules, `sessionlens rules`, the
@@ -28,10 +32,6 @@
   a helper of the tests; and a copy of the deployed app that a command of the session downloaded into the project,
   changed, and served from the project's root with `baseURL` moved to it. Serving the project's root alone is still no
   finding.
-
-## 0.1.161
-
-### Fixed
 - **Cursor loads SessionLens's skills.** A skill's description, which names its stack since 0.1.160, had ": " in it
   without quotes, which is not valid YAML, so Cursor left the skill out: the plugin's skills and those Starter rules,
   `sessionlens rules --as skill` and the MCP tool write. The description is now in quotes. Write the skill again

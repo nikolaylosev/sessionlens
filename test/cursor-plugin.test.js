@@ -89,7 +89,7 @@ test("every frontmatter of the plugin is YAML a strict parser reads", () => {
     assert.ok(head, f);
     for (const l of head[1].split("\n")) assert.ok(yamlLine(l), `${f}: ${l}`);
   }
-  assert.equal(yamlLine("description: How to (qa-ts: Playwright): tests"), false, "the line before 0.1.161");
+  assert.equal(yamlLine("description: How to (qa-ts: Playwright): tests"), false, "the line before 0.8.0");
 });
 
 test("the README lists every skill; the plugin stays out of the .vsix", () => {
@@ -100,7 +100,7 @@ test("the README lists every skill; the plugin stays out of the .vsix", () => {
   assert.ok(ignore.includes("cursor-plugin/**") && ignore.includes(".cursor-plugin/**"));
 });
 
-/* 0.1.162 (H1a, H3a, H4a): the plugin's hooks are the extension's five events, each running the extension's own hook
+/* 0.8.0 (H1a, H3a, H4a): the plugin's hooks are the extension's five events, each running the extension's own hook
    (media/cursor-hook.js, a copy in the plugin) by node with --plugin; the stop once per reply, with time to review. */
 test("the hooks: the extension's five events, its own hook with --plugin, the stop with loop_limit 1", () => {
   const h = JSON.parse(text("cursor-plugin/hooks/hooks.json"));
