@@ -1,0 +1,16 @@
+{
+  "name": "sessionlens",
+  "owner": {
+    "name": "SessionLens contributors"
+  },
+  "metadata": {
+    "description": "SessionLens: rules for AI agents that write tests"
+  },
+  "plugins": [
+    {
+      "name": "sessionlens",
+      "source": "cursor-plugin",
+      "description": "The rules SessionLens checks AI agents' test work against: keep red tests honest, run before you claim a pass, and each stack's locators, waits and assertions."
+    }
+  ]
+}

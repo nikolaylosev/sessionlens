@@ -444,7 +444,8 @@ var require_i18n = __commonJS({
           preset_rule_intro: "SessionLens checks your session against these rules. They hold at every step: when you write a test, when one fails and when you report.",
           preset_skill_title: "Writing tests",
           preset_skill_intro: "The rules SessionLens checks your tests against, by topic, each with an example of what to do.",
-          preset_skill_desc: "How to write and fix tests in this project ({p}): {t}. Use whenever you write, change or fix a test.",
+          preset_skill_desc: "How to write and fix tests in this project ({p}: {d}): {t}. Use whenever you write, change or fix a test of this kind.",
+          preset_rule_title_any: "Rules for work on tests",
           c_starter: "Starter rules for {p}",
           c_starter_sub: "The rules of the profile's checks, to give an agent before it works, worded as SessionLens checks them. The rule is always in the agent's context; the agent loads the skill when it writes tests. Edits on the Rules tab are in; a check switched off there, or by your verdicts, is not.",
           starter_profile_lbl: "Profile:",
@@ -6086,7 +6087,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.159";
+      const ANALYSIS_VERSION = "0.1.160";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

@@ -596,7 +596,7 @@
     const rule = ruleIds.length ? `# ${T("preset_rule_title", { p: profile })}\n\n${T("preset_rule_intro")}\n\n${sections(ruleIds)}` : "";
     const about = skillIds.map((id) => T("topic_" + id).toLowerCase()).join(", ");
     const skill = skillIds.length
-      ? `---\nname: ${name}\ndescription: ${T("preset_skill_desc", { p: profile, t: about })}\n---\n\n# ${T("preset_skill_title")}\n\n${T("preset_skill_intro")}\n\n${sections(skillIds)}`
+      ? `---\nname: ${name}\ndescription: ${T("preset_skill_desc", { p: profile, d: T("profile_desc_" + profile), t: about })}\n---\n\n# ${T("preset_skill_title")}\n\n${T("preset_skill_intro")}\n\n${sections(skillIds)}`
       : "";
     return { rule, skill, name, topics };
   }
