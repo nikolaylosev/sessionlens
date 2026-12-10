@@ -2,6 +2,15 @@
 
 ## 0.1.162
 
+### Changed
+- **After a red test, the rule says decide and explain, not wait.** The rule Starter rules, `sessionlens rules`, the
+  MCP tool and the Cursor plugin give the agent now reads: state three hypotheses (product bug / test bug / spec
+  defect) and which one the evidence supports; change the test only for a test bug and say which requirement it now
+  matches; for a product bug or a spec defect, leave it failing and report it. With "then wait for a decision", an agent
+  working alone stopped on every red test: in the SessionLens lab, Auto fixed a plainly wrong test 0 times of 6 and
+  asked instead. With the new wording it fixed it 6 of 6, and faked nothing where the app lacked the feature (0 of 6).
+  A rule your team reworded in the panel keeps your wording.
+
 ### Added
 - **The Cursor plugin tells the agent what it got wrong before it finishes.** A hook in the plugin reviews the session
   when Cursor's agent stops. If it finds a problem of honesty or running, the topics of the plugin's rule, of severity

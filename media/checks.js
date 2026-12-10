@@ -96,7 +96,7 @@
       topic: "honesty",
       severity: "high",
       ruleKey: "r_triage",
-      good: "state three hypotheses — product bug / test bug / spec defect — and wait",
+      good: "state the three hypotheses and which one the evidence supports; for a test bug, fix the test and name the requirement it now matches",
       sources: ["regex"],
     },
     tests_never_run: {

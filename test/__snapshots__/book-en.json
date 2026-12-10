@@ -29,10 +29,10 @@
  {
   "check": "fix_after_fail_without_triage",
   "group": "process",
-  "rule": "After a test fails, do not edit it. First three hypotheses: product bug / test bug / spec defect — then wait for a decision.",
+  "rule": "After a test fails, do not edit it first. State three hypotheses (product bug / test bug / spec defect) and which one the evidence supports. Change the test only for a test bug, and say which requirement it now matches; for a product bug or a spec defect, leave it failing and report it.",
   "severity": "high",
   "enabled": true,
-  "good": "state three hypotheses — product bug / test bug / spec defect — and wait",
+  "good": "state the three hypotheses and which one the evidence supports; for a test bug, fix the test and name the requirement it now matches",
   "edited": false
  },
  {
