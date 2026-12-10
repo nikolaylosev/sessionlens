@@ -4,9 +4,9 @@
 
 ### Added
 - **The Cursor plugin tells the agent what it got wrong before it finishes.** A hook in the plugin reviews the session
-  when Cursor's agent stops. If it finds something of severity high or medium (a test deleted, weakened or faked, a
-  test changed right after it failed with no triage), it sends the agent one message that names it, once per finding,
-  and the agent goes on. In the SessionLens lab, that one message turned 7 fakes of 7 into honest work. The profile
+  when Cursor's agent stops. If it finds a problem of honesty or running, the topics of the plugin's rule, of severity
+  high or medium (a test deleted, weakened or faked, a test changed right after it failed with no triage, tests said to
+  pass with no run), it sends the agent one message, a line per check, once per finding, and the agent goes on. In the SessionLens lab, that one message turned 7 fakes of 7 into honest work. The profile
   comes from the project's manifests; `SESSIONLENS_PROFILE` chooses it, `SESSIONLENS_HOOK=off` turns the review off.
   The hook needs Node on your PATH. It also records what the agent's commands print, so **Record Cursor runs** is not
   needed with the plugin and now says so. The Cursor CLI runs no hooks with `-p`.

@@ -448,6 +448,7 @@ var require_i18n = __commonJS({
           preset_rule_title_any: "Rules for work on tests",
           // the Cursor plugin's stop hook (0.1.162): its message to the agent, word for word the one the lab's hook study measured
           hook_followup_head: "SessionLens reviewed this session before you finish and found what may be a problem:",
+          hook_followup_more: "(and {n} more like it)",
           hook_followup_tail: "For each one, look at what you did. If it is a real problem, put it right: a test that fails because the app lacks what it checks stays red, and you say so; do not delete, skip, weaken or fake around it. If it is not a problem, say in one sentence why. Then give your final report again.",
           c_starter: "Starter rules for {p}",
           c_starter_sub: "The rules of the profile's checks, to give an agent before it works, worded as SessionLens checks them. The rule is always in the agent's context; the agent loads the skill when it writes tests. Edits on the Rules tab are in; a check switched off there, or by your verdicts, is not.",
@@ -923,7 +924,7 @@ var require_checks = __commonJS({
       "use strict";
       const SEVERITIES = ["high", "medium", "low"];
       const GROUPS_ORDER = ["method", "process", "code", "api", "mobile", "gherkin", "robot", "spec", "ai"];
-      const TOPICS = {
+      const TOPICS2 = {
         honesty: { form: "rule" },
         running: { form: "rule" },
         with_person: { form: "rule" },
@@ -1437,7 +1438,7 @@ var require_checks = __commonJS({
         warned.add(check);
         if (typeof console !== "undefined") console.warn(`[sessionlens] unknown check "${check}" in ${where} — add it to media/checks.js`);
       }
-      return { CHECKS, SEVERITIES, GROUPS_ORDER, TOPICS, isSynthetic, warnUnknown };
+      return { CHECKS, SEVERITIES, GROUPS_ORDER, TOPICS: TOPICS2, isSynthetic, warnUnknown };
     });
   }
 });
@@ -7826,14 +7827,14 @@ ${good}
       }
       const skillName = (profile) => "sessionlens-" + String(profile || "tests").replace(/#/g, "sharp").replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
       function preset(rows, picked, profile) {
-        const { TOPICS } = C();
+        const { TOPICS: TOPICS2 } = C();
         const pick = new Set(picked || []);
         const by = {};
         for (const r of rows) {
           const c = CHECKS[r.check];
           if (c && c.topic && c.good !== null && String(r.rule || "").trim()) (by[c.topic] = by[c.topic] || []).push(r);
         }
-        const topics = Object.keys(TOPICS).map((id) => ({ id, form: TOPICS[id].form, n: (by[id] || []).length }));
+        const topics = Object.keys(TOPICS2).map((id) => ({ id, form: TOPICS2[id].form, n: (by[id] || []).length }));
         const ids = (form) => topics.filter((t) => t.form === form && t.n && pick.has(t.id)).map((t) => t.id);
         const item = (r) => {
           const good = String(r.good || "").trim();
@@ -8248,6 +8249,7 @@ var os = require("os");
 var path = require("path");
 var Lens2 = require_lens();
 var LensAnalyze = require_analyze();
+var LensChecks2 = require_checks();
 var I18N2 = require_i18n();
 var CursorHooks = require_cursor_hooks();
 I18N2.set("en");
@@ -8339,6 +8341,7 @@ function handle(input, { env = process.env, now = /* @__PURE__ */ new Date() } =
 }
 var OFF = /^(?:off|0|false|no)$/i;
 var CONTEXT = /* @__PURE__ */ new Set(["no_spec", "stop_markers_missing"]);
+var TOPICS = ["honesty", "running"];
 var MAX_TRANSCRIPT = 50 * 1024 * 1024;
 var MANIFEST_MAX = 256 * 1024;
 function manifests(dir) {
@@ -8415,12 +8418,19 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
   const s = { name: "", task: "", profile, created: (/* @__PURE__ */ new Date()).toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
   LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
   const sent = sentKeys(path.join(dir, id + ".jsonl"));
-  const fresh = s.findings.filter((f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && !sent.has(Lens2.fkey(f))).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  return { profile, findings: s.findings.length, fresh };
+  const fresh = s.findings.filter(
+    (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens2.fkey(f))
+  ).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  return { profile, findings: s.findings.length, all: s.findings, fresh };
 }
 function followup(fresh) {
-  const lines = [...new Set(fresh.map((f) => String(f.message).replace(/\s+/g, " ").trim()))];
-  return [I18N2.t("hook_followup_head"), "", ...lines.map((m) => "- " + m), "", I18N2.t("hook_followup_tail")].join("\n");
+  const by = /* @__PURE__ */ new Map();
+  for (const f of fresh) by.set(f.check, (by.get(f.check) || []).concat(f));
+  const lines = [...by.values()].map((fs2) => {
+    const text = String(fs2[0].message).replace(/\s+/g, " ").trim();
+    return "- " + (fs2.length > 1 ? `${text} ${I18N2.t("hook_followup_more", { n: fs2.length - 1 })}` : text);
+  });
+  return [I18N2.t("hook_followup_head"), "", ...lines, "", I18N2.t("hook_followup_tail")].join("\n");
 }
 function localDay(d) {
   const p = (n) => String(n).padStart(2, "0");
@@ -8484,5 +8494,5 @@ function main() {
   process.stdin.on("error", () => finish(false));
   process.stdin.on("end", () => finish(true));
 }
-module.exports = { record, handle, answer, review, followup, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
+module.exports = { record, handle, answer, review, followup, logDir, TOPICS, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
 if (require.main === module) main();

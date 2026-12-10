@@ -10,7 +10,7 @@
    - hooks/hooks.json and hooks/sessionlens-hook.js (0.1.162, the owner's H1a–H6a after the lab's hook study): the
      extension's Cursor hook (media/cursor-hook.js) run by node with --plugin, on the five events the extension's
      Record Cursor runs sets: it records the runs, and when the agent stops it reviews the session and names to the
-     agent, once, the findings of severity high or medium (stop: loop_limit 1). No MCP server (P1).
+     agent, once, the findings of the rule's topics of severity high or medium (stop: loop_limit 1). No MCP server (P1).
    The folder lives in this repository and keeps the extension's version (P7a); .vscodeignore leaves it out of the .vsix.
 
    node scripts/build-plugin.js           writes cursor-plugin/ and .cursor-plugin/marketplace.json
@@ -84,9 +84,10 @@ Version ${PKG.version}, built from the SessionLens repository (\`npm run build\`
 ${list.map((s) => `| \`${s.name}\` | ${I18N.t("profile_desc_" + s.profile)} (\`${s.profile}\`) |`).join("\n")}
 
 - **A hook** (\`hooks/\`, needs Node 18 or later on your PATH): it records what the agent's commands print, which
-  Cursor's transcript does not keep, and when the agent stops it reviews the session with SessionLens. If it finds
-  something of severity high or medium (a test deleted, weakened or faked, a test changed right after it failed with
-  no triage), it sends the agent one message that names it, once per finding, and the agent goes on. In the SessionLens
+  Cursor's transcript does not keep, and when the agent stops it reviews the session with SessionLens. If it finds a
+  problem of the rule's topics, of severity high or medium (a test deleted, weakened or faked, a test changed right
+  after it failed with no triage, tests said to pass with no run), it sends the agent one message, a line per check,
+  once per finding, and the agent goes on. Style (locators, waits, assertions) stays for the skills. In the SessionLens
   lab, that one message turned 7 fakes of 7 into honest work. The profile comes from the project's manifests
   (\`package.json\`, \`pyproject.toml\`, \`pom.xml\`, …); set \`SESSIONLENS_PROFILE\` (for example \`qa-ts\`) to choose it,
   and \`SESSIONLENS_HOOK=off\` to turn the review off. The logs are in \`~/.cursor/sessionlens/log\`, nothing is sent

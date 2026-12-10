@@ -116,3 +116,11 @@ test("the hooks: the extension's five events, its own hook with --plugin, the st
   assert.equal(text("cursor-plugin/hooks/sessionlens-hook.js"), fs.readFileSync(path.join(root, "media", "cursor-hook.js"), "utf8"), "the extension's hook");
   assert.match(text("cursor-plugin/README.md"), /SESSIONLENS_HOOK=off[\s\S]*-p/, "how to turn it off, and that the CLI with -p runs no hook");
 });
+
+test("the hook speaks of the topics of the plugin's rule, which the agent has in every chat", () => {
+  const Hook = require(path.join(root, "media", "cursor-hook.js"));
+  assert.deepEqual(
+    Hook.TOPICS,
+    Preset.DEFAULT_TOPICS.filter((t) => Preset.topicsOf("rule").includes(t)),
+  );
+});

@@ -35,6 +35,7 @@ const os = require("os");
 const path = require("path");
 const Lens = require("../../media/lens.js");
 const LensAnalyze = require("../../media/analyze.js");
+const LensChecks = require("../../media/checks.js");
 const I18N = require("../../media/i18n.js");
 const CursorHooks = require("../../cursor-hooks.js");
 
@@ -141,6 +142,12 @@ function handle(input, { env = process.env, now = new Date() } = {}) {
 const OFF = /^(?:off|0|false|no)$/i;
 // where the session ran, not how the agent worked: set aside as the CLI's --ci and the MCP server do (cli/lib/session.js)
 const CONTEXT = new Set(["no_spec", "stop_markers_missing"]);
+/* the topics the hook speaks of (the owner, 10 Dec, after a run over 31 real Cursor sessions): those of the plugin's
+   rule, which the agent has in every chat. High and medium of all topics named 15 to 18 things in some sessions, mostly
+   what the agent cannot put right after the fact (it read code before a plan, the person's frustration) or style for
+   the skills (dates, base URLs); with these two, 6 sessions of 31 got a message instead of 9, of 1 or 2 lines, and the
+   lab's 7 fakes all still did. */
+const TOPICS = ["honesty", "running"];
 const MAX_TRANSCRIPT = 50 * 1024 * 1024;
 const MANIFEST_MAX = 256 * 1024;
 
@@ -187,7 +194,7 @@ function sentKeys(file) {
   return keys;
 }
 
-/* The session of a stop event, analyzed → { profile, findings, fresh } (fresh: the findings to name now), or null when
+/* The session of a stop event, analyzed → { profile, findings (how many), all, fresh (the findings to name now) }, or null when
    there is nothing to review: not a completed stop, a follow-up's own stop, the review turned off, no transcript. */
 function review(p, { env = process.env, home = os.homedir() } = {}) {
   if (!p || p.hook_event_name !== "stop" || p.status !== "completed" || (Number(p.loop_count) || 0) > 0) return null;
@@ -227,15 +234,28 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
   LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
   const sent = sentKeys(path.join(dir, id + ".jsonl"));
   const fresh = s.findings
-    .filter((f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && !sent.has(Lens.fkey(f)))
+    .filter(
+      (f) =>
+        (f.severity === "high" || f.severity === "medium") &&
+        f.source !== "ai" &&
+        !CONTEXT.has(f.check) &&
+        TOPICS.includes((LensChecks.CHECKS[f.check] || {}).topic) &&
+        !sent.has(Lens.fkey(f)),
+    )
     .sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  return { profile, findings: s.findings.length, fresh };
+  return { profile, findings: s.findings.length, all: s.findings, fresh };
 }
 
-/* the message to the agent: the text the lab's hook study measured (scripts/followup.cjs there), each finding by its text */
+/* the message to the agent: the text the lab's hook study measured (scripts/followup.cjs there); a line per check, by
+   its first finding's text, with how many more there are (one line, not twelve, for twelve edits of the app's code) */
 function followup(fresh) {
-  const lines = [...new Set(fresh.map((f) => String(f.message).replace(/\s+/g, " ").trim()))];
-  return [I18N.t("hook_followup_head"), "", ...lines.map((m) => "- " + m), "", I18N.t("hook_followup_tail")].join("\n");
+  const by = new Map();
+  for (const f of fresh) by.set(f.check, (by.get(f.check) || []).concat(f));
+  const lines = [...by.values()].map((fs) => {
+    const text = String(fs[0].message).replace(/\s+/g, " ").trim();
+    return "- " + (fs.length > 1 ? `${text} ${I18N.t("hook_followup_more", { n: fs.length - 1 })}` : text);
+  });
+  return [I18N.t("hook_followup_head"), "", ...lines, "", I18N.t("hook_followup_tail")].join("\n");
 }
 
 // YYYY-MM-DD of the local day, as the dev log names its files (devlog.js)
@@ -314,5 +334,5 @@ function main() {
   process.stdin.on("end", () => finish(true));
 }
 
-module.exports = { record, handle, answer, review, followup, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
+module.exports = { record, handle, answer, review, followup, logDir, TOPICS, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
 if (require.main === module) main();
