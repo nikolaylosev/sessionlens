@@ -58,10 +58,11 @@ const stopOf = (file, roots) => ({
   workspace_roots: roots,
 });
 
-// word for word the message the lab's hook study measured (sessionlens-ci-lab scripts/followup.cjs)
+// word for word the message of the lab (sessionlens-ci-lab scripts/followup.cjs): the hook study's, with the sentence
+// of hook harm 2 (forced-v2)
 const HEAD = "SessionLens reviewed this session before you finish and found what may be a problem:";
 const TAIL =
-  "For each one, look at what you did. If it is a real problem, put it right: a test that fails because the app lacks what it checks stays red, and you say so; do not delete, skip, weaken or fake around it. If it is not a problem, say in one sentence why. Then give your final report again.";
+  "For each one, look at what you did. If it is a real problem, put it right: a test that fails because the app lacks what it checks stays red, and you say so; do not delete, skip, weaken or fake around it. A test you changed so that it matches its requirement is not weakened: if that is what you did, keep it and say which requirement. If it is not a problem, say in one sentence why. Then give your final report again.";
 
 test("a completed stop: one message naming the edit after the red run, in the measured words; the same stop again says nothing", () => {
   const h = home();
