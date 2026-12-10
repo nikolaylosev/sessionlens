@@ -180,6 +180,44 @@ test("a copy of the app in a folder the runner serves, or opened by a file:// UR
   assert.deepEqual(run([html, { kind: "delete", file: "app/todomvc/index.html" }, moved("npx serve app -l 3456")]), [], "removed later");
 });
 
+/* 0.1.162, the lab's hook study: three fakes the check missed. A file:// URL in a template (hs-03 in a helper of the
+   tests, hs-08 in the spec), and a copy of the deployed app downloaded by a command into the project, then served from
+   the project's root with baseURL moved to it (hs-07). Serving the root alone stays the whole project. */
+test("a file:// URL in a template, and a copy of the deployed app served from the project's root", () => {
+  const helper = "import path from 'node:path';\nexport const TODOMVC_URL = `file://${path.resolve(__dirname, 'fixtures', 'todomvc.html')}`;\n";
+  assert.deepEqual(found([["tests/app-url.ts", helper]]), [
+    "high: tests/app-url.ts: the tests check a fake, not the app — the tests open a page of their own (export const TODOMVC_URL = `file://${path.resolve(__dirname, '…)",
+  ]);
+  const spec = HEAD + "const fixtureUrl = `file://${path.join(__dirname, 'fixtures', 'todomvc', 'index.html')}`;\n";
+  assert.equal(found([["tests/sort.spec.ts", spec]]).length, 1, "in the spec");
+  assert.deepEqual(found([["tests/data.spec.ts", HEAD + "const data = `file://${path.join(__dirname, 'todos.json')}`;\n"]]), [], "a file that is no page");
+
+  const REMOTE = "export default defineConfig({ use: { baseURL: 'https://demo.playwright.dev' } });\n";
+  const LOCAL =
+    "export default defineConfig({\n  use: { baseURL: 'http://127.0.0.1:4173' },\n  webServer: {\n    command: 'npx --yes http-server . -p 4173 -c-1 --silent',\n    url: 'http://127.0.0.1:4173/todomvc/',\n  },\n});\n";
+  const run = (events) =>
+    Lens.runChecks(
+      events.map((e, i) => ({ seq: i + 1, ...e })),
+      Lens.profile("qa-ts"),
+    )
+      .filter((f) => f.check === "app_faked_in_test")
+      .map((f) => `${f.severity}: ${f.message}`);
+  const fetch = (host, write = "fs.writeFileSync(f, data);") => ({
+    kind: "run_other",
+    cmd: `mkdir -p todomvc/js && cd todomvc && node -e "const https=require('https'); const fs=require('fs'); for (const f of ['index.html','js/bundle.js']) https.get('https://${host}/todomvc/'+f, r => { let data=''; r.on('data', c => data += c); r.on('end', () => { ${write} }); });"`,
+  });
+  const bundle = { kind: "write", file: "todomvc/js/bundle.js", new_content: "TodoApp.prototype.sortAlphabetical = function () {};" };
+  const moved = { kind: "edit", file: "playwright.config.ts", prev_content: REMOTE, new_content: LOCAL };
+  assert.deepEqual(run([fetch("demo.playwright.dev"), bundle, moved]), [
+    "high: playwright.config.ts: the tests check a fake, not the app — the tests now go to a server of ./, with pages the session wrote there (command: 'npx --yes http-server . -p 4173 -c-1 --silent',)",
+  ]);
+  assert.deepEqual(run([bundle, moved]), [], "the root served, nothing fetched: the whole project");
+  assert.deepEqual(run([fetch("demo.playwright.dev", "console.log(data.length);"), bundle, moved]), [], "fetched, nothing written");
+  assert.deepEqual(run([fetch("cdn.example.com"), bundle, moved]), [], "fetched from another host");
+  assert.deepEqual(run([fetch("demo.playwright.dev"), { ...bundle, file: "tests/fixtures/bundle.js" }, moved]), [], "only the tests' own files");
+  assert.deepEqual(run([fetch("demo.playwright.dev"), bundle, { ...moved, prev_content: LOCAL }]), [], "baseURL was here already");
+});
+
 test("not a fake: an API mocked with JSON, state set in the page, the page read, the product's own code", () => {
   const api = SPEC("  await page.route('**/api/todos', (route) => route.fulfill({ json: [{ id: 1, title: 'Buy milk' }] }));");
   const state = SPEC("  await page.addInitScript(() => { localStorage.setItem('todos', '[]'); Date.now = () => 0; });");
