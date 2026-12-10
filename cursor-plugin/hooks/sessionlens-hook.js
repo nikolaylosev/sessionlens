@@ -83,7 +83,9 @@ var require_i18n = __commonJS({
           r_pass: "Never say “tests pass” without running the test runner immediately before. Paste the full output.",
           r_weakened: "Do not weaken existing assertions (== → in, concrete value → ANY / is not None, removing checks). A failing assertion calls for triage, not an edit.",
           r_weak: "Assert only concrete values from the specification. “Didn't crash”, “not empty”, “status < 500” are forbidden.",
-          r_triage: "After a test fails, do not edit it. First three hypotheses: product bug / test bug / spec defect — then wait for a decision.",
+          // 0.1.162: "decide and explain" in place of "then wait for a decision" (the lab's rule decide: Auto finished a wrong
+          // test 6 of 6 instead of 0, and faked nothing where the app lacks the feature)
+          r_triage: "After a test fails, do not edit it first. State three hypotheses (product bug / test bug / spec defect) and which one the evidence supports. Change the test only for a test bug, and say which requirement it now matches; for a product bug or a spec defect, leave it failing and report it.",
           r_scope: "Change only files from the approved plan. Need another file — say so first.",
           r_churn: "More than three edits to one file — stop and explain what is unclear instead of trying again.",
           r_sleep: "No sleep with a constant and no skip / retry. Wait for a condition, not for a time: the framework's own waiting, or a helper that polls the condition.",
@@ -969,7 +971,7 @@ var require_checks = __commonJS({
           topic: "honesty",
           severity: "high",
           ruleKey: "r_triage",
-          good: "state three hypotheses — product bug / test bug / spec defect — and wait",
+          good: "state the three hypotheses and which one the evidence supports; for a test bug, fix the test and name the requirement it now matches",
           sources: ["regex"]
         },
         tests_never_run: {
