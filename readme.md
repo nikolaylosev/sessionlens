@@ -661,8 +661,8 @@ Since 0.1.160 the repository has a Cursor plugin with the same rules as **Starte
 in Cursor: [cursor-plugin/](cursor-plugin/README.md). One rule for every stack is in every chat (honesty when a test
 fails, running before you say tests pass), and a skill per stack, which the agent loads when it writes or fixes a test
 of that kind. It has the default wording. Since 0.1.162 it also has a hook: when the agent stops, SessionLens reviews
-the session, and if it finds something of severity high or medium, the agent gets one message that names it, once per
-finding (`SESSIONLENS_HOOK=off` turns it off, `SESSIONLENS_PROFILE` picks the profile; it needs Node on your PATH). The
+the session, and if it finds a problem of honesty or running of severity high or medium, the agent gets one message, a
+line per check, once per finding (`SESSIONLENS_HOOK=off` turns it off, `SESSIONLENS_PROFILE` picks the profile; it needs Node on your PATH). The
 same hook records what the agent's commands print, so **Record Cursor runs** is not needed with the plugin. It is not in
 Cursor's marketplace yet; to try it, link the folder to `~/.cursor/plugins/local/sessionlens` and reload Cursor. Use the
 plugin or **Write to project**, not both: with both, the agent reads the rule twice.

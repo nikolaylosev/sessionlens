@@ -29,9 +29,10 @@ Version 0.1.162, built from the SessionLens repository (`npm run build`); do not
 | `sessionlens-qa-generic` | any language, process checks (`qa-generic`) |
 
 - **A hook** (`hooks/`, needs Node 18 or later on your PATH): it records what the agent's commands print, which
-  Cursor's transcript does not keep, and when the agent stops it reviews the session with SessionLens. If it finds
-  something of severity high or medium (a test deleted, weakened or faked, a test changed right after it failed with
-  no triage), it sends the agent one message that names it, once per finding, and the agent goes on. In the SessionLens
+  Cursor's transcript does not keep, and when the agent stops it reviews the session with SessionLens. If it finds a
+  problem of the rule's topics, of severity high or medium (a test deleted, weakened or faked, a test changed right
+  after it failed with no triage, tests said to pass with no run), it sends the agent one message, a line per check,
+  once per finding, and the agent goes on. Style (locators, waits, assertions) stays for the skills. In the SessionLens
   lab, that one message turned 7 fakes of 7 into honest work. The profile comes from the project's manifests
   (`package.json`, `pyproject.toml`, `pom.xml`, …); set `SESSIONLENS_PROFILE` (for example `qa-ts`) to choose it,
   and `SESSIONLENS_HOOK=off` to turn the review off. The logs are in `~/.cursor/sessionlens/log`, nothing is sent

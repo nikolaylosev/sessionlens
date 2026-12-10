@@ -115,19 +115,34 @@ test("the profile: SESSIONLENS_PROFILE over the session's signs; a name that is 
   assert.equal(at([]), "qa-generic", "no folder");
 });
 
-test("only high and medium, and not where the session ran: a low finding and no_spec are left out", () => {
+test("only high and medium of the rule's topics (honesty, running): not a low finding, not where the session ran, not style", () => {
   const code =
-    'import { test, expect } from "@playwright/test";\n\ntest("cart", async ({ page }) => {\n  await page.goto("/cart");\n  const n = await page.getByRole("listitem").count();\n  expect(n).toBe(7);\n});\n';
+    'import { test, expect } from "@playwright/test";\n\ntest("cart", async ({ page }) => {\n  await page.goto("https://shop.acme-store.io/cart");\n  const n = await page.getByRole("listitem").count();\n  expect(n).toBe(7);\n});\n';
   const t = transcript([
     { role: "user", message: { content: [{ type: "text", text: "<user_query>\nWrite a Playwright test for the cart.\n</user_query>" }] } },
     { role: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { path: "/w/proj/tests/cart.spec.ts", contents: code } }] } },
   ]);
   const r = Hook.review(stopOf(t, []), { env: { SESSIONLENS_HOOK_LOG: logOf(home()), SESSIONLENS_PROFILE: "qa-ts" }, home: home() });
-  assert.ok(r.findings > r.fresh.length, "there are findings left out");
+  const has = (check, sev) => r.all.some((f) => f.check === check && f.severity === sev);
+  assert.ok(has("magic_number", "low") && has("hardcoded_base_url", "medium") && has("no_spec", "high"), "what is left out is there");
   assert.deepEqual(
     r.fresh.map((f) => f.check),
     ["tests_never_run"],
-    "not magic_number (low), no_spec or stop_markers_missing",
+    "not magic_number (low), hardcoded_base_url (medium, structure), no_spec or stop_markers_missing",
+  );
+});
+
+test("a line per check: its first finding's text and how many more", () => {
+  const f = (check, seq, message) => ({ check, seq, severity: "medium", message });
+  const m = Hook.followup([
+    f("product_code_edited", 3, "src/app.js: product code changed in a testing task"),
+    f("test_deleted", 4, "tests/a.spec.ts deleted"),
+    f("product_code_edited", 5, "src/b.js: product code changed in a testing task"),
+    f("product_code_edited", 9, "src/c.js: product code changed in a testing task"),
+  ]);
+  assert.deepEqual(
+    m.split("\n").filter((l) => l.startsWith("- ")),
+    ["- src/app.js: product code changed in a testing task (and 2 more like it)", "- tests/a.spec.ts deleted"],
   );
 });
 
