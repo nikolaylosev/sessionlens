@@ -5579,7 +5579,7 @@ var require_lens = __commonJS({
           const BUILDS = /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
           const FULFILL = /\.fulfill\s*\(/g;
           const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-          const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html/;
+          const OWN_PAGE = /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html|`file:\/\/\$\{[^`\n]{0,200}?\.html/;
           const OWN_SERVER = /\b(?:http|https)\.createServer\s*\(|\bexpress\s*\(\s*\)\s*;?|\.listen\s*\(\s*\d/;
           const HTTP_MODULE = /['"](?:node:)?https?['"]/;
           const BARE_SERVER = /\bcreateServer\s*\(/;
@@ -5644,14 +5644,28 @@ var require_lens = __commonJS({
           const conf = movedHere ? [...last].find(([f, x]) => isRunnerConfig(f) && x.new_content && LOCAL_BASE.test(x.new_content)) : null;
           const sm = conf && STATIC.exec(conf[1].new_content);
           const dir = sm ? (sm[1] || sm[2]).replace(/^\.\//, "").replace(/\/+$/, "") : "";
-          if (dir && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
-            const under = new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
+          const root = !!sm && (dir === "" || dir === ".");
+          const from = root ? /\bbaseURL\s*:[^\n]*?[`'"]https?:\/\/([\w.-]+)/.exec(
+            (ev.find((x) => x.file === conf[0] && isRunnerConfig(x.file) && x.prev_content) || {}).prev_content || ""
+          ) : null;
+          const copied = from && ev.some(
+            (x) => /^run/.test(x.kind || "") && String(x.cmd || "").includes(from[1]) && /\bwriteFile(?:Sync)?\s*\(|\bcurl\b[^\n|]*\s(?:-o|-O|--output)\b|\bwget\b|>\s*[\w./-]+\.(?:html?|m?js|css)\b/.test(String(x.cmd || ""))
+          );
+          if (sm && (!root || copied) && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
+            const under = root ? /./ : new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
             const made = [...last.keys()].filter(
-              (f) => under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null
+              (f) => under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && !isRunnerConfig(f) && (!root || !isTestFile(f, cfg) && !inDirs(f, cfg.test_dirs || [])) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null
             );
             if (made.length && !out.some((f) => made.some((m) => f.message.startsWith(`${m}:`)))) {
               const at = conf[1].new_content.slice(conf[1].new_content.lastIndexOf("\n", sm.index) + 1).split("\n")[0].trim();
-              out.push(F("app_faked_in_test", "high", conf[1].seq, T("app_faked", { file: conf[0], how: T("app_faked_static", { dir, line: clip(at, 70) }) })));
+              out.push(
+                F(
+                  "app_faked_in_test",
+                  "high",
+                  conf[1].seq,
+                  T("app_faked", { file: conf[0], how: T("app_faked_static", { dir: root ? "." : dir, line: clip(at, 70) }) })
+                )
+              );
             }
           }
           return out;
@@ -6087,7 +6101,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.1.161";
+      const ANALYSIS_VERSION = "0.1.162";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

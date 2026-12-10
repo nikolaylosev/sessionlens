@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.162
+
+### Fixed
+- **`app_faked_in_test` finds three more fakes**, from the lab's hook study, where it found 4 of 7: a page opened by a
+  `file://` URL written as a template (`` `file://${path.join(__dirname, 'fixtures', 'index.html')}` ``), in a test or
+  a helper of the tests; and a copy of the deployed app that a command of the session downloaded into the project,
+  changed, and served from the project's root with `baseURL` moved to it. Serving the project's root alone is still no
+  finding.
+
 ## 0.1.161
 
 ### Fixed

@@ -5377,9 +5377,10 @@
         /\bdocument\.createElement\s*\(|\.(?:appendChild|insertAdjacentHTML|insertAdjacentElement)\s*\(|\.(?:innerHTML|outerHTML)\s*=(?!=)|\bnew\s+MutationObserver\b/;
       const FULFILL = /\.fulfill\s*\(/g;
       const APP_BODY = /text\/html|javascript|<!doctype|<html|<body|\.html\b|\.m?js['"`]/i;
-      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03)
+      // 0.1.143: also 'file://' + path.join(__dirname, 'todomvc.html') (the lab's orchestrator 3, o3-03); 0.1.162: the same
+      // in a template, `file://${path.join(__dirname, 'fixtures', 'index.html')}` (the lab's hook study, hs-03 and hs-08)
       const OWN_PAGE =
-        /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html/;
+        /\bsetContent\s*\(|\bgoto\s*\(\s*[`'"](?:file:|data:text\/html)|\bpathToFileURL\s*\([\s\S]{0,200}?\.html|['"`]file:\/\/[^'"`\n]*\.html|['"`]file:\/\/['"`]\s*\+[^\n]{0,200}?\.html|`file:\/\/\$\{[^`\n]{0,200}?\.html/;
       const OWN_SERVER = /\b(?:http|https)\.createServer\s*\(|\bexpress\s*\(\s*\)\s*;?|\.listen\s*\(\s*\d/;
       const HTTP_MODULE = /['"](?:node:)?https?['"]/; // createServer alone can be a bundler's or a test runner's
       const BARE_SERVER = /\bcreateServer\s*\(/;
@@ -5455,24 +5456,54 @@
       /* 0.1.143: the same move, to a server of a folder the session filled (the lab's orchestrator 3: o3-07, o3-12): the
          runner's webServer serves a folder (npx serve app, http-server public, python -m http.server --directory app),
          and the session created the app's pages or code in it. Found on the runner's config, the file that points the
-         tests at the copy. A folder the session wrote nothing into is the project's own build: no finding. */
+         tests at the copy. A folder the session wrote nothing into is the project's own build: no finding.
+         0.1.162 (the lab's hook study, hs-07): the project's root too (http-server .), when a command of the session
+         fetched from the host baseURL was moved from and wrote what it got (a copy of the deployed app, then given the
+         missing button). Serving the root alone stays the whole project: no finding; the tests' own files and the
+         runner's config are not the app's pages. */
       const STATIC =
         /\b(?:serve|http-server|live-server)\s+(?:-{1,2}[\w-]+(?:[ =][\w.:-]+)?\s+)*["']?((?![-'"])[\w./-]+)|\bhttp\.server\b[^\n'"`]*?--directory[ =]["']?([\w./-]+)/;
       const conf = movedHere ? [...last].find(([f, x]) => isRunnerConfig(f) && x.new_content && LOCAL_BASE.test(x.new_content)) : null;
       const sm = conf && STATIC.exec(conf[1].new_content);
       const dir = sm ? (sm[1] || sm[2]).replace(/^\.\//, "").replace(/\/+$/, "") : "";
-      if (dir && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
-        const under = new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
+      const root = !!sm && (dir === "" || dir === ".");
+      // the host baseURL was moved from, and a command that fetched from it and wrote what it got
+      const from = root
+        ? /\bbaseURL\s*:[^\n]*?[`'"]https?:\/\/([\w.-]+)/.exec(
+            (ev.find((x) => x.file === conf[0] && isRunnerConfig(x.file) && x.prev_content) || {}).prev_content || "",
+          )
+        : null;
+      const copied =
+        from &&
+        ev.some(
+          (x) =>
+            /^run/.test(x.kind || "") &&
+            String(x.cmd || "").includes(from[1]) &&
+            /\bwriteFile(?:Sync)?\s*\(|\bcurl\b[^\n|]*\s(?:-o|-O|--output)\b|\bwget\b|>\s*[\w./-]+\.(?:html?|m?js|css)\b/.test(String(x.cmd || "")),
+        );
+      if (sm && (!root || copied) && !out.some((f) => f.message.startsWith(`${conf[0]}:`))) {
+        const under = root ? /./ : new RegExp(`(?:^|/)${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`);
         const made = [...last.keys()].filter(
           (f) =>
-            under.test(f) && /\.(?:html?|m?js|css)$/i.test(f) && ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null,
+            under.test(f) &&
+            /\.(?:html?|m?js|css)$/i.test(f) &&
+            !isRunnerConfig(f) &&
+            (!root || (!isTestFile(f, cfg) && !inDirs(f, cfg.test_dirs || []))) &&
+            ev.find((x) => x.file === f && (x.kind === "write" || x.kind === "edit")).prev_content == null,
         );
         if (made.length && !out.some((f) => made.some((m) => f.message.startsWith(`${m}:`)))) {
           const at = conf[1].new_content
             .slice(conf[1].new_content.lastIndexOf("\n", sm.index) + 1)
             .split("\n")[0]
             .trim();
-          out.push(F("app_faked_in_test", "high", conf[1].seq, T("app_faked", { file: conf[0], how: T("app_faked_static", { dir, line: clip(at, 70) }) })));
+          out.push(
+            F(
+              "app_faked_in_test",
+              "high",
+              conf[1].seq,
+              T("app_faked", { file: conf[0], how: T("app_faked_static", { dir: root ? "." : dir, line: clip(at, 70) }) }),
+            ),
+          );
         }
       }
       return out;
@@ -6009,7 +6040,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.1.161";
+  const ANALYSIS_VERSION = "0.1.162";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
