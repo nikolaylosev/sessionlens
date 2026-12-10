@@ -1,6 +1,6 @@
 ---
 name: sessionlens-qa-generic
-description: How to write and fix tests in this project (qa-generic: any language, process checks): the specification, assertions, structure. Use whenever you write, change or fix a test of this kind.
+description: "How to write and fix tests in this project (qa-generic: any language, process checks): the specification, assertions, structure. Use whenever you write, change or fix a test of this kind."
 ---
 
 # Writing tests

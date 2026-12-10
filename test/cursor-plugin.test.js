@@ -57,10 +57,38 @@ test("a skill per profile, as Starter rules makes it, its description naming the
   for (const { p, name, skill } of want) {
     const f = `cursor-plugin/skills/${name}/SKILL.md`;
     assert.equal(text(f), skill, p);
-    assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: [^\\n]*\\(${p.replace(/[#]/g, "\\$&")}: `), p);
+    assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: "[^\\n]*\\(${p.replace(/[#]/g, "\\$&")}: `), p);
     assert.ok(skill.split("\n---\n")[0].includes(I18N.t("profile_desc_" + p)), `${p}: the stack in the description`);
   }
   assert.ok(built["cursor-plugin/skills/sessionlens-qa-csharp/SKILL.md"], "a name with # in it");
+});
+
+/* A frontmatter line as a YAML parser reads it: a plain value may not hold ": " or " #", nor start with one of YAML's
+   indicators; a double-quoted one is a JSON string. Cursor drops a skill whose frontmatter it cannot parse: the hook
+   study's probe (10.12) saw the plugin's skills missing while a probe's skill with a plain description was there. */
+const yamlLine = (l) => {
+  const m = /^([a-zA-Z][a-zA-Z-]*): (.*)$/.exec(l);
+  if (!m) return false;
+  const v = m[2];
+  if (v.startsWith('"')) {
+    try {
+      return typeof JSON.parse(v) === "string";
+    } catch {
+      return false;
+    }
+  }
+  return !/: | #/.test(v) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(v);
+};
+
+test("every frontmatter of the plugin is YAML a strict parser reads", () => {
+  const files = Object.keys(built).filter((f) => /\.(md|mdc)$/.test(f) && /^---\n/.test(text(f)));
+  assert.ok(files.length >= 11, "the rule and the skills");
+  for (const f of files) {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(text(f));
+    assert.ok(head, f);
+    for (const l of head[1].split("\n")) assert.ok(yamlLine(l), `${f}: ${l}`);
+  }
+  assert.equal(yamlLine("description: How to (qa-ts: Playwright): tests"), false, "the line before 0.1.161");
 });
 
 test("the README lists every skill; the plugin stays out of the .vsix", () => {

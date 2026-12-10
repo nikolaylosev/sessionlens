@@ -1,6 +1,6 @@
 ---
 name: sessionlens-qa-robot
-description: How to write and fix tests in this project (qa-robot: Robot Framework): the specification, waits, assertions, structure. Use whenever you write, change or fix a test of this kind.
+description: "How to write and fix tests in this project (qa-robot: Robot Framework): the specification, waits, assertions, structure. Use whenever you write, change or fix a test of this kind."
 ---
 
 # Writing tests

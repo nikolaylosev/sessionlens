@@ -1,6 +1,6 @@
 ---
 name: sessionlens-qa-api
-description: How to write and fix tests in this project (qa-api: API tests in any language, Karate, Postman): the specification, waits, assertions, structure, setup and cleanup. Use whenever you write, change or fix a test of this kind.
+description: "How to write and fix tests in this project (qa-api: API tests in any language, Karate, Postman): the specification, waits, assertions, structure, setup and cleanup. Use whenever you write, change or fix a test of this kind."
 ---
 
 # Writing tests

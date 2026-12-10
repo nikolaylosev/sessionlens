@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.161
+
+### Fixed
+- **Cursor loads SessionLens's skills.** A skill's description, which names its stack since 0.1.160, had ": " in it
+  without quotes, which is not valid YAML, so Cursor left the skill out: the plugin's skills and those Starter rules,
+  `sessionlens rules --as skill` and the MCP tool write. The description is now in quotes. Write the skill again
+  (Starter rules → Write to project) where you have one.
+
 ## 0.1.160
 
 ### Added
