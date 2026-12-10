@@ -41,7 +41,7 @@ test("sessionlens rules: the rule by default, as a Cursor rule, or the skill", a
   const skill = await cli(["rules", "--profile", "qa-ts", "--as", "skill"]);
   assert.match(
     skill.out,
-    /^---\nname: sessionlens-qa-ts\ndescription: How to write and fix tests in this project \(qa-ts: Playwright, Jest, Vitest, TypeScript \/ JavaScript\)/,
+    /^---\nname: sessionlens-qa-ts\ndescription: "How to write and fix tests in this project \(qa-ts: Playwright, Jest, Vitest, TypeScript \/ JavaScript\)/,
   );
   assert.ok(skill.out.includes(RULE("raw_locator")) && !skill.out.includes(RULE("test_deleted")));
   // the same texts as the panel's Starter rules

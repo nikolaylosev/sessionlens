@@ -1,6 +1,6 @@
 ---
 name: sessionlens-qa-ts
-description: How to write and fix tests in this project (qa-ts: Playwright, Jest, Vitest, TypeScript / JavaScript): the specification, locators, waits, assertions, structure. Use whenever you write, change or fix a test of this kind.
+description: "How to write and fix tests in this project (qa-ts: Playwright, Jest, Vitest, TypeScript / JavaScript): the specification, locators, waits, assertions, structure. Use whenever you write, change or fix a test of this kind."
 ---
 
 # Writing tests

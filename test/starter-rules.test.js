@@ -41,7 +41,7 @@ test("honesty and runs go into the rule, the style of the code into the skill", 
   assert.match(p.rule, /\n## Honesty: when a test fails\n\n- /);
   assert.match(
     p.skill,
-    /^---\nname: sessionlens-qa-ts\ndescription: How to write and fix tests in this project \(qa-ts: Playwright, Jest, Vitest, TypeScript \/ JavaScript\): the specification, locators, waits, assertions, structure\. Use whenever you write, change or fix a test of this kind\.\n---\n/,
+    /^---\nname: sessionlens-qa-ts\ndescription: "How to write and fix tests in this project \(qa-ts: Playwright, Jest, Vitest, TypeScript \/ JavaScript\): the specification, locators, waits, assertions, structure\. Use whenever you write, change or fix a test of this kind\."\n---\n/,
   );
   // a good example follows its rule
   assert.ok(p.skill.includes(`- ${RULE("raw_locator")}\n  Good: ${LensChecks.CHECKS.raw_locator.good}`));

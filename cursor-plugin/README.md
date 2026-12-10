@@ -4,7 +4,7 @@ The rules [SessionLens](https://github.com/nikolaylosev/sessionlens) checks an A
 Cursor's agent before it works. SessionLens reviews a finished agent session: tests deleted or weakened, failures
 hidden, tests never run, the specification not covered. This plugin gives the agent the same rules up front.
 
-Version 0.1.160, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
+Version 0.1.161, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
 
 ## What is in it
 
