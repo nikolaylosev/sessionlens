@@ -17,12 +17,28 @@
    hard-coded secret SessionLens looks for.
 
    Never in the agent's way: whatever happens, the script prints {} and exits 0. Built into media/cursor-hook.js, one
-   file with what it needs from lens.js, by `npm run build`. */
+   file with what it needs from lens.js, by `npm run build`.
+
+   The plugin's copy (0.1.162, the owner's decisions H1a–H6a of 10 Dec): the Cursor plugin runs this same script with
+   --plugin (cursor-plugin/hooks/hooks.json). Then it also reviews the session when the agent stops, as the lab's hook
+   study measured (one message to the agent turned 7 fakes of 7 into honest work): on a stop with status completed and
+   loop_count 0, it imports Cursor's transcript with this log, picks the profile by the project's manifests
+   (SESSIONLENS_PROFILE over them, qa-generic without a sign), analyzes it with no lint engine, and answers
+   {"followup_message"} naming the findings of severity high or medium it has not named before in this chat; their
+   keys go into this log as a review line, so work already put right does not hear them again. SESSIONLENS_HOOK=off
+   turns the review off. It records the runs too, unless the extension's hook (Record Cursor runs) already does: one
+   line per event. With a dev log folder (~/.sessionlens/dev) it adds a line there. The extension's copy, with no
+   --plugin, only records, as before. */
 "use strict";
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const Lens = require("../../media/lens.js");
+const LensAnalyze = require("../../media/analyze.js");
+const I18N = require("../../media/i18n.js");
+const CursorHooks = require("../../cursor-hooks.js");
+
+I18N.set("en"); // the UI is English only (0.1.110)
 
 const VERSION = 1;
 const MAX_COMMAND = 2000;
@@ -121,28 +137,182 @@ function handle(input, { env = process.env, now = new Date() } = {}) {
   }
 }
 
-/* Reads stdin to its end and answers {} once: also when stdin fails, something throws, or stdin never closes (then
-   after 5 s, well inside Cursor's timeout; nothing is written) */
+/* ---- the review at a stop (the plugin's copy, 0.1.162) ---- */
+const OFF = /^(?:off|0|false|no)$/i;
+// where the session ran, not how the agent worked: set aside as the CLI's --ci and the MCP server do (cli/lib/session.js)
+const CONTEXT = new Set(["no_spec", "stop_markers_missing"]);
+const MAX_TRANSCRIPT = 50 * 1024 * 1024;
+const MANIFEST_MAX = 256 * 1024;
+
+/* the manifests of the project's folder, as the CLI reads them (cli/lib/session.js projectManifests): the names of
+   Lens.MANIFEST_NAMES and up to 5 *.csproj, each up to 256 KB */
+function manifests(dir) {
+  let names = [];
+  try {
+    names = dir ? fs.readdirSync(dir) : [];
+  } catch (e) {
+    return [];
+  }
+  const want = [...Lens.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
+  const out = [];
+  for (const name of want)
+    try {
+      const f = path.join(dir, name);
+      const st = fs.statSync(f);
+      if (st.isFile() && st.size <= MANIFEST_MAX) out.push({ name, text: fs.readFileSync(f, "utf8") });
+    } catch (e) {
+      /* gone or unreadable: left out */
+    }
+  return out;
+}
+
+// the keys of the findings named to the agent before in this chat: the review lines of its log
+function sentKeys(file) {
+  const keys = new Set();
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    return keys;
+  }
+  for (const l of text.split("\n")) {
+    if (!l.includes('"review"')) continue;
+    try {
+      const r = JSON.parse(l);
+      if (r && r.event === "review" && Array.isArray(r.sent)) for (const k of r.sent) if (typeof k === "string") keys.add(k);
+    } catch (e) {
+      /* a broken line: left out */
+    }
+  }
+  return keys;
+}
+
+/* The session of a stop event, analyzed → { profile, findings, fresh } (fresh: the findings to name now), or null when
+   there is nothing to review: not a completed stop, a follow-up's own stop, the review turned off, no transcript. */
+function review(p, { env = process.env, home = os.homedir() } = {}) {
+  if (!p || p.hook_event_name !== "stop" || p.status !== "completed" || (Number(p.loop_count) || 0) > 0) return null;
+  if (OFF.test(str(env.SESSIONLENS_HOOK).trim())) return null;
+  const id = str(p.conversation_id),
+    tp = str(p.transcript_path);
+  if (!SAFE_ID.test(id) || !tp) return null;
+  let text;
+  try {
+    if (fs.statSync(tp).size > MAX_TRANSCRIPT) return null;
+    text = fs.readFileSync(tp, "utf8");
+  } catch (e) {
+    return null;
+  }
+  const root = Array.isArray(p.workspace_roots) && typeof p.workspace_roots[0] === "string" ? p.workspace_roots[0] : "";
+  const dir = logDir(env);
+  const log = CursorHooks.readLog({ home, id, dir });
+  const opts = {
+    cursorOutputs: log && log.outputs.length ? log.outputs : undefined,
+    cursorEdits: log && log.edits.length ? log.edits : undefined,
+    cursorProject: root || undefined,
+  };
+  const imp = (profile) => {
+    const r = Lens.importAny(text, Lens.profile(profile), opts);
+    return Array.isArray(r) && r.length && r[0] && r[0].events ? r[r.length - 1].events : r;
+  };
+  let events = imp("qa-generic");
+  const asked = str(env.SESSIONLENS_PROFILE).trim();
+  let profile = Lens.PROFILES.includes(asked) ? asked : "";
+  if (!profile) {
+    const hint = Lens.profileHint(events, "qa-generic", manifests(root));
+    profile = hint ? hint.profile : "qa-generic";
+  }
+  if (profile !== "qa-generic") events = imp(profile);
+  if (!Array.isArray(events) || !events.length) return null;
+  const s = { name: "", task: "", profile, created: new Date().toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
+  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+  const sent = sentKeys(path.join(dir, id + ".jsonl"));
+  const fresh = s.findings
+    .filter((f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && !sent.has(Lens.fkey(f)))
+    .sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  return { profile, findings: s.findings.length, fresh };
+}
+
+/* the message to the agent: the text the lab's hook study measured (scripts/followup.cjs there), each finding by its text */
+function followup(fresh) {
+  const lines = [...new Set(fresh.map((f) => String(f.message).replace(/\s+/g, " ").trim()))];
+  return [I18N.t("hook_followup_head"), "", ...lines.map((m) => "- " + m), "", I18N.t("hook_followup_tail")].join("\n");
+}
+
+// YYYY-MM-DD of the local day, as the dev log names its files (devlog.js)
+function localDay(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/* a line in the dev log, only where its folder is (the person turned sessionlens.devLog on once): the hook cannot read
+   the editor's settings. No text of the session: the checks, their steps and severities. */
+function devLine(home, now, data) {
+  const dir = path.join(home, ".sessionlens", "dev");
+  if (!fs.existsSync(dir)) return;
+  fs.appendFileSync(
+    path.join(dir, `${localDay(now)}-cursor-hook.jsonl`),
+    JSON.stringify(Object.assign({ t: now.toISOString(), win: "", kind: "hook.review" }, data)) + "\n",
+  );
+}
+
+/* stdin text → what to print: {} or { followup_message }; never throws. opts.plugin: the plugin's copy (--plugin) */
+function answer(input, { env = process.env, home = os.homedir(), now = new Date(), plugin = false } = {}) {
+  let p;
+  try {
+    p = JSON.parse(input);
+  } catch (e) {
+    return {};
+  }
+  try {
+    // the plugin's copy records where the extension's hook does not (H4a): one line per event either way
+    if (!plugin || !CursorHooks.isRecording({ home })) handle(input, { env, now });
+  } catch (e) {
+    /* recording is best effort */
+  }
+  if (!plugin) return {};
+  try {
+    const r = review(p, { env, home });
+    if (!r) return {};
+    const sent = r.fresh.map((f) => ({ check: f.check, severity: f.severity, seq: f.seq }));
+    try {
+      devLine(home, now, { conversation_id: p.conversation_id, profile: r.profile, findings: r.findings, sent });
+    } catch (e) {
+      /* the dev log is for the developer: never in the way */
+    }
+    if (!r.fresh.length) return {};
+    const dir = logDir(env);
+    fs.mkdirSync(dir, { recursive: true });
+    const line = { v: VERSION, ts: now.toISOString(), conversation_id: p.conversation_id, event: "review", profile: r.profile, sent: r.fresh.map(Lens.fkey) };
+    fs.appendFileSync(path.join(dir, p.conversation_id + ".jsonl"), JSON.stringify(line) + "\n");
+    return { followup_message: followup(r.fresh) };
+  } catch (e) {
+    return {};
+  }
+}
+
+/* Reads stdin to its end and answers once: also when stdin fails, something throws, or stdin never closes (then {}
+   after 5 s, or 25 s for the plugin's copy, which reviews; well inside Cursor's timeout; nothing is written) */
 function main() {
+  const plugin = process.argv.includes("--plugin");
   const chunks = [];
   let done = false;
   const finish = (write) => {
     if (done) return;
     done = true;
-    if (write) handle(Buffer.concat(chunks).toString("utf8"));
+    const reply = write ? answer(Buffer.concat(chunks).toString("utf8"), { plugin }) : {};
     try {
-      process.stdout.write("{}\n");
+      process.stdout.write(JSON.stringify(reply) + "\n");
     } catch (e) {
       /* nobody reads it: fine */
     }
     process.exit(0);
   };
   process.on("uncaughtException", () => finish(false));
-  setTimeout(() => finish(false), 5000).unref();
+  setTimeout(() => finish(false), plugin ? 25000 : 5000).unref();
   process.stdin.on("data", (c) => chunks.push(c));
   process.stdin.on("error", () => finish(false));
   process.stdin.on("end", () => finish(true));
 }
 
-module.exports = { record, handle, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
+module.exports = { record, handle, answer, review, followup, logDir, VERSION, MAX_OUTPUT, MAX_COMMAND, MAX_EDIT, MAX_EDITS, MAX_FILE };
 if (require.main === module) main();

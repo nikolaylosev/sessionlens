@@ -11,6 +11,7 @@ const { load, root } = require("./helpers");
 const Plugin = require(path.join(root, "scripts", "build-plugin.js"));
 const Preset = require(path.join(root, "cli", "lib", "preset.js"));
 const PKG = require(path.join(root, "package.json"));
+const CursorHooks = require(path.join(root, "cursor-hooks.js"));
 
 const { Lens, I18N } = load();
 const built = Plugin.files();
@@ -30,8 +31,8 @@ test("the manifest and the marketplace entry", () => {
   assert.match(m.name, /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/, "kebab-case, as the spec asks");
   assert.equal(m.version, PKG.version, "the extension's version");
   assert.equal(m.license, "MIT");
-  assert.deepEqual([m.rules, m.skills], ["./rules/", "./skills/"]);
-  assert.ok(!("hooks" in m) && !("mcpServers" in m) && !("agents" in m), "only texts (P1a)");
+  assert.deepEqual([m.rules, m.skills, m.hooks], ["./rules/", "./skills/", "./hooks/hooks.json"]);
+  assert.ok(!("mcpServers" in m) && !("agents" in m), "no MCP server, no agents");
   assert.ok(built["cursor-plugin/" + m.logo], "the logo is in the folder");
   const mk = JSON.parse(text(".cursor-plugin/marketplace.json"));
   assert.deepEqual(
@@ -97,4 +98,21 @@ test("the README lists every skill; the plugin stays out of the .vsix", () => {
   assert.match(readme, /Version \d+\.\d+\.\d+/);
   const ignore = fs.readFileSync(path.join(root, ".vscodeignore"), "utf8").split("\n");
   assert.ok(ignore.includes("cursor-plugin/**") && ignore.includes(".cursor-plugin/**"));
+});
+
+/* 0.1.162 (H1a, H3a, H4a): the plugin's hooks are the extension's five events, each running the extension's own hook
+   (media/cursor-hook.js, a copy in the plugin) by node with --plugin; the stop once per reply, with time to review. */
+test("the hooks: the extension's five events, its own hook with --plugin, the stop with loop_limit 1", () => {
+  const h = JSON.parse(text("cursor-plugin/hooks/hooks.json"));
+  assert.equal(h.version, 1);
+  assert.deepEqual(Object.keys(h.hooks), CursorHooks.HOOK_EVENTS);
+  for (const [ev, list] of Object.entries(h.hooks)) {
+    assert.equal(list.length, 1, ev);
+    assert.equal(list[0].command, 'node "${CURSOR_PLUGIN_ROOT}/hooks/sessionlens-hook.js" --plugin', ev);
+    assert.ok(list[0].timeout > 0, ev);
+  }
+  assert.equal(h.hooks.stop[0].loop_limit, 1, "one message per reply");
+  assert.ok(h.hooks.stop[0].timeout > 25, "longer than the script's own limit for a review");
+  assert.equal(text("cursor-plugin/hooks/sessionlens-hook.js"), fs.readFileSync(path.join(root, "media", "cursor-hook.js"), "utf8"), "the extension's hook");
+  assert.match(text("cursor-plugin/README.md"), /SESSIONLENS_HOOK=off[\s\S]*-p/, "how to turn it off, and that the CLI with -p runs no hook");
 });

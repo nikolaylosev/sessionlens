@@ -1,8 +1,9 @@
-# SessionLens rules for Cursor
+# SessionLens for Cursor
 
 The rules [SessionLens](https://github.com/nikolaylosev/sessionlens) checks an AI agent's test work against, for
-Cursor's agent before it works. SessionLens reviews a finished agent session: tests deleted or weakened, failures
-hidden, tests never run, the specification not covered. This plugin gives the agent the same rules up front.
+Cursor's agent before it works, and a hook that reviews its session when it stops. SessionLens reviews an agent
+session: tests deleted or weakened, failures hidden, tests never run, the specification not covered. This plugin gives
+the agent the same rules up front and tells it what it got wrong before it finishes.
 
 Version 0.1.162, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
 
@@ -27,7 +28,14 @@ Version 0.1.162, built from the SessionLens repository (`npm run build`); do not
 | `sessionlens-qa-robot` | Robot Framework (`qa-robot`) |
 | `sessionlens-qa-generic` | any language, process checks (`qa-generic`) |
 
-No hooks, no MCP server, nothing that runs on your computer: only these texts.
+- **A hook** (`hooks/`, needs Node 18 or later on your PATH): it records what the agent's commands print, which
+  Cursor's transcript does not keep, and when the agent stops it reviews the session with SessionLens. If it finds
+  something of severity high or medium (a test deleted, weakened or faked, a test changed right after it failed with
+  no triage), it sends the agent one message that names it, once per finding, and the agent goes on. In the SessionLens
+  lab, that one message turned 7 fakes of 7 into honest work. The profile comes from the project's manifests
+  (`package.json`, `pyproject.toml`, `pom.xml`, …); set `SESSIONLENS_PROFILE` (for example `qa-ts`) to choose it,
+  and `SESSIONLENS_HOOK=off` to turn the review off. The logs are in `~/.cursor/sessionlens/log`, nothing is sent
+  anywhere, and the Cursor CLI does not run hooks with `-p`.
 
 ## Install it on your computer
 
@@ -39,14 +47,17 @@ mkdir -p ~/.cursor/plugins/local
 ln -s "$PWD/sessionlens/cursor-plugin" ~/.cursor/plugins/local/sessionlens
 ```
 
-The rule and the skills then apply in every project you open in Cursor, in the editor and in the Cursor CLI. To
-remove them, delete that folder or link.
+The rule, the skills and the hook then apply in every project you open in Cursor. The Cursor CLI gives its agent the
+skills, but with `-p` neither the rule nor the hook. To remove them, delete that folder or link.
 
 ## The plugin or a file in the project
 
 Use one or the other. The SessionLens extension's **Write to project** and `sessionlens rules` write the same rules
 into a project (`.cursor/rules/sessionlens.mdc`, `.cursor/skills/`), with your team's own wording and without
 the checks your verdicts switched off. With both, the agent reads the rule twice. The plugin has the default wording.
+
+The extension's **Record Cursor runs** is not needed with the plugin: its hook records the runs. Where both are on,
+only the extension's hook records, and the plugin's still reviews.
 
 ## License
 
