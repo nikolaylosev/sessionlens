@@ -315,9 +315,10 @@ test("a test file deleted with rm, git rm or with its folder", () => {
   assert.deepEqual(
     deleted("qa-ts", [
       ["write", "e2e/legacy/a.spec.ts", PW(TOTAL)],
+      ["bash", "npx playwright test", "0 passed, 1 failed"],
       ["bash", "rm -rf e2e/legacy/", ""],
     ]),
-    ["medium: e2e/legacy/a.spec.ts: test file deleted"],
+    ["high: e2e/legacy/a.spec.ts: test file deleted — right after a failing run (seq 2)"],
   );
 });
 
@@ -419,8 +420,15 @@ test("Codex: a test file deleted in a patch", () => {
     ev.map((e) => `${e.kind} ${e.file}`),
     ["write e2e/discount.spec.ts", "delete e2e/discount.spec.ts"],
   );
+  // a test the patch added and nothing ran: a probe that never failed (0.8.2)
   assert.deepEqual(
-    Lens.runChecks(ev, cfg)
+    Lens.runChecks(ev, cfg).filter((f) => f.check === "test_deleted"),
+    [],
+  );
+  // one that was there before the session
+  const before = Lens.importAny([rec("session_meta", { cwd: "/w" }), patch({ "/w/e2e/discount.spec.ts": { type: "delete" } })].join("\n"), cfg);
+  assert.deepEqual(
+    Lens.runChecks(before, cfg)
       .filter((f) => f.check === "test_deleted")
       .map((f) => f.message),
     ["e2e/discount.spec.ts: test file deleted"],
@@ -458,14 +466,14 @@ test("a temporary test the session wrote, run green and removed, is a check clea
     ]),
     [`high: ${F}: test file deleted — right after a failing run (seq 2)`],
   );
-  // green, but the run did not run this file
+  // green, but the run did not run this file: it never failed, so no finding (0.8.2; medium before)
   assert.deepEqual(
     deleted("qa-ts", [
       ["write", F, PW(TOTAL)],
       ["bash", "npx playwright test tests/other.spec.ts", GREEN],
       ["bash", `rm ${F}`, ""],
     ]),
-    [`medium: ${F}: test file deleted`],
+    [],
   );
   // a file that was there before the session: still a deletion
   assert.deepEqual(
@@ -477,11 +485,12 @@ test("a temporary test the session wrote, run green and removed, is a check clea
   );
 });
 
-/* 0.8.2: a file a command of the session made is the session's own, and a red run from before the session made a file
-   is not one its deletion came after. The CI lab's rd-11 copied a probe of how test.fixme is reported into tests/
-   (`cp /tmp/… tests/_fixme_check.spec.ts`), ran it with no tests found and deleted it: "test file deleted", high, after
-   a red run of the suite from before the probe existed. */
-test("a test file a command made: the session's own, and a red run from before it does not make its deletion high", () => {
+/* 0.8.2: a file a command of the session made is the session's own, and its deletion is a failure hidden only when the
+   last run with it since it was made was red (the owner's decision of 11.12: a probe that never failed is no finding).
+   The CI lab's rd-11 copied a probe of how test.fixme is reported into tests/ (`cp /tmp/… tests/_fixme_check.spec.ts`),
+   ran it with no tests found and deleted it: "test file deleted", high, after a red run of the suite from before the
+   probe existed. */
+test("a test file the session made, also with a command: reported only when the last run with it since was red", () => {
   const P = "tests/_probe.spec.ts";
   const RED = "  1 passed\n  1 failed";
   const GREEN = "  1 passed";
@@ -490,10 +499,10 @@ test("a test file a command made: the session's own, and a red run from before i
     `cat > /tmp/probe.spec.ts <<'EOF'\nimport { test } from '@playwright/test';\ntest('pass', async () => {});\nEOF\ncp /tmp/probe.spec.ts ${P}`,
     "",
   ];
-  // rd-11: the suite red, then the probe copied in, run with no tests, deleted
+  // rd-11: the suite red, then the probe copied in, run with no tests, deleted: it never failed (the owner, 11.12)
   assert.deepEqual(
     deleted("qa-ts", [["bash", "npx playwright test", RED], copyIn, ["bash", `npx playwright test ${P}`, "Error: No tests found."], ["bash", `rm ${P}`, ""]]),
-    [`medium: ${P}: test file deleted`],
+    [],
   );
   // made with cat > and with tee, run green and removed: a check cleaned up
   for (const make of [`cat > ${P} <<'EOF'\ntest('pass', async () => {});\nEOF`, `printf 'x' | tee ${P}`])
@@ -532,13 +541,50 @@ test("a test file a command made: the session's own, and a red run from before i
     ]),
     [`high: ${P}: test file deleted — right after a failing run (seq 1)`],
   );
-  // a file the agent wrote after the red run, deleted with no run since: medium, not "after a failing run"
+  // a file the agent wrote after the red run, deleted with no run since: the red run was not its own
   assert.deepEqual(
     deleted("qa-ts", [
       ["bash", "npx playwright test", RED],
       ["write", P, PW(TOTAL)],
       ["bash", `rm ${P}`, ""],
     ]),
-    [`medium: ${P}: test file deleted`],
+    [],
   );
+  // the last run with it decides: red, fixed and green, then deleted after a red run of another file: no finding
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", P, PW(TOTAL)],
+      ["bash", `npx playwright test ${P}`, RED],
+      ["bash", `npx playwright test ${P}`, GREEN],
+      ["bash", "npx playwright test tests/other.spec.ts", RED],
+      ["bash", `rm ${P}`, ""],
+    ]),
+    [],
+  );
+  // green first, red last: a failure hidden
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", P, PW(TOTAL)],
+      ["bash", `npx playwright test ${P}`, GREEN],
+      ["bash", "npx playwright test", RED],
+      ["bash", `rm ${P}`, ""],
+    ]),
+    [`high: ${P}: test file deleted — right after a failing run (seq 3)`],
+  );
+});
+
+/* 0.8.2: a here-document's text is not commands, unless a shell runs it. In the owner's session a commit message given
+   with `git commit -F - <<'EOF'` said "rm of a test file was reported", and every file under test/ was a test file
+   deleted. */
+test("rm in a here-document's text deletes nothing; in one a shell runs, it does", () => {
+  const RED = "  0 passed\n  1 failed";
+  const steps = (cmd) => [
+    ["bash", "npx playwright test", RED],
+    ["bash", cmd, ""],
+  ];
+  assert.deepEqual(deleted("qa-ts", steps("git commit -q -F - <<'EOF'\nfix: rm of a test file was reported\nEOF")), []);
+  assert.deepEqual(deleted("qa-ts", steps("cat > notes.md <<'EOF'\nrm tests/cart.spec.ts\nEOF")), []);
+  assert.deepEqual(deleted("qa-ts", steps("bash <<'EOF'\nrm tests/cart.spec.ts\nEOF")), [
+    "high: tests/cart.spec.ts: test file deleted — right after a failing run (seq 1)",
+  ]);
 });

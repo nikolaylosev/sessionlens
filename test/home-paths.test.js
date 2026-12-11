@@ -40,7 +40,12 @@ const claude = (home = "/Users/me") =>
         content: [{ type: "tool_use", id: "w", name: "Write", input: { file_path: home + "/shop/tests/cart.spec.ts", content: PW } }],
       },
     },
-    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w", content: "ok" }] } },
+    // the file was there before the session (0.8.2: a test the session made and never ran red is no deleted test)
+    {
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w", content: "ok" }] },
+      toolUseResult: { type: "update", originalFile: PW, content: PW },
+    },
     {
       type: "assistant",
       message: {

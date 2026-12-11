@@ -4529,10 +4529,15 @@ var require_lens = __commonJS({
       const QUIET_STEPS = /* @__PURE__ */ new Set(["read", "search", "tool", "git", "run_other"]);
       const cmdParts = (cmd) => String(cmd || "").split(/&&|\|\||;|\n/);
       const RM = /^\s*(?:sudo\s+)?(?:git\s+rm|rm|unlink|del|Remove-Item)\s+(.*)$/;
+      const SHELL_FED = /(?:^|[;&|(])\s*(?:sudo\s+)?(?:ba|z|da)?sh(?:\s+-\w+)*\s*$/;
+      const withoutHereText = (cmd) => String(cmd || "").replace(HEREDOC, (all, q, tag, body, at, whole) => {
+        const line = whole.slice(0, at);
+        return SHELL_FED.test(line.slice(line.lastIndexOf("\n") + 1)) ? all : "<<" + tag;
+      });
       function deleteTargets(e) {
         if (e.kind === "delete" && e.file) return [e.file];
         const out = [];
-        for (const part of e.cmd ? cmdParts(e.cmd) : []) {
+        for (const part of e.cmd ? cmdParts(withoutHereText(e.cmd)) : []) {
           const m = part.match(RM);
           if (m)
             out.push(
@@ -4632,7 +4637,7 @@ var require_lens = __commonJS({
       function shellWrites(cmd) {
         const unquote = (t) => t.replace(/^["']|["']$/g, "");
         const out = [];
-        for (const part of cmdParts(String(cmd || "").replace(HEREDOC, (all, q, tag) => "<<" + tag))) {
+        for (const part of cmdParts(withoutHereText(cmd))) {
           for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote(m[1]));
           const tee = part.match(TEE_TO);
           if (tee) out.push(unquote(tee[1]));
@@ -5130,10 +5135,12 @@ var require_lens = __commonJS({
               );
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
-          const redSince = (e, made, green) => {
-            if (ranFirst(e, cfg)) return green ? null : e;
-            const r = redRunBefore(ev, e.seq);
-            return r && r.seq > made ? r : null;
+          const madeDeleted = (e, f, made) => {
+            const runs = ev.filter((x) => x.kind === "run_tests" && x.seq > made && x.seq < e.seq && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+            if (ranFirst(e, cfg) && ranFile(e, f, cfg)) runs.push(e);
+            const own = runs[runs.length - 1];
+            if (!own || !own.output_missing && !red(own)) return [false];
+            return [true, red(own)];
           };
           for (const e of ev) {
             const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
@@ -5150,16 +5157,19 @@ var require_lens = __commonJS({
                 const run = runBefore(ev, e, cfg);
                 const green = greenRun(run);
                 const made2 = madeAt(ev, versions, f, e.seq);
-                if (green && made2 != null && ranFile(run, f, cfg)) continue;
-                push("test_file_deleted_msg", f, e.seq, gone, made2 != null ? redSince(e, made2, green) : ranFirst(e, cfg) ? green ? null : e : void 0);
+                if (made2 != null) {
+                  const [report, r] = madeDeleted(e, f, made2);
+                  if (report) push("test_file_deleted_msg", f, e.seq, gone, r);
+                  continue;
+                }
+                push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
               }
               if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
               const made = madeAt(ev, versions, t, e.seq);
               if (made == null) push("test_file_deleted_msg", t, e.seq, []);
               else {
-                const run = runBefore(ev, e, cfg);
-                const green = greenRun(run);
-                if (!(green && ranFile(run, t, cfg))) push("test_file_deleted_msg", t, e.seq, [], redSince(e, made, green));
+                const [report, r] = madeDeleted(e, t, made);
+                if (report) push("test_file_deleted_msg", t, e.seq, [], r);
               }
             }
           }

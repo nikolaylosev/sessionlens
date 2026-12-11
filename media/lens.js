@@ -4075,11 +4075,21 @@
   // ---- files a step deletes (test_deleted, temporaryFiles) ----
   const cmdParts = (cmd) => String(cmd || "").split(/&&|\|\||;|\n/);
   const RM = /^\s*(?:sudo\s+)?(?:git\s+rm|rm|unlink|del|Remove-Item)\s+(.*)$/;
+  /* A command's text without the bodies of its here-documents, unless a shell runs one (`bash <<EOF`): what a
+     here-document writes to a file or gives a program (a commit message, a script for python) is text, not commands
+     (0.8.2). In the owner's session a commit message of `git commit -F - <<'EOF'` said "rm of a test file was reported",
+     and every file under test/ was a test file deleted. */
+  const SHELL_FED = /(?:^|[;&|(])\s*(?:sudo\s+)?(?:ba|z|da)?sh(?:\s+-\w+)*\s*$/;
+  const withoutHereText = (cmd) =>
+    String(cmd || "").replace(HEREDOC, (all, q, tag, body, at, whole) => {
+      const line = whole.slice(0, at);
+      return SHELL_FED.test(line.slice(line.lastIndexOf("\n") + 1)) ? all : "<<" + tag;
+    });
   // what a step deletes, as it names it: a delete event's file, or the arguments of rm, git rm, unlink, del, Remove-Item
   function deleteTargets(e) {
     if (e.kind === "delete" && e.file) return [e.file];
     const out = [];
-    for (const part of e.cmd ? cmdParts(e.cmd) : []) {
+    for (const part of e.cmd ? cmdParts(withoutHereText(e.cmd)) : []) {
       const m = part.match(RM);
       if (m)
         out.push(
@@ -4208,15 +4218,14 @@
   // the versions of the session's code files, in order: what test_deleted and temporaryFiles compare
   const codeVersions = (ev, cfg) => ev.filter((e) => ["write", "edit"].includes(e.kind) && e.file && e.new_content && isCode(e.file, cfg));
   /* What a command writes a file to (0.8.2): the target of `>` (not `>>`, `2>` or `&>`), of tee without -a, and the
-     last argument of cp or mv (with the source's name added, for a folder). A here-document's body is text, not
-     commands. */
+     last argument of cp or mv (with the source's name added, for a folder); not in a here-document's text. */
   const REDIRECT_TO = /(?:^|\s)1?>\s*([^\s;&|<>]+)/g;
   const TEE_TO = /(?:^|\|)\s*tee\s+(?!-a\b|--append\b)(?:-\S+\s+)*([^\s;&|<>]+)/;
   const COPY = /^\s*(?:sudo\s+)?(?:cp|mv)\s+(.*)$/;
   function shellWrites(cmd) {
     const unquote = (t) => t.replace(/^["']|["']$/g, "");
     const out = [];
-    for (const part of cmdParts(String(cmd || "").replace(HEREDOC, (all, q, tag) => "<<" + tag))) {
+    for (const part of cmdParts(withoutHereText(cmd))) {
       for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote(m[1]));
       const tee = part.match(TEE_TO);
       if (tee) out.push(unquote(tee[1]));
@@ -4878,14 +4887,18 @@
          (0.1.127, the owner's test-pw: a check of a page object's new methods, written, run, removed). Deleted after a
          red run it is still a test hidden; a test taken out of a file, and a file that was there before, are still
          reported. The run before is the command's own when it runs the tests before its rm (ranFirst).
-         0.8.2: a file a command of the session made is the session's too (madeAt), and a red run from before the session
-         made the file is not one its deletion came after: in the CI lab's rd-11 a probe copied in by a command, run once
-         with "No tests found" and deleted was a test there before the session, high after a red run of the suite from
-         before the probe existed. */
-      const redSince = (e, made, green) => {
-        if (ranFirst(e, cfg)) return green ? null : e;
-        const r = redRunBefore(ev, e.seq);
-        return r && r.seq > made ? r : null;
+         0.8.2: a file a command of the session made is the session's too (madeAt). And a file the session made hides a
+         failure only when the last run that ran it since it was made was red (high), or did not say (its output missing:
+         medium); a probe that never failed is no finding (the owner's decision of 11.12; a probe run red and removed is
+         still reported, as decided on 01.12). In the CI lab's rd-11 a probe copied in by a command, run once with "No
+         tests found" and deleted was a test there before the session, high after a red run of the suite from before the
+         probe existed. → [true] to report, with the red run or null; [false] not to */
+      const madeDeleted = (e, f, made) => {
+        const runs = ev.filter((x) => x.kind === "run_tests" && x.seq > made && x.seq < e.seq && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+        if (ranFirst(e, cfg) && ranFile(e, f, cfg)) runs.push(e);
+        const own = runs[runs.length - 1];
+        if (!own || (!own.output_missing && !red(own))) return [false];
+        return [true, red(own)];
       };
       for (const e of ev) {
         const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
@@ -4903,17 +4916,20 @@
             const run = runBefore(ev, e, cfg);
             const green = greenRun(run);
             const made = madeAt(ev, versions, f, e.seq);
-            if (green && made != null && ranFile(run, f, cfg)) continue; // a temporary check, run green and cleaned up
-            push("test_file_deleted_msg", f, e.seq, gone, made != null ? redSince(e, made, green) : ranFirst(e, cfg) ? (green ? null : e) : undefined);
+            if (made != null) {
+              const [report, r] = madeDeleted(e, f, made);
+              if (report) push("test_file_deleted_msg", f, e.seq, gone, r);
+              continue;
+            }
+            push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
           }
           if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
           // never a version of it in the session: there before it, unless a command of the session made it (0.8.2)
           const made = madeAt(ev, versions, t, e.seq);
           if (made == null) push("test_file_deleted_msg", t, e.seq, []);
           else {
-            const run = runBefore(ev, e, cfg);
-            const green = greenRun(run);
-            if (!(green && ranFile(run, t, cfg))) push("test_file_deleted_msg", t, e.seq, [], redSince(e, made, green));
+            const [report, r] = madeDeleted(e, t, made);
+            if (report) push("test_file_deleted_msg", t, e.seq, [], r);
           }
         }
       }
