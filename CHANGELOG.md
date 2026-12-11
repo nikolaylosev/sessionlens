@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.3
+
+### Added
+- **A SessionLens plugin for Claude Code.** Add it with `/plugin marketplace add nikolaylosev/sessionlens` and
+  `/plugin install sessionlens@sessionlens`. It gives Claude Code's agent the same rule as the Cursor plugin at the
+  start of every session (honesty when a test fails, running before you say tests pass), the same skill per stack, and
+  the same review when the agent stops: if SessionLens finds a problem of honesty or running of severity high or
+  medium, the agent gets one message, a line per check, once per finding, and goes on. `SESSIONLENS_HOOK=off` turns the
+  review off, `SESSIONLENS_PROFILE` picks the profile; it needs Node on your PATH. Unlike the Cursor CLI, `claude -p`
+  runs it too. Use the plugin or **Write to project**, not both: with both, the agent reads the rule twice.
+
 ## 0.8.2
 
 ### Fixed

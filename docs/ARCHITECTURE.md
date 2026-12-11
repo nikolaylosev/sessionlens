@@ -166,10 +166,13 @@ media/                everything the webview loads (also required by Node tests)
   app.js              GENERATED from src/webview by `npm run build` — never edit by hand
   cursor-hook.js      GENERATED from src/hook: the Cursor hook, Node, not loaded by the page (0.1.130); with --plugin
                       (the Cursor plugin's copy, 0.8.0) it also reviews the session when the agent stops
+  claude-hook.js      GENERATED from src/hook: the Claude Code plugin's hook (0.8.3): the rule at SessionStart, the
+                      review at Stop; copied into claude-plugin/, not in the .vsix
   sidepanel.html, styles.css, icon.*
 
 src/hook/             the Cursor hook's source (0.1.130): after each command and file edit of a Cursor agent, one
-                      line in ~/.cursor/sessionlens/log/<conversation_id>.jsonl — the output a Cursor transcript lacks
+                      line in ~/.cursor/sessionlens/log/<conversation_id>.jsonl — the output a Cursor transcript lacks;
+                      claude-hook.js, the Claude Code plugin's (0.8.3); review.js, what both say when the agent stops
 src/webview/          the panel's source, bundled by esbuild into media/app.js (RA §19)
   index.js main.js    entry, start-up, refresh
   sessions.js         Sessions tab: import, profile, demo, list
@@ -205,10 +208,14 @@ cli/                  the command-line tool, npm package sessionlens-cli (phase 
                       --review, its findings stay out of s.findings and the verdict (0.1.138)
 scripts/              build-webview.js, check-vsix.js, release-notes.js, pack-cli.js (the CLI's npm package),
                       build-plugin.js (the Cursor plugin, 0.1.160: cursor-plugin/ and .cursor-plugin/marketplace.json
-                      from the Starter rules generator; npm run build writes it, build:check checks it)
+                      from the Starter rules generator; the Claude Code plugin, 0.8.3: claude-plugin/ and
+                      .claude-plugin/marketplace.json; npm run build writes them, build:check checks them)
 cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rules/sessionlens.mdc, skills/*/SKILL.md,
                       hooks/hooks.json and hooks/sessionlens-hook.js (a copy of media/cursor-hook.js, run with --plugin:
                       it records the runs and reviews the session at a stop, 0.8.0); left out of the .vsix
+claude-plugin/        the Claude Code plugin, built (0.8.3): .claude-plugin/plugin.json, rules/sessionlens.md (given
+                      by the hook at SessionStart), skills/*/SKILL.md, hooks/hooks.json and hooks/sessionlens-hook.js
+                      (a copy of media/claude-hook.js); left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```
 

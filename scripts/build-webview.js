@@ -2,8 +2,8 @@
 /* Builds media/app.js from src/webview (phase 7, 7B.4): one IIFE, not minified, no source map, so sidepanel.html,
    extension.js's SCRIPT_FILES, the CSP and the test harness keep seeing one classic script. Since 0.1.130 also
    media/cursor-hook.js from src/hook: the Cursor hook, one CommonJS file for Node with what it needs from lens.js, so
-   it can be copied out of the extension on its own. `--check` fails when a committed file is not what the sources build
-   to (CI). */
+   it can be copied out of the extension on its own; since 0.8.3 media/claude-hook.js, the Claude Code plugin's.
+   `--check` fails when a committed file is not what the sources build to (CI). */
 const fs = require("fs");
 const path = require("path");
 const esbuild = require("esbuild");
@@ -19,6 +19,12 @@ const OUTPUTS = [
     file: "cursor-hook.js",
     src: "src/hook",
     options: { entryPoints: [path.join(root, "src", "hook", "cursor-hook.js")], format: "cjs", platform: "node" },
+  },
+  // the Claude Code plugin's hook (0.8.3): copied into claude-plugin/hooks by scripts/build-plugin.js; not in the .vsix
+  {
+    file: "claude-hook.js",
+    src: "src/hook",
+    options: { entryPoints: [path.join(root, "src", "hook", "claude-hook.js")], format: "cjs", platform: "node" },
   },
 ];
 
