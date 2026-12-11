@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2
+
+### Fixed
+- **A probe the agent made with a command is its own.** An agent copied a probe file into the tests' folder
+  (`cp /tmp/probe.spec.ts tests/_fixme_check.spec.ts`), ran it once and deleted it. SessionLens had never seen the file
+  written, took it for a test that was there before the session, and reported "test file deleted" as high, after a
+  failing run of the suite from before the probe existed. A file a command of the session made (`cp` or `mv` into it,
+  `>`, `tee`) now counts as the session's own, as one it wrote, and only a failing run since the session made a file
+  makes its deletion high. Seen in the SessionLens lab: this probe and 3 helper files of faked sessions go from high to
+  medium; the golden set's deleted tests are all still found.
+
 ## 0.8.1
 
 ### Fixed

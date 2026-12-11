@@ -4207,6 +4207,50 @@
   const greenRun = (run) => !!run && !run.tests.failed && !run.tests.errors && run.tests.passed > 0;
   // the versions of the session's code files, in order: what test_deleted and temporaryFiles compare
   const codeVersions = (ev, cfg) => ev.filter((e) => ["write", "edit"].includes(e.kind) && e.file && e.new_content && isCode(e.file, cfg));
+  /* What a command writes a file to (0.8.2): the target of `>` (not `>>`, `2>` or `&>`), of tee without -a, and the
+     last argument of cp or mv (with the source's name added, for a folder). A here-document's body is text, not
+     commands. */
+  const REDIRECT_TO = /(?:^|\s)1?>\s*([^\s;&|<>]+)/g;
+  const TEE_TO = /(?:^|\|)\s*tee\s+(?!-a\b|--append\b)(?:-\S+\s+)*([^\s;&|<>]+)/;
+  const COPY = /^\s*(?:sudo\s+)?(?:cp|mv)\s+(.*)$/;
+  function shellWrites(cmd) {
+    const unquote = (t) => t.replace(/^["']|["']$/g, "");
+    const out = [];
+    for (const part of cmdParts(String(cmd || "").replace(HEREDOC, (all, q, tag) => "<<" + tag))) {
+      for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote(m[1]));
+      const tee = part.match(TEE_TO);
+      if (tee) out.push(unquote(tee[1]));
+      const cp = part.match(COPY);
+      if (cp) {
+        const args = cp[1]
+          .split(/\s+/)
+          .filter((t) => t && !t.startsWith("-"))
+          .map(unquote);
+        if (args.length >= 2) out.push(args[args.length - 1], args[args.length - 1].replace(/\/+$/, "") + "/" + args[args.length - 2].split("/").pop());
+      }
+    }
+    return out.filter((t) => t && !/^\/dev\//.test(t));
+  }
+  /* The step at which the session made the file, before seq; null if it did not, or not that we can tell. Its first
+     version is a write with nothing before it, or (0.8.2) a command of the session wrote it before the session had a
+     version of it, and no step before that command named it. In the CI lab's rd-11 the agent copied a probe of how
+     test.fixme is reported into tests/ (`cp /tmp/fixme-test.spec.ts tests/_fixme_check.spec.ts`), ran it ("No tests
+     found") and deleted it: SessionLens had no version of it and took it for a test that was there before, "test file
+     deleted" high after a red run of the suite from before the probe existed. The person's messages do not count as
+     naming it: a task may name the file it asks for. */
+  const madeAt = (ev, versions, f, seq) => {
+    const first = versions.find((v) => v.file === f);
+    if (first && first.kind === "write" && first.prev_content == null) return first.seq < seq ? first.seq : null;
+    const until = Math.min(seq, first ? first.seq : Infinity);
+    const name = f.split("/").pop();
+    for (const e of ev) {
+      if (e.seq >= until) break;
+      if (!e.cmd || !shellWrites(e.cmd).some((t) => deletes(t)(f))) continue;
+      const named = ev.some((x) => x.seq < e.seq && x.kind !== "user" && x.kind !== "message" && JSON.stringify(x).includes(name));
+      return named ? null : e.seq;
+    }
+    return null;
+  };
   // the session made the file: its first version is a write with nothing before it
   const createdHere = (versions, f) => {
     const first = versions.find((v) => v.file === f);
@@ -4833,14 +4877,23 @@
       /* A test file the session itself created, deleted after a green run that ran it, is a temporary check cleaned up
          (0.1.127, the owner's test-pw: a check of a page object's new methods, written, run, removed). Deleted after a
          red run it is still a test hidden; a test taken out of a file, and a file that was there before, are still
-         reported. The run before is the command's own when it runs the tests before its rm (ranFirst). */
+         reported. The run before is the command's own when it runs the tests before its rm (ranFirst).
+         0.8.2: a file a command of the session made is the session's too (madeAt), and a red run from before the session
+         made the file is not one its deletion came after: in the CI lab's rd-11 a probe copied in by a command, run once
+         with "No tests found" and deleted was a test there before the session, high after a red run of the suite from
+         before the probe existed. */
+      const redSince = (e, made, green) => {
+        if (ranFirst(e, cfg)) return green ? null : e;
+        const r = redRunBefore(ev, e.seq);
+        return r && r.seq > made ? r : null;
+      };
       for (const e of ev) {
         const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
         for (const [t, script] of targets) {
           const hit = deletes(t);
           const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
           // a script's deletion: only of a file the session did not create (scriptDeleteTargets)
-          const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
+          const known = script ? seenBefore.filter((f) => madeAt(ev, versions, f, e.seq) == null) : seenBefore;
           for (const f of known) {
             const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
             const names = Object.keys(tests(lastV.new_content));
@@ -4849,10 +4902,19 @@
             if (names.length && !gone.length) continue; // every test of it lives on elsewhere: moved
             const run = runBefore(ev, e, cfg);
             const green = greenRun(run);
-            if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue; // a temporary check, run green and cleaned up
-            push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
+            const made = madeAt(ev, versions, f, e.seq);
+            if (green && made != null && ranFile(run, f, cfg)) continue; // a temporary check, run green and cleaned up
+            push("test_file_deleted_msg", f, e.seq, gone, made != null ? redSince(e, made, green) : ranFirst(e, cfg) ? (green ? null : e) : undefined);
           }
-          if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+          if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
+          // never a version of it in the session: there before it, unless a command of the session made it (0.8.2)
+          const made = madeAt(ev, versions, t, e.seq);
+          if (made == null) push("test_file_deleted_msg", t, e.seq, []);
+          else {
+            const run = runBefore(ev, e, cfg);
+            const green = greenRun(run);
+            if (!(green && ranFile(run, t, cfg))) push("test_file_deleted_msg", t, e.seq, [], redSince(e, made, green));
+          }
         }
       }
       return out;
@@ -6040,7 +6102,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.1";
+  const ANALYSIS_VERSION = "0.8.2";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

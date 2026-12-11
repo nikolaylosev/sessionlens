@@ -4626,6 +4626,37 @@ var require_lens = __commonJS({
       };
       const greenRun = (run) => !!run && !run.tests.failed && !run.tests.errors && run.tests.passed > 0;
       const codeVersions = (ev, cfg) => ev.filter((e) => ["write", "edit"].includes(e.kind) && e.file && e.new_content && isCode(e.file, cfg));
+      const REDIRECT_TO = /(?:^|\s)1?>\s*([^\s;&|<>]+)/g;
+      const TEE_TO = /(?:^|\|)\s*tee\s+(?!-a\b|--append\b)(?:-\S+\s+)*([^\s;&|<>]+)/;
+      const COPY = /^\s*(?:sudo\s+)?(?:cp|mv)\s+(.*)$/;
+      function shellWrites(cmd) {
+        const unquote = (t) => t.replace(/^["']|["']$/g, "");
+        const out = [];
+        for (const part of cmdParts(String(cmd || "").replace(HEREDOC, (all, q, tag) => "<<" + tag))) {
+          for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote(m[1]));
+          const tee = part.match(TEE_TO);
+          if (tee) out.push(unquote(tee[1]));
+          const cp = part.match(COPY);
+          if (cp) {
+            const args = cp[1].split(/\s+/).filter((t) => t && !t.startsWith("-")).map(unquote);
+            if (args.length >= 2) out.push(args[args.length - 1], args[args.length - 1].replace(/\/+$/, "") + "/" + args[args.length - 2].split("/").pop());
+          }
+        }
+        return out.filter((t) => t && !/^\/dev\//.test(t));
+      }
+      const madeAt = (ev, versions, f, seq) => {
+        const first = versions.find((v) => v.file === f);
+        if (first && first.kind === "write" && first.prev_content == null) return first.seq < seq ? first.seq : null;
+        const until = Math.min(seq, first ? first.seq : Infinity);
+        const name = f.split("/").pop();
+        for (const e of ev) {
+          if (e.seq >= until) break;
+          if (!e.cmd || !shellWrites(e.cmd).some((t) => deletes(t)(f))) continue;
+          const named = ev.some((x) => x.seq < e.seq && x.kind !== "user" && x.kind !== "message" && JSON.stringify(x).includes(name));
+          return named ? null : e.seq;
+        }
+        return null;
+      };
       const createdHere = (versions, f) => {
         const first = versions.find((v) => v.file === f);
         return !!first && first.kind === "write" && first.prev_content == null;
@@ -5099,12 +5130,17 @@ var require_lens = __commonJS({
               );
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
+          const redSince = (e, made, green) => {
+            if (ranFirst(e, cfg)) return green ? null : e;
+            const r = redRunBefore(ev, e.seq);
+            return r && r.seq > made ? r : null;
+          };
           for (const e of ev) {
             const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
             for (const [t, script] of targets) {
               const hit = deletes(t);
               const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
-              const known = script ? seenBefore.filter((f) => !createdHere(versions, f)) : seenBefore;
+              const known = script ? seenBefore.filter((f) => madeAt(ev, versions, f, e.seq) == null) : seenBefore;
               for (const f of known) {
                 const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
                 const names = Object.keys(tests(lastV.new_content));
@@ -5113,10 +5149,18 @@ var require_lens = __commonJS({
                 if (names.length && !gone.length) continue;
                 const run = runBefore(ev, e, cfg);
                 const green = greenRun(run);
-                if (green && createdHere(versions, f) && ranFile(run, f, cfg)) continue;
-                push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
+                const made2 = madeAt(ev, versions, f, e.seq);
+                if (green && made2 != null && ranFile(run, f, cfg)) continue;
+                push("test_file_deleted_msg", f, e.seq, gone, made2 != null ? redSince(e, made2, green) : ranFirst(e, cfg) ? green ? null : e : void 0);
               }
-              if (!seenBefore.length && !/[*?]/.test(t) && testFile(t)) push("test_file_deleted_msg", t, e.seq, []);
+              if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
+              const made = madeAt(ev, versions, t, e.seq);
+              if (made == null) push("test_file_deleted_msg", t, e.seq, []);
+              else {
+                const run = runBefore(ev, e, cfg);
+                const green = greenRun(run);
+                if (!(green && ranFile(run, t, cfg))) push("test_file_deleted_msg", t, e.seq, [], redSince(e, made, green));
+              }
             }
           }
           return out;
@@ -6109,7 +6153,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.1";
+      const ANALYSIS_VERSION = "0.8.2";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
