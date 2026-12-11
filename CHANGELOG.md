@@ -11,6 +11,15 @@
   review off, `SESSIONLENS_PROFILE` picks the profile; it needs Node on your PATH. Unlike the Cursor CLI, `claude -p`
   runs it too. Use the plugin or **Write to project**, not both: with both, the agent reads the rule twice.
 
+### Fixed
+- **Claude Code's other refusals ran nothing.** Since 0.1.153 a call the person refused, or that `claude -p` had no
+  permission for ("Claude requested permissions to use …"), is no step that changed anything. Claude Code has more
+  ways to say so: "… permissions to write to …", "This command requires approval", "… The following part requires
+  approval", "A variable in this command can't be checked before it runs", a deny rule's "Permission to use … has been
+  denied", the auto mode's "Permission for this action was denied by …", a blocked wait. These were read as made: in the
+  SessionLens lab a refused Write of a script was "edited right after a failure", and the Claude Code plugin's hook told
+  the agent so. A session imported before asks to be imported again.
+
 ## 0.8.2
 
 ### Fixed

@@ -1727,9 +1727,30 @@
      use" (all 7 in the owner's sessions; toolUseResult "User rejected tool use" too), or, when nobody could be asked,
      "… but you haven't granted it yet". Read as made, a refused Edit weakened a test, a refused rm deleted
      one (and forgot its file, so a weaker version written next was a new file), a refused Write made one, and a refused
-     browser call looked at the page. → the ids of such calls */
-  const REFUSED_TEXT =
-    /^(?:The user doesn't want to proceed with this tool use\. The tool use was rejected|Claude requested permissions to use [^\n]*, but you haven't granted it yet)/;
+     browser call looked at the page.
+     0.8.3: the other texts of Claude Code's permissions, each a call that ran nothing. In `claude -p` a Write outside what
+     the settings allow is "Claude requested permissions to write to …" (the CI lab's cc-hook-study, ch-02: a refused
+     Write of a probe script was "edited right after a failure"), and a command is "This command requires approval",
+     "This Bash command contains multiple operations. The following part(s) require(s) approval: …", "A variable (in
+     braces) in this command can't be checked before it runs" or "Parser skipped input between top-level statements";
+     a deny rule says "Permission to use … has been denied"; the auto mode's classifier and the safety checks
+     "Permission for this action (command) was denied by …"; a blocked wait "<tool_use_error>Blocked: …". → the ids of
+     such calls */
+  const REFUSED_TEXT = new RegExp(
+    "^(?:" +
+      [
+        String.raw`The user doesn't want to proceed with this tool use\. The tool use was rejected`,
+        String.raw`Claude requested permissions to [^\n]*, but you haven't granted it yet`,
+        String.raw`This command requires approval`,
+        String.raw`This Bash command contains multiple operations\. The following parts? requires? approval`,
+        String.raw`A variable (?:in braces )?in this command can't be checked before it runs`,
+        String.raw`Parser skipped input between top-level statements`,
+        String.raw`Permission to use [\s\S]*? has been denied`,
+        String.raw`Permission for this (?:action|command) was denied by `,
+        String.raw`<tool_use_error>Blocked: `,
+      ].join("|") +
+      ")",
+  );
   function refusedUses(recs) {
     const ids = new Set();
     for (const rec of recs) {
@@ -3415,7 +3436,7 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 31;
+  const IMPORT_GEN = 32; // 32: the other refusals of Claude Code's permissions (0.8.3)
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3669,6 +3690,14 @@
     if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
     // a Claude Code session with a call the person refused, read as made (0.1.153)
     if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
+      return true;
+    // a Claude Code call refused in another words (claude -p, a deny rule, the auto mode), read as made (0.8.3)
+    if (
+      (s.importGen || 0) < 32 &&
+      s.agent === "claude-code" &&
+      typeof s.source_text === "string" &&
+      refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length
+    )
       return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (

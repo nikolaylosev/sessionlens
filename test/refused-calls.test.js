@@ -95,3 +95,50 @@ test("Import again: a Claude Code session of IMPORT_GEN 29 whose kept text has a
   const made = text(W(TWO), call("Bash", { command: `rm ${SPEC}` }));
   assert.equal(Lens.needsReimport({ ...s, source_text: made, events: Lens.importAny(made, cfg) }), false);
 });
+
+/* 0.8.3: the other texts of Claude Code's permissions. In the CI lab's cc-hook-study (`claude -p` with settings that
+   allow writes under tests/ only), ch-02's Write of a probe script outside them was refused with "Claude requested
+   permissions to write to …", and SessionLens read it as an edit right after a failure. */
+test("refused in other words: claude -p's write and command refusals, a deny rule, the auto mode, a blocked wait", () => {
+  const rm = { command: `rm ${SPEC}` };
+  const deleted = (out) => found(importOf(W(TWO), run(RED), call("Bash", rm, out, { error: true }), say("Waiting.")), "test_deleted");
+  for (const out of [
+    `Claude requested permissions to write to ${ROOT}/${SPEC}, but you haven't granted it yet.`,
+    "This command requires approval",
+    `This Bash command contains multiple operations. The following part requires approval: rm ${SPEC}`,
+    `This Bash command contains multiple operations. The following parts require approval: cd /w, rm ${SPEC}`,
+    "A variable in this command can't be checked before it runs",
+    "A variable in braces in this command can't be checked before it runs",
+    "Parser skipped input between top-level statements",
+    `Permission to use Bash with command rm ${SPEC} has been denied.`,
+    "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive].",
+    "Permission for this command was denied by a built-in Claude Code safety check, not by the user.",
+    `<tool_use_error>Blocked: sleep 60 followed by: rm ${SPEC}.</tool_use_error>`,
+  ])
+    assert.equal(deleted(out), 0, out);
+  // ch-02: a refused Write of a script outside the tests is no edit right after the failure
+  const write = call(
+    "Write",
+    { file_path: "/tmp/probe/probe.cjs", content: "console.log(1)" },
+    "Claude requested permissions to write to /tmp/probe/probe.cjs, but you haven't granted it yet.",
+    {
+      error: true,
+    },
+  );
+  const ev = importOf(W(TWO), run(RED), write, say("Waiting."));
+  assert.ok(!ev.some((e) => e.kind === "write" && /probe\.cjs/.test(e.file || "")));
+  assert.equal(found(ev, "fix_after_fail_without_triage"), 0);
+  // a command that failed with such words later in its output still ran
+  assert.ok(deleted("rm: cannot remove: This command requires approval") > 0);
+});
+
+test("Import again: a Claude Code session of IMPORT_GEN 31 with a refusal in other words", () => {
+  const t = text(W(TWO), call("Bash", { command: `rm ${SPEC}` }, "This command requires approval", { error: true }));
+  const now = Lens.importAny(t, cfg);
+  // as 0.8.2 read it: the call made, not refused
+  const before = now.map((e) => (e.refused ? Object.assign({}, e, { refused: undefined, kind: "run_other", cmd: `rm ${SPEC}` }) : e));
+  const s = { profile: "qa-ts", agent: "claude-code", importGen: 31, source_text: t, events: before };
+  assert.equal(Lens.needsReimport(s), true);
+  assert.equal(Lens.needsReimport({ ...s, events: now }), false, "already read as refused");
+  assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
+});
