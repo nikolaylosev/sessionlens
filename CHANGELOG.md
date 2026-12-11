@@ -19,6 +19,10 @@
   denied", the auto mode's "Permission for this action was denied by …", a blocked wait. These were read as made: in the
   SessionLens lab a refused Write of a script was "edited right after a failure", and the Claude Code plugin's hook told
   the agent so. A session imported before asks to be imported again.
+- **A requirement's ID put into a test's title is the same test.** An agent that fixed a wrong expected value and
+  named the test's requirement in its title (`the Active filter …` → `TODO-05: the Active filter …`), as SessionLens's
+  own skill asks, got "1 test rewritten and renamed, so it may now check something else" (high). The same title with an
+  ID put in, and no fewer checks, is now the same test. Other words, or fewer checks, are still reported.
 
 ## 0.8.2
 

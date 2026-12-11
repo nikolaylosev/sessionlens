@@ -5109,6 +5109,12 @@ var require_lens = __commonJS({
           const titleWords = (t) => new Set(
             String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
           );
+          const REQ_ID = /[\[(]?\b[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\d{1,6}\b[\])]?[.:)\]—–-]*/g;
+          const bare = (t) => String(t).replace(REQ_ID, " ").replace(/^[\s.:—–-]+|[\s.:—–-]+$/g, "").replace(/\s+/g, " ").toLowerCase();
+          const idAdded = (from, to) => {
+            const ids = (t) => String(t).match(REQ_ID) || [];
+            return ids(to).length > ids(from).length && bare(to) === bare(from);
+          };
           const sameTitle = (a, b) => {
             const [x, y] = [titleWords(a), titleWords(b)];
             const shared = [...x].filter((w) => y.has(w)).length;
@@ -5128,7 +5134,13 @@ var require_lens = __commonJS({
             const retitled = /* @__PURE__ */ new Set();
             const replaced = [];
             const gone = removed.filter((k) => {
-              const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
+              const fit = (n) => !(n in om) && !retitled.has(n) && checksIn(nm[n]) >= checksIn(om[k]);
+              const named = Object.keys(nm).find((n) => fit(n) && idAdded(k, n));
+              if (named) {
+                retitled.add(named);
+                return false;
+              }
+              const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n));
               if (to) retitled.add(to);
               if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
               return !to;
