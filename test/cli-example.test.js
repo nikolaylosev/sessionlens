@@ -40,7 +40,7 @@ test("every SessionLens command of the example is one the CLI accepts", async ()
     fs.writeFileSync(path.join(dir, "agent.jsonl"), log);
     const lines = text.split("\n").filter((l) => /npx -y sessionlens-cli@/.test(l));
     assert.equal(lines.length, 1, "one run gives the summary and the JSON");
-    // npx -y sessionlens-cli@0.1 <args> >> <file>
+    // npx -y sessionlens-cli@0.8 <args> >> <file>
     const args = lines[0]
       .replace(/^.*?sessionlens-cli@\S+\s+/, "")
       .replace(/\s*>>?\s*\S+$/, "")
@@ -54,5 +54,22 @@ test("every SessionLens command of the example is one the CLI accepts", async ()
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "review.json"), "utf8")).schema, "sessionlens/finding@1");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* 0.8.1: the release after 0.1.160 was 0.8.0, and the example said sessionlens-cli@0.1, which npx keeps on 0.1.160 for
+   good. A version range in the example or in docs/CLI.md is the package's own major.minor, so the next jump updates it
+   or fails here. */
+test("the example and docs/CLI.md give the CLI's own major.minor", () => {
+  const PKG = require(path.join(root, "cli", "package.json"));
+  const own = PKG.version.split(".").slice(0, 2).join(".");
+  const docs = fs.readFileSync(path.join(root, "docs", "CLI.md"), "utf8");
+  for (const [name, t] of [
+    ["cursor-agent.yml", text],
+    ["docs/CLI.md", docs],
+  ]) {
+    const ranges = [...t.matchAll(/sessionlens-cli@(\d+\.\d+)(?![.\d])/g)].map((m) => m[1]);
+    assert.ok(ranges.length, `${name} names a version range`);
+    for (const r of ranges) assert.equal(r, own, `${name}: sessionlens-cli@${r}`);
   }
 });

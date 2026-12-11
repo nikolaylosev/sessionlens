@@ -1,7 +1,7 @@
 {
   "name": "sessionlens",
   "displayName": "SessionLens",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "The rules SessionLens checks AI agents' test work against (keep red tests honest, run before you claim a pass, each stack's locators, waits and assertions), and a hook that reviews the session when the agent stops.",
   "author": {
     "name": "SessionLens contributors"

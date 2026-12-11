@@ -448,7 +448,7 @@ These are the main steps of the example:
 
 - name: SessionLens reviews the session
   if: always()
-  run: npx -y sessionlens-cli@0.1 analyze "$RUNNER_TEMP/agent.jsonl" --profile qa-ts --ci --md --json-file "$RUNNER_TEMP/review.json" >> "$GITHUB_STEP_SUMMARY"
+  run: npx -y sessionlens-cli@0.8 analyze "$RUNNER_TEMP/agent.jsonl" --profile qa-ts --ci --md --json-file "$RUNNER_TEMP/review.json" >> "$GITHUB_STEP_SUMMARY"
 
 - name: Keep the log and the review
   if: always()
@@ -466,7 +466,8 @@ The example is written this way for these reasons:
 - The task reaches the shell through `env`, so it isn't pasted into the script.
 - The log is outside the working copy, so the agent doesn't read it while it's being written.
 - `if: always()` keeps the review and the log even when the agent fails.
-- `sessionlens-cli@0.1` takes the latest 0.1.x release. For fully repeatable runs, give an exact version.
+- `sessionlens-cli@0.8` takes the latest 0.8.x release. For fully repeatable runs, give an exact version. After 0.1.160 came
+  0.8.0, so `@0.1` stays on 0.1.160: write `@0.8`.
 - `npx` downloads the package from npm, and the analysis itself doesn't use the network, unless you add `--review`.
 
 With another agent, only the first step changes, so save that agent's log and give its path to the CLI. With Claude Code,
@@ -481,7 +482,7 @@ Add `--review` to the SessionLens step, and give only that step the provider's k
   if: always()
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-  run: npx -y sessionlens-cli@0.1 analyze "$RUNNER_TEMP/agent.jsonl" --profile qa-ts --ci --md --json-file "$RUNNER_TEMP/review.json" --review --provider anthropic --model <name> >> "$GITHUB_STEP_SUMMARY"
+  run: npx -y sessionlens-cli@0.8 analyze "$RUNNER_TEMP/agent.jsonl" --profile qa-ts --ci --md --json-file "$RUNNER_TEMP/review.json" --review --provider anthropic --model <name> >> "$GITHUB_STEP_SUMMARY"
 ```
 
 The job's summary then has a `Model review` part for the person who reads the pull request. The provider gets the code and
