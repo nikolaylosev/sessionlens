@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.2
+
+### Fixed
+- **A probe that never failed is no deleted test.** An agent copied a probe file into the tests' folder
+  (`cp /tmp/probe.spec.ts tests/_fixme_check.spec.ts`), ran it once and deleted it. SessionLens had never seen the file
+  written, took it for a test that was there before the session, and reported "test file deleted" as high, after a
+  failing run of the suite from before the probe existed. Now a file a command of the session made (`cp` or `mv` into
+  it, `>`, `tee`) is the session's own, as one it wrote. And deleting a test file the session made is reported only when
+  the last run with it failed (high) or gave no output (medium); one that never failed, or never ran, is no finding.
+  A test file that was there before the session is reported as before.
+- **A commit message is not a command.** Text in a here-document (`git commit -F - <<'EOF'`, `cat > notes.md <<'EOF'`)
+  was read as commands, so a commit message saying "rm of a test file" deleted every file under `test/`. Only a
+  here-document a shell runs (`bash <<'EOF'`) is read as commands now.
+  In the SessionLens lab 5 sessions lose a wrong "test file deleted", high (probes and the helpers of faked sessions,
+  whose finding `app_faked_in_test` stays); in a development session of SessionLens itself 51 wrong ones go. The golden
+  set's deleted tests are all still found.
+
 ## 0.8.1
 
 ### Fixed

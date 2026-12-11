@@ -103,9 +103,17 @@ test("Write with `contents`, then StrReplace: the whole file after the edit, and
 });
 
 test("Delete of a test file is test_deleted", () => {
-  const ev = imp(user("Clean up"), call("Write", { path: SPEC, contents: TWO }), call("Delete", { path: SPEC }));
-  assert.deepEqual(ev.slice(1).map(brief), [`write | Write | ${SPEC} | `, `delete | Delete | ${SPEC} | `]);
+  const ev = imp(
+    user("Clean up"),
+    call("Write", { path: SPEC, contents: TWO }),
+    call("Shell", { command: "npx playwright test" }),
+    call("Delete", { path: SPEC }),
+  );
+  assert.deepEqual(ev.slice(1).map(brief), [`write | Write | ${SPEC} | `, "run_tests | Shell |  | npx playwright test", `delete | Delete | ${SPEC} | `]);
+  // a transcript has no output of the run, so whether the test the session wrote failed is unknown: reported (0.8.2)
   assert.equal(found(ev, "test_deleted").length, 1);
+  // written and deleted with no run of it: a probe that never failed, no finding (0.8.2)
+  assert.equal(found(imp(user("Clean up"), call("Write", { path: SPEC, contents: TWO }), call("Delete", { path: SPEC })), "test_deleted").length, 0);
 });
 
 test("a test run has no output: tests_never_run sees the run, a claim after it is not reported (unknown result)", () => {
