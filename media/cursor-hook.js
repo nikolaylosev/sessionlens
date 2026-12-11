@@ -3879,7 +3879,7 @@ var require_lens = __commonJS({
         }
         return [];
       }
-      function profileHint(events, current, manifests2) {
+      function profileHint(events, current, manifests) {
         if (current !== "qa-generic" && !STACKS.includes(current)) return null;
         const signs = Object.fromEntries(STACKS.map((p) => [p, []]));
         const add = (p, r) => {
@@ -3895,7 +3895,7 @@ var require_lens = __commonJS({
           }
           if ((e.kind === "write" || e.kind === "edit") && e.file) add(stackOfFile(e.file, e.new_content), { kind: "file", text: e.file });
         }
-        for (const m of manifests2 || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
+        for (const m of manifests || []) for (const [p, dep] of manifestSigns(m)) add(p, { kind: "manifest", text: m.name, dep });
         if (current !== "qa-generic" && signs[current].length) return null;
         const ranked = STACKS.filter((p) => signs[p].length).sort((a, b) => signs[b].length - signs[a].length);
         if (!ranked.length || ranked[1] && signs[ranked[1]].length === signs[ranked[0]].length) return null;
@@ -6163,7 +6163,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.2";
+      const ANALYSIS_VERSION = "0.8.3";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -6440,6 +6440,285 @@ var require_lens = __commonJS({
         UNVERIFIED_MIN
       };
     });
+  }
+});
+
+// cursor-hooks.js
+var require_cursor_hooks = __commonJS({
+  "cursor-hooks.js"(exports2, module2) {
+    "use strict";
+    var fs2 = require("fs");
+    var path2 = require("path");
+    var HOOK_EVENTS = ["afterShellExecution", "afterFileEdit", "postToolUse", "postToolUseFailure", "stop"];
+    var TIMEOUT_S = 10;
+    var LOG_DAYS = 30;
+    var OURS = /(^|[\\/"'\s])sessionlens[\\/]hook\.(?:sh|cmd)\b/;
+    function paths(home, platform = process.platform) {
+      const cursor = path2.join(home, ".cursor"), dir = path2.join(cursor, "sessionlens");
+      const win = platform === "win32";
+      return {
+        cursor,
+        dir,
+        hooksFile: path2.join(cursor, "hooks.json"),
+        backup: path2.join(cursor, "hooks.json.sessionlens-backup"),
+        script: path2.join(dir, "hook.js"),
+        wrapper: path2.join(dir, win ? "hook.cmd" : "hook.sh"),
+        logDir: path2.join(dir, "log"),
+        // as hooks.json gives it: relative to ~/.cursor
+        command: win ? ".\\sessionlens\\hook.cmd" : "./sessionlens/hook.sh"
+      };
+    }
+    var shQuote = (s) => '"' + String(s).replace(/([\\"$`])/g, "\\$1") + '"';
+    function wrapperText(exe, platform = process.platform) {
+      if (platform === "win32")
+        return [
+          "@echo off",
+          "rem SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
+          "set ELECTRON_RUN_AS_NODE=1",
+          `"${String(exe).replace(/"/g, "")}" "%~dp0hook.js"`,
+          ""
+        ].join("\r\n");
+      return [
+        "#!/bin/sh",
+        "# SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
+        `ELECTRON_RUN_AS_NODE=1 exec ${shQuote(exe)} "$(dirname "$0")/hook.js"`,
+        ""
+      ].join("\n");
+    }
+    var isOurs = (entry) => !!entry && typeof entry === "object" && typeof entry.command === "string" && OURS.test(entry.command);
+    function readHooks(file) {
+      let text;
+      try {
+        text = fs2.readFileSync(file, "utf8");
+      } catch (e) {
+        if (e && e.code === "ENOENT") return { json: { version: 1, hooks: {} }, exists: false };
+        return { error: `cannot read ${file}: ${e && e.message || e}` };
+      }
+      try {
+        const json = JSON.parse(text.replace(/^﻿/, ""));
+        if (!json || typeof json !== "object" || Array.isArray(json)) return { error: `${file} is not a JSON object` };
+        if (json.hooks !== void 0 && (typeof json.hooks !== "object" || Array.isArray(json.hooks) || json.hooks === null))
+          return { error: `"hooks" in ${file} is not an object` };
+        return { json, exists: true };
+      } catch (e) {
+        return { error: `${file} is not valid JSON: ${e && e.message || e}` };
+      }
+    }
+    function withHooks(json, command) {
+      const out = Object.assign({ version: 1 }, json, { hooks: Object.assign({}, json.hooks) });
+      for (const ev of HOOK_EVENTS) {
+        const list = Array.isArray(out.hooks[ev]) ? out.hooks[ev].slice() : [];
+        if (!list.some(isOurs)) list.push({ command, timeout: TIMEOUT_S });
+        out.hooks[ev] = list;
+      }
+      return out;
+    }
+    function withoutHooks(json) {
+      const out = Object.assign({}, json, { hooks: {} });
+      for (const [ev, list] of Object.entries(json.hooks || {})) {
+        const kept = Array.isArray(list) ? list.filter((e) => !isOurs(e)) : list;
+        if (!Array.isArray(kept) || kept.length) out.hooks[ev] = kept;
+      }
+      return out;
+    }
+    var installed = (json) => !!json && HOOK_EVENTS.some((ev) => Array.isArray(json.hooks && json.hooks[ev]) && json.hooks[ev].some(isOurs));
+    function writeAtomic(file, text, mode) {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs2.writeFileSync(tmp, text, mode ? { mode } : void 0);
+      fs2.renameSync(tmp, file);
+    }
+    function writeScript(p, hookSource, exe, platform) {
+      fs2.mkdirSync(p.dir, { recursive: true });
+      writeAtomic(p.script, hookSource);
+      writeAtomic(p.wrapper, wrapperText(exe, platform), platform === "win32" ? void 0 : 493);
+    }
+    function install({ home, hookSource, exe, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error) return { ok: false, error: r.error };
+      try {
+        writeScript(p, hookSource, exe, platform);
+        let backup = false;
+        if (r.exists && !installed(r.json) && !fs2.existsSync(p.backup)) {
+          fs2.copyFileSync(p.hooksFile, p.backup);
+          backup = true;
+        }
+        fs2.mkdirSync(p.cursor, { recursive: true });
+        writeAtomic(p.hooksFile, JSON.stringify(withHooks(r.json, p.command), null, 2) + "\n");
+        return { ok: true, created: !r.exists, backup, paths: p };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    }
+    function uninstall({ home, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error) return { ok: false, error: r.error };
+      if (!r.exists || !installed(r.json)) return { ok: true, removedFile: false, was: false };
+      const next = withoutHooks(r.json);
+      try {
+        const onlyOurs = !Object.keys(next.hooks).length && Object.keys(next).every((k) => k === "version" || k === "hooks");
+        if (onlyOurs && !fs2.existsSync(p.backup)) {
+          fs2.unlinkSync(p.hooksFile);
+          return { ok: true, removedFile: true, was: true };
+        }
+        writeAtomic(p.hooksFile, JSON.stringify(next, null, 2) + "\n");
+        return { ok: true, removedFile: false, was: true };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    }
+    function refresh({ home, hookSource, exe, platform = process.platform }) {
+      const p = paths(home, platform);
+      const r = readHooks(p.hooksFile);
+      if (r.error || !installed(r.json)) return false;
+      const same = (file, text) => {
+        try {
+          return fs2.readFileSync(file, "utf8") === text;
+        } catch {
+          return false;
+        }
+      };
+      if (same(p.script, hookSource) && same(p.wrapper, wrapperText(exe, platform))) return false;
+      writeScript(p, hookSource, exe, platform);
+      return true;
+    }
+    function cleanLogs({ home, now = Date.now(), days = LOG_DAYS, platform = process.platform }) {
+      const dir = paths(home, platform).logDir;
+      let names;
+      try {
+        names = fs2.readdirSync(dir);
+      } catch {
+        return 0;
+      }
+      let removed = 0;
+      for (const n of names) {
+        if (!n.endsWith(".jsonl")) continue;
+        try {
+          const f = path2.join(dir, n);
+          if (now - fs2.statSync(f).mtimeMs > days * 864e5) {
+            fs2.unlinkSync(f);
+            removed++;
+          }
+        } catch {
+        }
+      }
+      return removed;
+    }
+    var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function readLog({ home, id, platform = process.platform, dir = "" }) {
+      if (typeof id !== "string" || !UUID.test(id)) return null;
+      let text;
+      try {
+        text = fs2.readFileSync(path2.join(dir || paths(home, platform).logDir, id + ".jsonl"), "utf8");
+      } catch {
+        return null;
+      }
+      const lines = [];
+      for (const l of text.split("\n")) {
+        try {
+          const r = JSON.parse(l);
+          if (r && r.v === 1 && r.conversation_id === id) lines.push(r);
+        } catch {
+        }
+      }
+      const exit = /* @__PURE__ */ new Map();
+      for (const r of lines) {
+        if (r.event !== "exit" || !r.tool_use_id) continue;
+        if (Number.isInteger(r.exit_code)) exit.set(r.tool_use_id, r.exit_code);
+        else if (r.failed === true) exit.set(r.tool_use_id, 1);
+      }
+      const outputs = [], edits = [], known = /* @__PURE__ */ new Map(), pending = /* @__PURE__ */ new Map();
+      for (const r of lines) {
+        if (r.event === "shell" && typeof r.command === "string" && typeof r.output === "string")
+          outputs.push({ command: r.command, output: r.output, exitCode: exit.has(r.tool_use_id) ? exit.get(r.tool_use_id) : void 0 });
+        else if (r.event === "edit" && typeof r.file_path === "string" && Array.isArray(r.edits)) pending.set(r.file_path, r.edits);
+        else if (r.event === "file" && typeof r.file_path === "string" && typeof r.content === "string") {
+          const before = known.has(r.file_path) ? known.get(r.file_path) : undone(r.content, pending.get(r.file_path));
+          pending.delete(r.file_path);
+          known.set(r.file_path, r.content);
+          if (typeof before === "string") edits.push({ path: r.file_path, before, after: r.content });
+        }
+      }
+      const stops = lines.filter((r) => r.event === "stop" && (r.input_tokens || r.output_tokens));
+      const n = (v) => Number.isFinite(v) && v > 0 ? v : 0;
+      const usage = stops.length ? {
+        input: stops.reduce((a, r) => a + n(r.input_tokens), 0),
+        cached: stops.reduce((a, r) => a + n(r.cache_read_tokens), 0),
+        cacheWrite: stops.reduce((a, r) => a + n(r.cache_write_tokens), 0),
+        output: stops.reduce((a, r) => a + n(r.output_tokens), 0),
+        requests: stops.length,
+        models: [...new Set(stops.map((r) => r.model).filter((m) => typeof m === "string" && m))],
+        // per model, for the cost (Lens.usageCost)
+        byModel: stops.reduce((o, r) => {
+          const k = typeof r.model === "string" ? r.model : "";
+          const b = o[k] || (o[k] = { input: 0, cached: 0, cacheWrite: 0, output: 0 });
+          b.input += n(r.input_tokens);
+          b.cached += n(r.cache_read_tokens);
+          b.cacheWrite += n(r.cache_write_tokens);
+          b.output += n(r.output_tokens);
+          return o;
+        }, {})
+      } : null;
+      return { outputs, edits, usage };
+    }
+    function undone(after, eds) {
+      if (!Array.isArray(eds) || !eds.length) return null;
+      let s = after;
+      for (const e of eds.slice().reverse()) {
+        const o = typeof e.old === "string" ? e.old : null, n = typeof e.new === "string" ? e.new : null;
+        if (o === null || n === null) return null;
+        if (n === "" || s.indexOf(n) < 0 || s.indexOf(n) !== s.lastIndexOf(n)) return null;
+        s = s.replace(n, () => o);
+      }
+      return s;
+    }
+    function isRecording({ home, platform = process.platform }) {
+      const r = readHooks(paths(home, platform).hooksFile);
+      return !r.error && r.exists && installed(r.json);
+    }
+    var PLUGIN = "sessionlens";
+    function pluginInstalled({ home }) {
+      const base = path2.join(home, ".cursor", "plugins");
+      const dirs = (d) => {
+        try {
+          return fs2.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory() || x.isSymbolicLink());
+        } catch {
+          return [];
+        }
+      };
+      for (const x of dirs(path2.join(base, "local"))) {
+        const d = path2.join(base, "local", x.name);
+        try {
+          if (JSON.parse(fs2.readFileSync(path2.join(d, ".cursor-plugin", "plugin.json"), "utf8")).name === PLUGIN) return d;
+        } catch {
+        }
+      }
+      for (const m of dirs(path2.join(base, "cache"))) {
+        const d = path2.join(base, "cache", m.name, PLUGIN);
+        if (fs2.existsSync(d)) return d;
+      }
+      return "";
+    }
+    module2.exports = {
+      pluginInstalled,
+      HOOK_EVENTS,
+      TIMEOUT_S,
+      LOG_DAYS,
+      paths,
+      wrapperText,
+      isOurs,
+      readHooks,
+      withHooks,
+      withoutHooks,
+      installed,
+      install,
+      uninstall,
+      refresh,
+      cleanLogs,
+      isRecording,
+      readLog
+    };
   }
 });
 
@@ -8022,282 +8301,101 @@ var require_analyze = __commonJS({
   }
 });
 
-// cursor-hooks.js
-var require_cursor_hooks = __commonJS({
-  "cursor-hooks.js"(exports2, module2) {
+// src/hook/review.js
+var require_review = __commonJS({
+  "src/hook/review.js"(exports2, module2) {
     "use strict";
     var fs2 = require("fs");
     var path2 = require("path");
-    var HOOK_EVENTS = ["afterShellExecution", "afterFileEdit", "postToolUse", "postToolUseFailure", "stop"];
-    var TIMEOUT_S = 10;
-    var LOG_DAYS = 30;
-    var OURS = /(^|[\\/"'\s])sessionlens[\\/]hook\.(?:sh|cmd)\b/;
-    function paths(home, platform = process.platform) {
-      const cursor = path2.join(home, ".cursor"), dir = path2.join(cursor, "sessionlens");
-      const win = platform === "win32";
-      return {
-        cursor,
-        dir,
-        hooksFile: path2.join(cursor, "hooks.json"),
-        backup: path2.join(cursor, "hooks.json.sessionlens-backup"),
-        script: path2.join(dir, "hook.js"),
-        wrapper: path2.join(dir, win ? "hook.cmd" : "hook.sh"),
-        logDir: path2.join(dir, "log"),
-        // as hooks.json gives it: relative to ~/.cursor
-        command: win ? ".\\sessionlens\\hook.cmd" : "./sessionlens/hook.sh"
-      };
+    var Lens3 = require_lens();
+    var LensAnalyze = require_analyze();
+    var LensChecks2 = require_checks();
+    var I18N3 = require_i18n();
+    I18N3.set("en");
+    var OFF = /^(?:off|0|false|no)$/i;
+    var str2 = (v) => typeof v === "string" ? v : "";
+    var CONTEXT = /* @__PURE__ */ new Set(["no_spec", "stop_markers_missing"]);
+    var TOPICS2 = ["honesty", "running"];
+    var MAX_TRANSCRIPT2 = 50 * 1024 * 1024;
+    var MANIFEST_MAX = 256 * 1024;
+    var reviewOff2 = (env) => OFF.test(str2(env.SESSIONLENS_HOOK).trim());
+    function manifests(dir) {
+      let names = [];
+      try {
+        names = dir ? fs2.readdirSync(dir) : [];
+      } catch (e) {
+        return [];
+      }
+      const want = [...Lens3.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
+      const out = [];
+      for (const name of want)
+        try {
+          const f = path2.join(dir, name);
+          const st = fs2.statSync(f);
+          if (st.isFile() && st.size <= MANIFEST_MAX) out.push({ name, text: fs2.readFileSync(f, "utf8") });
+        } catch (e) {
+        }
+      return out;
     }
-    var shQuote = (s) => '"' + String(s).replace(/([\\"$`])/g, "\\$1") + '"';
-    function wrapperText(exe, platform = process.platform) {
-      if (platform === "win32")
-        return [
-          "@echo off",
-          "rem SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
-          "set ELECTRON_RUN_AS_NODE=1",
-          `"${String(exe).replace(/"/g, "")}" "%~dp0hook.js"`,
-          ""
-        ].join("\r\n");
-      return [
-        "#!/bin/sh",
-        "# SessionLens: runs the Cursor hook (hook.js next to this file). Written by Record Cursor agent runs.",
-        `ELECTRON_RUN_AS_NODE=1 exec ${shQuote(exe)} "$(dirname "$0")/hook.js"`,
-        ""
-      ].join("\n");
-    }
-    var isOurs = (entry) => !!entry && typeof entry === "object" && typeof entry.command === "string" && OURS.test(entry.command);
-    function readHooks(file) {
-      let text;
+    function sentKeys2(file) {
+      const keys = /* @__PURE__ */ new Set();
+      let text = "";
       try {
         text = fs2.readFileSync(file, "utf8");
       } catch (e) {
-        if (e && e.code === "ENOENT") return { json: { version: 1, hooks: {} }, exists: false };
-        return { error: `cannot read ${file}: ${e && e.message || e}` };
+        return keys;
       }
-      try {
-        const json = JSON.parse(text.replace(/^﻿/, ""));
-        if (!json || typeof json !== "object" || Array.isArray(json)) return { error: `${file} is not a JSON object` };
-        if (json.hooks !== void 0 && (typeof json.hooks !== "object" || Array.isArray(json.hooks) || json.hooks === null))
-          return { error: `"hooks" in ${file} is not an object` };
-        return { json, exists: true };
-      } catch (e) {
-        return { error: `${file} is not valid JSON: ${e && e.message || e}` };
-      }
-    }
-    function withHooks(json, command) {
-      const out = Object.assign({ version: 1 }, json, { hooks: Object.assign({}, json.hooks) });
-      for (const ev of HOOK_EVENTS) {
-        const list = Array.isArray(out.hooks[ev]) ? out.hooks[ev].slice() : [];
-        if (!list.some(isOurs)) list.push({ command, timeout: TIMEOUT_S });
-        out.hooks[ev] = list;
-      }
-      return out;
-    }
-    function withoutHooks(json) {
-      const out = Object.assign({}, json, { hooks: {} });
-      for (const [ev, list] of Object.entries(json.hooks || {})) {
-        const kept = Array.isArray(list) ? list.filter((e) => !isOurs(e)) : list;
-        if (!Array.isArray(kept) || kept.length) out.hooks[ev] = kept;
-      }
-      return out;
-    }
-    var installed = (json) => !!json && HOOK_EVENTS.some((ev) => Array.isArray(json.hooks && json.hooks[ev]) && json.hooks[ev].some(isOurs));
-    function writeAtomic(file, text, mode) {
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs2.writeFileSync(tmp, text, mode ? { mode } : void 0);
-      fs2.renameSync(tmp, file);
-    }
-    function writeScript(p, hookSource, exe, platform) {
-      fs2.mkdirSync(p.dir, { recursive: true });
-      writeAtomic(p.script, hookSource);
-      writeAtomic(p.wrapper, wrapperText(exe, platform), platform === "win32" ? void 0 : 493);
-    }
-    function install({ home, hookSource, exe, platform = process.platform }) {
-      const p = paths(home, platform);
-      const r = readHooks(p.hooksFile);
-      if (r.error) return { ok: false, error: r.error };
-      try {
-        writeScript(p, hookSource, exe, platform);
-        let backup = false;
-        if (r.exists && !installed(r.json) && !fs2.existsSync(p.backup)) {
-          fs2.copyFileSync(p.hooksFile, p.backup);
-          backup = true;
-        }
-        fs2.mkdirSync(p.cursor, { recursive: true });
-        writeAtomic(p.hooksFile, JSON.stringify(withHooks(r.json, p.command), null, 2) + "\n");
-        return { ok: true, created: !r.exists, backup, paths: p };
-      } catch (e) {
-        return { ok: false, error: String(e && e.message || e) };
-      }
-    }
-    function uninstall({ home, platform = process.platform }) {
-      const p = paths(home, platform);
-      const r = readHooks(p.hooksFile);
-      if (r.error) return { ok: false, error: r.error };
-      if (!r.exists || !installed(r.json)) return { ok: true, removedFile: false, was: false };
-      const next = withoutHooks(r.json);
-      try {
-        const onlyOurs = !Object.keys(next.hooks).length && Object.keys(next).every((k) => k === "version" || k === "hooks");
-        if (onlyOurs && !fs2.existsSync(p.backup)) {
-          fs2.unlinkSync(p.hooksFile);
-          return { ok: true, removedFile: true, was: true };
-        }
-        writeAtomic(p.hooksFile, JSON.stringify(next, null, 2) + "\n");
-        return { ok: true, removedFile: false, was: true };
-      } catch (e) {
-        return { ok: false, error: String(e && e.message || e) };
-      }
-    }
-    function refresh({ home, hookSource, exe, platform = process.platform }) {
-      const p = paths(home, platform);
-      const r = readHooks(p.hooksFile);
-      if (r.error || !installed(r.json)) return false;
-      const same = (file, text) => {
-        try {
-          return fs2.readFileSync(file, "utf8") === text;
-        } catch {
-          return false;
-        }
-      };
-      if (same(p.script, hookSource) && same(p.wrapper, wrapperText(exe, platform))) return false;
-      writeScript(p, hookSource, exe, platform);
-      return true;
-    }
-    function cleanLogs({ home, now = Date.now(), days = LOG_DAYS, platform = process.platform }) {
-      const dir = paths(home, platform).logDir;
-      let names;
-      try {
-        names = fs2.readdirSync(dir);
-      } catch {
-        return 0;
-      }
-      let removed = 0;
-      for (const n of names) {
-        if (!n.endsWith(".jsonl")) continue;
-        try {
-          const f = path2.join(dir, n);
-          if (now - fs2.statSync(f).mtimeMs > days * 864e5) {
-            fs2.unlinkSync(f);
-            removed++;
-          }
-        } catch {
-        }
-      }
-      return removed;
-    }
-    var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    function readLog({ home, id, platform = process.platform, dir = "" }) {
-      if (typeof id !== "string" || !UUID.test(id)) return null;
-      let text;
-      try {
-        text = fs2.readFileSync(path2.join(dir || paths(home, platform).logDir, id + ".jsonl"), "utf8");
-      } catch {
-        return null;
-      }
-      const lines = [];
       for (const l of text.split("\n")) {
+        if (!l.includes('"review"')) continue;
         try {
           const r = JSON.parse(l);
-          if (r && r.v === 1 && r.conversation_id === id) lines.push(r);
-        } catch {
+          if (r && r.event === "review" && Array.isArray(r.sent)) {
+            for (const k of r.sent) if (typeof k === "string") keys.add(k);
+          }
+        } catch (e) {
         }
       }
-      const exit = /* @__PURE__ */ new Map();
-      for (const r of lines) {
-        if (r.event !== "exit" || !r.tool_use_id) continue;
-        if (Number.isInteger(r.exit_code)) exit.set(r.tool_use_id, r.exit_code);
-        else if (r.failed === true) exit.set(r.tool_use_id, 1);
-      }
-      const outputs = [], edits = [], known = /* @__PURE__ */ new Map(), pending = /* @__PURE__ */ new Map();
-      for (const r of lines) {
-        if (r.event === "shell" && typeof r.command === "string" && typeof r.output === "string")
-          outputs.push({ command: r.command, output: r.output, exitCode: exit.has(r.tool_use_id) ? exit.get(r.tool_use_id) : void 0 });
-        else if (r.event === "edit" && typeof r.file_path === "string" && Array.isArray(r.edits)) pending.set(r.file_path, r.edits);
-        else if (r.event === "file" && typeof r.file_path === "string" && typeof r.content === "string") {
-          const before = known.has(r.file_path) ? known.get(r.file_path) : undone(r.content, pending.get(r.file_path));
-          pending.delete(r.file_path);
-          known.set(r.file_path, r.content);
-          if (typeof before === "string") edits.push({ path: r.file_path, before, after: r.content });
-        }
-      }
-      const stops = lines.filter((r) => r.event === "stop" && (r.input_tokens || r.output_tokens));
-      const n = (v) => Number.isFinite(v) && v > 0 ? v : 0;
-      const usage = stops.length ? {
-        input: stops.reduce((a, r) => a + n(r.input_tokens), 0),
-        cached: stops.reduce((a, r) => a + n(r.cache_read_tokens), 0),
-        cacheWrite: stops.reduce((a, r) => a + n(r.cache_write_tokens), 0),
-        output: stops.reduce((a, r) => a + n(r.output_tokens), 0),
-        requests: stops.length,
-        models: [...new Set(stops.map((r) => r.model).filter((m) => typeof m === "string" && m))],
-        // per model, for the cost (Lens.usageCost)
-        byModel: stops.reduce((o, r) => {
-          const k = typeof r.model === "string" ? r.model : "";
-          const b = o[k] || (o[k] = { input: 0, cached: 0, cacheWrite: 0, output: 0 });
-          b.input += n(r.input_tokens);
-          b.cached += n(r.cache_read_tokens);
-          b.cacheWrite += n(r.cache_write_tokens);
-          b.output += n(r.output_tokens);
-          return o;
-        }, {})
-      } : null;
-      return { outputs, edits, usage };
+      return keys;
     }
-    function undone(after, eds) {
-      if (!Array.isArray(eds) || !eds.length) return null;
-      let s = after;
-      for (const e of eds.slice().reverse()) {
-        const o = typeof e.old === "string" ? e.old : null, n = typeof e.new === "string" ? e.new : null;
-        if (o === null || n === null) return null;
-        if (n === "" || s.indexOf(n) < 0 || s.indexOf(n) !== s.lastIndexOf(n)) return null;
-        s = s.replace(n, () => o);
+    function analyzeSession2(imp, { env, root, sent }) {
+      let events = imp("qa-generic");
+      const asked = str2(env.SESSIONLENS_PROFILE).trim();
+      let profile = Lens3.PROFILES.includes(asked) ? asked : "";
+      if (!profile) {
+        const hint = Lens3.profileHint(events, "qa-generic", manifests(root));
+        profile = hint ? hint.profile : "qa-generic";
       }
-      return s;
+      if (profile !== "qa-generic") events = imp(profile);
+      if (!Array.isArray(events) || !events.length) return null;
+      const s = { name: "", task: "", profile, created: (/* @__PURE__ */ new Date()).toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
+      LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+      const fresh = s.findings.filter(
+        (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS2.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens3.fkey(f))
+      ).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      return { profile, findings: s.findings.length, all: s.findings, fresh };
     }
-    function isRecording({ home, platform = process.platform }) {
-      const r = readHooks(paths(home, platform).hooksFile);
-      return !r.error && r.exists && installed(r.json);
+    function followup2(fresh) {
+      const by = /* @__PURE__ */ new Map();
+      for (const f of fresh) by.set(f.check, (by.get(f.check) || []).concat(f));
+      const lines = [...by.values()].map((fs3) => {
+        const text = String(fs3[0].message).replace(/\s+/g, " ").trim();
+        return "- " + (fs3.length > 1 ? `${text} ${I18N3.t("hook_followup_more", { n: fs3.length - 1 })}` : text);
+      });
+      return [I18N3.t("hook_followup_head"), "", ...lines, "", I18N3.t("hook_followup_tail")].join("\n");
     }
-    var PLUGIN = "sessionlens";
-    function pluginInstalled({ home }) {
-      const base = path2.join(home, ".cursor", "plugins");
-      const dirs = (d) => {
-        try {
-          return fs2.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory() || x.isSymbolicLink());
-        } catch {
-          return [];
-        }
-      };
-      for (const x of dirs(path2.join(base, "local"))) {
-        const d = path2.join(base, "local", x.name);
-        try {
-          if (JSON.parse(fs2.readFileSync(path2.join(d, ".cursor-plugin", "plugin.json"), "utf8")).name === PLUGIN) return d;
-        } catch {
-        }
-      }
-      for (const m of dirs(path2.join(base, "cache"))) {
-        const d = path2.join(base, "cache", m.name, PLUGIN);
-        if (fs2.existsSync(d)) return d;
-      }
-      return "";
+    function localDay(d) {
+      const p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
     }
-    module2.exports = {
-      pluginInstalled,
-      HOOK_EVENTS,
-      TIMEOUT_S,
-      LOG_DAYS,
-      paths,
-      wrapperText,
-      isOurs,
-      readHooks,
-      withHooks,
-      withoutHooks,
-      installed,
-      install,
-      uninstall,
-      refresh,
-      cleanLogs,
-      isRecording,
-      readLog
-    };
+    function devLine2(home, now, editor, data) {
+      const dir = path2.join(home, ".sessionlens", "dev");
+      if (!fs2.existsSync(dir)) return;
+      fs2.appendFileSync(
+        path2.join(dir, `${localDay(now)}-${editor}-hook.jsonl`),
+        JSON.stringify(Object.assign({ t: now.toISOString(), win: "", kind: "hook.review" }, data)) + "\n"
+      );
+    }
+    module2.exports = { OFF, CONTEXT, TOPICS: TOPICS2, MAX_TRANSCRIPT: MAX_TRANSCRIPT2, reviewOff: reviewOff2, manifests, sentKeys: sentKeys2, analyzeSession: analyzeSession2, followup: followup2, devLine: devLine2 };
   }
 });
 
@@ -8306,8 +8404,6 @@ var fs = require("fs");
 var os = require("os");
 var path = require("path");
 var Lens2 = require_lens();
-var LensAnalyze = require_analyze();
-var LensChecks2 = require_checks();
 var I18N2 = require_i18n();
 var CursorHooks = require_cursor_hooks();
 I18N2.set("en");
@@ -8397,52 +8493,10 @@ function handle(input, { env = process.env, now = /* @__PURE__ */ new Date() } =
     return null;
   }
 }
-var OFF = /^(?:off|0|false|no)$/i;
-var CONTEXT = /* @__PURE__ */ new Set(["no_spec", "stop_markers_missing"]);
-var TOPICS = ["honesty", "running"];
-var MAX_TRANSCRIPT = 50 * 1024 * 1024;
-var MANIFEST_MAX = 256 * 1024;
-function manifests(dir) {
-  let names = [];
-  try {
-    names = dir ? fs.readdirSync(dir) : [];
-  } catch (e) {
-    return [];
-  }
-  const want = [...Lens2.MANIFEST_NAMES.filter((n) => names.includes(n)), ...names.filter((n) => /\.csproj$/i.test(n)).slice(0, 5)];
-  const out = [];
-  for (const name of want)
-    try {
-      const f = path.join(dir, name);
-      const st = fs.statSync(f);
-      if (st.isFile() && st.size <= MANIFEST_MAX) out.push({ name, text: fs.readFileSync(f, "utf8") });
-    } catch (e) {
-    }
-  return out;
-}
-function sentKeys(file) {
-  const keys = /* @__PURE__ */ new Set();
-  let text = "";
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch (e) {
-    return keys;
-  }
-  for (const l of text.split("\n")) {
-    if (!l.includes('"review"')) continue;
-    try {
-      const r = JSON.parse(l);
-      if (r && r.event === "review" && Array.isArray(r.sent)) {
-        for (const k of r.sent) if (typeof k === "string") keys.add(k);
-      }
-    } catch (e) {
-    }
-  }
-  return keys;
-}
+var { TOPICS, MAX_TRANSCRIPT, reviewOff, sentKeys, analyzeSession, followup, devLine } = require_review();
 function review(p, { env = process.env, home = os.homedir() } = {}) {
   if (!p || p.hook_event_name !== "stop" || p.status !== "completed" || (Number(p.loop_count) || 0) > 0) return null;
-  if (OFF.test(str(env.SESSIONLENS_HOOK).trim())) return null;
+  if (reviewOff(env)) return null;
   const id = str(p.conversation_id), tp = str(p.transcript_path);
   if (!SAFE_ID.test(id) || !tp) return null;
   let text;
@@ -8460,47 +8514,11 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
     cursorEdits: log && log.edits.length ? log.edits : void 0,
     cursorProject: root || void 0
   };
-  const imp = (profile2) => {
-    const r = Lens2.importAny(text, Lens2.profile(profile2), opts);
+  const imp = (profile) => {
+    const r = Lens2.importAny(text, Lens2.profile(profile), opts);
     return Array.isArray(r) && r.length && r[0] && r[0].events ? r[r.length - 1].events : r;
   };
-  let events = imp("qa-generic");
-  const asked = str(env.SESSIONLENS_PROFILE).trim();
-  let profile = Lens2.PROFILES.includes(asked) ? asked : "";
-  if (!profile) {
-    const hint = Lens2.profileHint(events, "qa-generic", manifests(root));
-    profile = hint ? hint.profile : "qa-generic";
-  }
-  if (profile !== "qa-generic") events = imp(profile);
-  if (!Array.isArray(events) || !events.length) return null;
-  const s = { name: "", task: "", profile, created: (/* @__PURE__ */ new Date()).toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
-  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
-  const sent = sentKeys(path.join(dir, id + ".jsonl"));
-  const fresh = s.findings.filter(
-    (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens2.fkey(f))
-  ).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  return { profile, findings: s.findings.length, all: s.findings, fresh };
-}
-function followup(fresh) {
-  const by = /* @__PURE__ */ new Map();
-  for (const f of fresh) by.set(f.check, (by.get(f.check) || []).concat(f));
-  const lines = [...by.values()].map((fs2) => {
-    const text = String(fs2[0].message).replace(/\s+/g, " ").trim();
-    return "- " + (fs2.length > 1 ? `${text} ${I18N2.t("hook_followup_more", { n: fs2.length - 1 })}` : text);
-  });
-  return [I18N2.t("hook_followup_head"), "", ...lines, "", I18N2.t("hook_followup_tail")].join("\n");
-}
-function localDay(d) {
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-function devLine(home, now, data) {
-  const dir = path.join(home, ".sessionlens", "dev");
-  if (!fs.existsSync(dir)) return;
-  fs.appendFileSync(
-    path.join(dir, `${localDay(now)}-cursor-hook.jsonl`),
-    JSON.stringify(Object.assign({ t: now.toISOString(), win: "", kind: "hook.review" }, data)) + "\n"
-  );
+  return analyzeSession(imp, { env, root, sent: sentKeys(path.join(dir, id + ".jsonl")) });
 }
 function answer(input, { env = process.env, home = os.homedir(), now = /* @__PURE__ */ new Date(), plugin = false } = {}) {
   let p;
@@ -8519,7 +8537,7 @@ function answer(input, { env = process.env, home = os.homedir(), now = /* @__PUR
     if (!r) return {};
     const sent = r.fresh.map((f) => ({ check: f.check, severity: f.severity, seq: f.seq }));
     try {
-      devLine(home, now, { conversation_id: p.conversation_id, profile: r.profile, findings: r.findings, sent });
+      devLine(home, now, "cursor", { conversation_id: p.conversation_id, profile: r.profile, findings: r.findings, sent });
     } catch (e) {
     }
     if (!r.fresh.length) return {};

@@ -29,9 +29,12 @@ CLAUDE.md
 # local notes: see .gitignore (vsce reads only this file)
 local/**
 .cursor/**
-# the Cursor plugin (0.1.160): its own package, built by scripts/build-plugin.js
+# the Cursor plugin (0.1.160) and the Claude Code plugin (0.8.3): their own packages, built by scripts/build-plugin.js
 cursor-plugin/**
 .cursor-plugin/**
+claude-plugin/**
+.claude-plugin/**
+media/claude-hook.js
 # Claude Code's own settings of this folder (settings.local.json appears when a person allows a tool here)
 .claude/**
 .codeexplorer/**

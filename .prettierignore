@@ -6,6 +6,8 @@ media/tree-sitter.js
 media/app.js
 media/cursor-hook.js
 cursor-plugin/hooks/sessionlens-hook.js
+media/claude-hook.js
+claude-plugin/hooks/sessionlens-hook.js
 *.wasm
 *.vsix
 *.md

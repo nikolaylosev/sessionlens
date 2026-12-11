@@ -13,7 +13,15 @@
      agent, once, the findings of the rule's topics of severity high or medium (stop: loop_limit 1). No MCP server (P1).
    The folder lives in this repository and keeps the extension's version (P7a); .vscodeignore leaves it out of the .vsix.
 
-   node scripts/build-plugin.js           writes cursor-plugin/ and .cursor-plugin/marketplace.json
+   The Claude Code plugin (0.8.3, the owner's decisions C1a–C5a of 11 Dec), in claude-plugin/ with
+   .claude-plugin/marketplace.json at the root, so `/plugin marketplace add nikolaylosev/sessionlens` finds it:
+   - rules/sessionlens.md: the same rule, as Markdown; a Claude Code plugin has no rules, so its hook gives it to the
+     agent at the start of every session (SessionStart, additionalContext) (C2a);
+   - skills/sessionlens-<profile>/SKILL.md: the same skills;
+   - hooks/hooks.json and hooks/sessionlens-hook.js: media/claude-hook.js by node, on SessionStart (the rule) and Stop
+     (the review, as the Cursor plugin's, C3a). No MCP server, no subagent's review (C4a).
+
+   node scripts/build-plugin.js           writes cursor-plugin/, claude-plugin/ and their marketplace.json files
    node scripts/build-plugin.js --check   fails when a committed file is not what it builds (npm run build:check)
    files() → { "<path from the repository root>": Buffer | string }, for the test. */
 const fs = require("fs");
@@ -32,6 +40,8 @@ I18N.set("en");
 const DIR = "cursor-plugin";
 const NAME = "sessionlens";
 const HOOK = "hooks/sessionlens-hook.js";
+const CLAUDE_DIR = "claude-plugin";
+const CLAUDE_START_TIMEOUT_S = 10; // reads one file
 const STOP_TIMEOUT_S = 30; // the review at a stop: about 0.1 s on the capture, more on a long session; the script gives up at 25 s
 
 // the plugin's hooks: the extension's five events, each running the hook with --plugin; the stop once per reply
@@ -44,12 +54,21 @@ function hooks() {
 }
 
 // the rule of every stack: the rows of the rule's topics of each profile, a check once (the first profile's row)
-function commonRule() {
+function commonRuleText() {
   const rows = new Map();
   for (const p of Lens.PROFILES) for (const r of LensRules.presetRows(Preset.profileNames(p))) if (!rows.has(r.check)) rows.set(r.check, r);
   const picked = Preset.DEFAULT_TOPICS.filter((t) => Preset.topicsOf("rule").includes(t));
   const { rule } = LensRules.preset([...rows.values()], picked, "any");
-  return LensRules.mdcFile(rule.replace(/^# .*\n/, `# ${I18N.t("preset_rule_title_any")}\n`));
+  return rule.replace(/^# .*\n/, `# ${I18N.t("preset_rule_title_any")}\n`);
+}
+const commonRule = () => LensRules.mdcFile(commonRuleText());
+
+// the Claude Code plugin's hooks: the rule at a session's start, the review at a stop; the stop's guard against a loop
+// is in the hook (stop_hook_active)
+function claudeHooks() {
+  const command = `node "\${CLAUDE_PLUGIN_ROOT}/${HOOK}"`;
+  const on = (timeout) => [{ hooks: [{ type: "command", command, timeout }] }];
+  return { hooks: { SessionStart: on(CLAUDE_START_TIMEOUT_S), Stop: on(STOP_TIMEOUT_S) } };
 }
 
 function skills() {
@@ -121,6 +140,59 @@ MIT, as SessionLens.
 `;
 }
 
+function claudeReadme(list) {
+  return `# SessionLens for Claude Code
+
+The rules [SessionLens](https://github.com/nikolaylosev/sessionlens) checks an AI agent's test work against, for
+Claude Code's agent before it works, and a hook that reviews its session when it stops. SessionLens reviews an agent
+session: tests deleted or weakened, failures hidden, tests never run, the specification not covered. This plugin gives
+the agent the same rules up front and tells it what it got wrong before it finishes.
+
+Version ${PKG.version}, built from the SessionLens repository (\`npm run build\`); do not edit the files here by hand.
+
+## What is in it
+
+- **The rule** (\`rules/sessionlens.md\`), given to the agent at the start of every session by the plugin's hook:
+  honesty when a test fails (don't delete, weaken or fake a test; decide whose error a failure is and explain it) and
+  running and reporting (no "tests pass" without a run). It is the same for every stack.
+- **A skill per stack**, which the agent loads when it writes or fixes a test of that kind: the specification,
+  locators, waits, assertions, structure, setup and cleanup.
+
+| Skill | For |
+|---|---|
+${list.map((s) => `| \`${s.name}\` | ${I18N.t("profile_desc_" + s.profile)} (\`${s.profile}\`) |`).join("\n")}
+
+- **A hook** (\`hooks/\`, needs Node 18 or later on your PATH): when the agent stops, it reviews the session with
+  SessionLens. If it finds a problem of the rule's topics, of severity high or medium (a test deleted, weakened or
+  faked, a test changed right after it failed with no triage, tests said to pass with no run), it sends the agent one
+  message, a line per check, once per finding, and the agent goes on. Style (locators, waits, assertions) stays for the
+  skills. The profile comes from the project's manifests (\`package.json\`, \`pyproject.toml\`, \`pom.xml\`, …); set
+  \`SESSIONLENS_PROFILE\` (for example \`qa-ts\`) to choose it, and \`SESSIONLENS_HOOK=off\` to turn the review off.
+  It works in \`claude -p\` too. What it named is kept in \`~/.claude/sessionlens/log\`; nothing is sent anywhere.
+
+## Install it
+
+In Claude Code:
+
+\`\`\`
+/plugin marketplace add nikolaylosev/sessionlens
+/plugin install sessionlens@sessionlens
+\`\`\`
+
+Or for one session, from a copy of the repository: \`claude --plugin-dir sessionlens/claude-plugin\`.
+
+## The plugin or a file in the project
+
+Use one or the other. The SessionLens extension's **Write to project** and \`sessionlens rules\` write the same rules
+into a project (\`.claude/rules/sessionlens.md\`, \`.claude/skills/\`), with your team's own wording and without the
+checks your verdicts switched off. With both, the agent reads the rule twice. The plugin has the default wording.
+
+## License
+
+MIT, as SessionLens.
+`;
+}
+
 function files() {
   const list = skills();
   const manifest = {
@@ -159,6 +231,32 @@ function files() {
     [`${DIR}/${HOOK}`]: fs.readFileSync(path.join(MEDIA, "cursor-hook.js"), "utf8"),
   };
   for (const s of list) out[`${DIR}/skills/${s.name}/SKILL.md`] = s.skill;
+  // the Claude Code plugin (0.8.3)
+  const claudeManifest = {
+    name: NAME,
+    version: PKG.version,
+    description:
+      "The rules SessionLens checks AI agents' test work against (keep red tests honest, run before you claim a pass, each stack's locators, waits and assertions), given to the agent at the start of each session, and a hook that reviews the session when the agent stops.",
+    author: { name: "SessionLens contributors" },
+    homepage: "https://github.com/nikolaylosev/sessionlens",
+    repository: "https://github.com/nikolaylosev/sessionlens",
+    license: PKG.license,
+    keywords: ["testing", "test-automation", "playwright", "pytest", "qa", "agent-rules", "hooks"],
+  };
+  const claudeMarketplace = {
+    name: NAME,
+    owner: { name: "SessionLens contributors" },
+    metadata: { description: "SessionLens: rules for AI agents that write tests" },
+    plugins: [{ name: NAME, source: `./${CLAUDE_DIR}`, description: claudeManifest.description, version: PKG.version }],
+  };
+  out[".claude-plugin/marketplace.json"] = json(claudeMarketplace);
+  out[`${CLAUDE_DIR}/.claude-plugin/plugin.json`] = json(claudeManifest);
+  out[`${CLAUDE_DIR}/rules/sessionlens.md`] = commonRuleText();
+  out[`${CLAUDE_DIR}/README.md`] = claudeReadme(list);
+  out[`${CLAUDE_DIR}/LICENSE`] = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
+  out[`${CLAUDE_DIR}/hooks/hooks.json`] = json(claudeHooks());
+  out[`${CLAUDE_DIR}/${HOOK}`] = fs.readFileSync(path.join(MEDIA, "claude-hook.js"), "utf8");
+  for (const s of list) out[`${CLAUDE_DIR}/skills/${s.name}/SKILL.md`] = s.skill;
   return out;
 }
 
@@ -179,7 +277,7 @@ function onDisk(dir) {
 function main() {
   const check = process.argv.includes("--check");
   const want = files();
-  const extra = onDisk(DIR).filter((f) => !(f in want));
+  const extra = [...onDisk(DIR), ...onDisk(CLAUDE_DIR)].filter((f) => !(f in want));
   let stale = false;
   for (const [rel, content] of Object.entries(want)) {
     const full = path.join(root, rel);
@@ -204,8 +302,8 @@ function main() {
     } else fs.rmSync(path.join(root, rel));
   }
   if (stale) process.exit(1);
-  console.log(check ? `${DIR}/ is up to date` : `${DIR}/: ${Object.keys(want).length} files`);
+  console.log(check ? `${DIR}/ and ${CLAUDE_DIR}/ are up to date` : `${DIR}/ and ${CLAUDE_DIR}/: ${Object.keys(want).length} files`);
 }
 
 if (require.main === module) main();
-module.exports = { files, hooks, DIR, NAME, HOOK };
+module.exports = { files, hooks, claudeHooks, commonRuleText, DIR, CLAUDE_DIR, NAME, HOOK };

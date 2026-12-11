@@ -33,6 +33,7 @@ It is built for sessions in which an agent writes or fixes automated tests, but 
 - [Install](#install)
 - [Command line and CI](#command-line-and-ci)
 - [Cursor plugin](#cursor-plugin)
+- [Claude Code plugin](#claude-code-plugin)
 - [Your data](#your-data)
 - [Found a false finding?](#found-a-false-finding)
 - [License](#license)
@@ -666,6 +667,15 @@ line per check, once per finding (`SESSIONLENS_HOOK=off` turns it off, `SESSIONL
 same hook records what the agent's commands print, so **Record Cursor runs** is not needed with the plugin. It is not in
 Cursor's marketplace yet; to try it, link the folder to `~/.cursor/plugins/local/sessionlens` and reload Cursor. Use the
 plugin or **Write to project**, not both: with both, the agent reads the rule twice.
+
+## Claude Code plugin
+
+Since 0.8.3 the repository has the same plugin for Claude Code: [claude-plugin/](claude-plugin/README.md). Add it with
+`/plugin marketplace add nikolaylosev/sessionlens` and `/plugin install sessionlens@sessionlens`. A Claude Code plugin
+has no rules, so its hook gives the agent the rule at the start of every session; the skills are the same. When the
+agent stops, the hook reviews the session as the Cursor plugin's does, and the agent gets one message, a line per
+check, once per finding (`SESSIONLENS_HOOK=off`, `SESSIONLENS_PROFILE`; it needs Node on your PATH). Unlike the Cursor
+CLI, `claude -p` runs it too. Use the plugin or **Write to project**, not both.
 
 ## Your data
 
