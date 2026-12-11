@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1
+
+### Fixed
+- **The CI example takes 0.8.x.** The GitHub Actions example (`cli/examples/cursor-agent.yml`) and `docs/CLI.md` ran
+  `npx -y sessionlens-cli@0.1`, "the latest 0.1.x release". After 0.1.160 came 0.8.0, so that line stays on 0.1.160.
+  They say `@0.8` now. If your workflow has `sessionlens-cli@0.1`, change it to `@0.8`.
+
 ## 0.8.0
 
 The version jumps from 0.1.160 to 0.8.0: SessionLens now covers the whole loop (review in VS Code and Cursor,
