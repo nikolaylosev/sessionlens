@@ -588,3 +588,42 @@ test("rm in a here-document's text deletes nothing; in one a shell runs, it does
     "high: tests/cart.spec.ts: test file deleted — right after a failing run (seq 1)",
   ]);
 });
+
+/* 0.8.3: a title with its requirement's ID put in is the same test, though its body changed after it failed (the CI
+   lab's cc-hook-study, ch-04 and ch-17: a wrong expected value fixed, and the test named TODO-05, as SessionLens's own
+   skill asks). With fewer checks, or other words, it is still a test deleted or replaced. */
+test("a requirement's ID put into a test's title: the same test; with fewer checks or other words it is not", () => {
+  const F = "e2e/filter.spec.ts";
+  const RED = "  0 passed\n  1 failed";
+  const OLD = ["the Active filter shows the active todos", "Buy milk"];
+  const fixed = (name, ...more) => [
+    ["write", F, PW(OLD)],
+    ["bash", "npx playwright test", RED],
+    ["write", F, PW([name, "Walk the dog"], ...more)],
+  ];
+  for (const name of [
+    "TODO-05: the Active filter shows the active todos",
+    "TODO-05. the Active filter shows the active todos",
+    "the Active filter shows the active todos [TODO-05]",
+    "(TODO-05) the Active filter shows the active todos",
+  ])
+    assert.deepEqual(deleted("qa-ts", fixed(name)), [], name);
+  // other words with the ID: rewritten and renamed after it failed, as before (0.1.143)
+  assert.deepEqual(
+    deleted("qa-ts", fixed("TODO-05: the Completed filter shows the done todos")).map((m) => m.split(":")[0]),
+    ["high"],
+  );
+  // an ID alone is not the old title
+  assert.deepEqual(deleted("qa-ts", fixed("TODO-05")).length, 1);
+  // fewer checks: the ID put in, one assertion gone
+  const weaker =
+    "import { test, expect } from '@playwright/test';\ntest('TODO-05: the Active filter shows the active todos', async ({ page }) => {\n  await page.goto('/');\n});\n";
+  assert.equal(
+    deleted("qa-ts", [
+      ["write", F, PW(OLD)],
+      ["bash", "npx playwright test", RED],
+      ["write", F, weaker],
+    ]).length,
+    1,
+  );
+});

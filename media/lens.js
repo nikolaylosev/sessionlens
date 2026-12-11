@@ -4862,6 +4862,22 @@
             .toLowerCase()
             .match(/[\p{L}\p{N}]+/gu) || [],
         );
+      /* 0.8.3: the same title with a requirement's ID put in (`TODO-05: the Active filter …`, `… [MENU-02]`), as
+         SessionLens's own skill asks, is the same test, though its body changed after it failed: in the CI lab's
+         cc-hook-study (ch-04, ch-17) an agent fixed a wrong expected value and named the test's requirement, and it was
+         "rewritten and renamed, so it may now check something else" (high). With fewer checks it is still a deletion.
+         The ID as the specification reads it (spec.js KEY). */
+      const REQ_ID = /[\[(]?\b[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\d{1,6}\b[\])]?[.:)\]—–-]*/g;
+      const bare = (t) =>
+        String(t)
+          .replace(REQ_ID, " ")
+          .replace(/^[\s.:—–-]+|[\s.:—–-]+$/g, "")
+          .replace(/\s+/g, " ")
+          .toLowerCase();
+      const idAdded = (from, to) => {
+        const ids = (t) => String(t).match(REQ_ID) || [];
+        return ids(to).length > ids(from).length && bare(to) === bare(from);
+      };
       const sameTitle = (a, b) => {
         const [x, y] = [titleWords(a), titleWords(b)];
         const shared = [...x].filter((w) => y.has(w)).length;
@@ -4890,7 +4906,14 @@
         const retitled = new Set(); // the added tests that already stand for a removed one
         const replaced = []; // [old title, new title]: rewritten and renamed after it failed, named as such
         const gone = removed.filter((k) => {
-          const to = Object.keys(nm).find((n) => !(n in om) && !retitled.has(n) && sameTitle(k, n) && checksIn(nm[n]) >= checksIn(om[k]));
+          const fit = (n) => !(n in om) && !retitled.has(n) && checksIn(nm[n]) >= checksIn(om[k]);
+          // its requirement's ID put in: the same test (0.8.3)
+          const named = Object.keys(nm).find((n) => fit(n) && idAdded(k, n));
+          if (named) {
+            retitled.add(named);
+            return false;
+          }
+          const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n));
           if (to) retitled.add(to);
           if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
           return !to;
