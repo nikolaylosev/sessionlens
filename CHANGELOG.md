@@ -17,6 +17,12 @@
   changed later, or the command also switched branches, pulled or stashed, the file stays marked as not known. Import a
   session right after the agent stops, before anything else touches the files.
 
+- **Python: a test that checks in a helper, or by Playwright's `expect`, is not "without an assertion".**
+  `no_assertion_after_action` (high) knew only `assert`, a call named `assert…` and `with pytest.raises`. It now also
+  takes a function or method of the same file that checks (`self.check("R1")`, also one of a base class), Playwright's
+  `expect(page…)` and methods named `expect_…`, `pytest.fail`, `self.fail`, `_assert_…`, and
+  `else: raise Exception("must fail")`. On 2,151 real tests the findings went from 229 to 56.
+
 ### Added
 - **The reports say which files they may not know.** The session's page, the PR report, the CLI, Report .json
   (`outdatedFiles`) and the MCP server's notes name each such file, the step its text is from and the steps that changed
