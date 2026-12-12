@@ -352,6 +352,11 @@
       export_block: "{n} high {n|finding has|findings have} no verdict. Mark “Confirm” or “False” — only reviewed findings go into the PR report.",
       md_title: "## Session review: {t}",
       md_verdict: "**Verdict:** {v} · profile {p} · reads {r}, edits {e}, Read:Edit {re}, runs {runs}, edits to green {g}",
+      // the panel, the PR report, the CLI and the MCP server: files whose final text the log does not show (0.8.4)
+      outdated_files:
+        "{n} {n|file was|files were} changed by a command whose result this log does not show, so the findings may speak of an older text of {n|it|them}: {list}",
+      outdated_file: "{f} (known as of step {k}, changed at {steps})",
+      outdated_more: "and {n} more",
       md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
       md_unc: ", untested: {list}",
       md_none: "none",

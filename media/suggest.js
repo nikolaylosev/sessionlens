@@ -283,10 +283,17 @@ Every finding in the list gets an entry, in the same order.`;
       );
       if (f.evidence) list.push(`  quoted: «${one(f.evidence, 400)}»`);
     });
+    // a file's last version the log shows is not its final one when a later command changed or deleted it (0.8.4)
+    const ends = new Map(Lens.filesAtEnd(events).map((/** @type {any} */ f) => [f.file, f]));
+    const lastName = (/** @type {any} */ e) => {
+      const f = ends.get(e.file);
+      if (f && f.gone) return ` (its last version; deleted at step ${f.gone.seq})`;
+      if (f && f.changed.length)
+        return ` (the last version the log shows; changed after it by the commands of steps ${f.changed.map((/** @type {any} */ x) => x.seq).join(", ")}, so the final text is not known)`;
+      return " (final version)";
+    };
     const block = (/** @type {any} */ v) =>
-      [`### ${v.e.file} after step ${v.e.seq}${v.atStep ? "" : " (final version)"}`, "", "```" + fence(v.e.file), String(v.e.new_content), "```", ""].join(
-        "\n",
-      );
+      [`### ${v.e.file} after step ${v.e.seq}${v.atStep ? "" : lastName(v.e)}`, "", "```" + fence(v.e.file), String(v.e.new_content), "```", ""].join("\n");
     // the versions of a step go first when the text is too long, then the largest last versions
     let kept = [...versions.values()].sort((a, b) => a.e.file.localeCompare(b.e.file) || a.e.seq - b.e.seq);
     const fixed = head.join("\n").length + list.join("\n").length + 200;

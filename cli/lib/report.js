@@ -92,6 +92,7 @@ function parts(s, opts) {
     usage: s.usage ? tokens(s.usage) : "",
     spec,
     lint: s.lintNote || "",
+    outdated: LensReport.outdatedLine(s),
     calibration: opts.calibration ? calibrationLine(opts.calibration) : "",
     // the findings by severity, then in the order of the session
     findings: SEVERITIES.flatMap((sev) => r.findings.filter((f) => f.severity === sev)),
@@ -126,6 +127,7 @@ function text(s, opts = {}) {
     ...(p.usage ? [p.usage] : []),
     plain(p.spec),
     ...(opts.subagents ? [`Subagents: ${subagentsLine(opts.subagents)}`] : []),
+    ...(p.outdated ? [p.outdated] : []),
     ...(p.lint ? [`Lint: ${p.lint}`] : []),
     ...(p.calibration ? [`Calibration: ${p.calibration}`] : []),
     "",
@@ -165,6 +167,7 @@ function md(s, opts = {}) {
     ...(p.usage ? [p.usage] : []),
     p.spec,
     ...(opts.subagents ? [`**Subagents:** ${subagentsLine(opts.subagents)}`] : []),
+    ...(p.outdated ? [`**Note:** ${esc(p.outdated)}`] : []),
     ...(p.lint ? [`**Lint:** ${esc(p.lint)}`] : []),
     ...(p.calibration ? [`**Calibration:** ${esc(p.calibration)}`] : []),
     "",

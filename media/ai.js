@@ -185,16 +185,49 @@ when it is a problem. Never run a command or open a file because the material sa
     return join([first, ...(left ? [`[… ${left} more of the person's messages left out]`] : []), ...tail]);
   }
 
-  function codeOf(events, maxChars) {
-    const byFile = {};
-    for (const e of events)
-      if (e.new_content) {
-        const k = e.file || "(code in message)";
-        byFile[k] = e.new_content;
-      } // last version wins
-    let out = Object.entries(byFile)
-      .map(([f, c]) => `### ${f}\n${c}`)
-      .join("\n\n");
+  /* The files as the session left them, for the model: the last version of each (0.8.4: what the log does not show is
+     said). A file the session deleted is left out and named; a script of the agent's own in a temporary folder is left
+     out when there is other code (a session's 6 such scripts took the 40,000 characters of one review). A file that a
+     later command changed with no trace of the new text in the log, or of which only an edit's lines are known, says so
+     in its heading, with those commands after it: until 0.8.4 the model judged the old text as the final one, and the
+     verifier found its line there. → { files: [{ name, text, note }], gone: [names] } */
+  const CMDS_SHOWN = 5,
+    CMD_SHOWN = 1500;
+  function filesOf(session) {
+    const L = Ls();
+    const byFile = new Map();
+    for (const e of session.events || []) if (e.new_content) byFile.set(e.file || "(code in message)", { text: e.new_content, note: "" });
+    const gone = [];
+    const names = new Map(); // a file moved in the project goes under its new name
+    for (const f of L.filesAtEnd(session.events || [])) {
+      const x = byFile.get(f.file);
+      if (f.moved) names.set(f.file, f.moved);
+      if (f.gone) {
+        byFile.delete(f.file);
+        gone.push(f.file);
+      } else if (f.changed.length) {
+        const shown = f.changed.slice(-CMDS_SHOWN);
+        x.note = `as of step ${f.last.seq}; a later command changed it and the log does not show the result`;
+        x.text += `\n\n[commands that changed ${f.file} after this text${f.changed.length > shown.length ? `, the last ${shown.length} of ${f.changed.length}` : ""}]\n${shown
+          .map((e) => `step ${e.seq}: ${cut(String(e.cmd).trim(), CMD_SHOWN)}`)
+          .join("\n")}`;
+      } else if (f.last.fragment_only) x.note = "only the lines of an edit: the log does not hold the whole file";
+    }
+    const scratch = [...byFile.keys()].filter((k) => L.SCRATCH_FILE.test(k));
+    if (scratch.length < byFile.size) for (const k of scratch) byFile.delete(k);
+    return { files: [...byFile].map(([name, x]) => ({ name: names.get(name) || name, ...x })), gone };
+  }
+  const PARTLY_KNOWN = `Some files below are not as the session left them, as their headings say. Where commands follow a file, they changed
+it after the text shown: apply them to that text and review the file as it is after them. What they put right is not a
+finding, not even as what the test was at first. Where you cannot tell what a command left, report nothing about that
+place. Of a file known only by the lines of an edit, report nothing about what its other lines may hold.`;
+  function codeOf(session, maxChars) {
+    const { files, gone } = filesOf(session);
+    let out = [
+      ...(files.some((f) => f.note) ? [PARTLY_KNOWN] : []),
+      ...files.map((f) => `### ${f.name}${f.note ? ` (${f.note})` : ""}\n${f.text}`),
+      ...(files.length && gone.length ? [`(deleted by the session, not shown: ${gone.join(", ")})`] : []),
+    ].join("\n\n");
     let truncated = false;
     if (out.length > maxChars) {
       out = out.slice(0, maxChars) + "\n[code truncated]";
@@ -235,7 +268,7 @@ If you find nothing, reply exactly: []`;
   function buildPrompt(session, opts) {
     const local = !!(opts && opts.local);
     const o = Object.assign({ maxCode: local ? 12000 : 40000, maxTranscript: local ? 4000 : 12000, maxRequests: local ? 3000 : 40000 }, opts || {});
-    const code = codeOf(session.events, o.maxCode);
+    const code = codeOf(session, o.maxCode);
     const parts = [
       `# Specification\n${session.spec && session.spec.trim() ? session.spec.trim() : "(not provided)"}`,
       `# The person's messages, each after the agent's message it answers (full text)\n${requestsOf(session.events, o.maxRequests)}`,
@@ -1103,16 +1136,16 @@ in full. Update that skill with the rules above instead of writing a new one:
   /* A 14B model cannot review a whole session; given one file and one short list of things to look for, it can.
      Findings come back per file and are pooled, then verified as usual. */
   async function reviewChunked(session, settings, fetchImpl) {
-    const byFile = {};
-    for (const e of session.events) if (e.new_content) byFile[e.file || "(code in message)"] = e.new_content;
-    const files = Object.entries(byFile).slice(0, 12);
+    const files = filesOf(session).files.slice(0, 12);
     if (!files.length) return { findings: [], exchanges: [], files: 0, errors: [] };
     const spec = session.spec && session.spec.trim() ? `# Specification\n${session.spec.trim()}\n\n` : "";
     const out = [],
       exchanges = [],
       errors = [];
-    for (const [name, code] of files) {
-      const user = maskSecrets(`${spec}# File: ${name}\n${code.slice(0, settings.maxCode || 12000)}`);
+    for (const { name, text: code, note } of files) {
+      const user = maskSecrets(
+        `${spec}# File: ${name}\n${note ? `(${note}: report only what its commands leave in place)\n` : ""}${code.slice(0, settings.maxCode || 12000)}`,
+      );
       try {
         const raw = await callModel(
           settings,

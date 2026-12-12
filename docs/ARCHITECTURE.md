@@ -588,7 +588,12 @@ flowchart TD
   fragment (`fragment_only`, the context and added lines), and its text is unknown until a Write or a full Read. A
   file the command also wrote from a here-document keeps that step, with the text of the diff. A Read of a whole file
   (`toolUseResult.file` from line 1, all lines, not cut) gives the session its text as it is then. Without a diff
-  (an older Claude Code, `unavailable`, a file past `moreFiles`) a command's edits are not known, as before.
+  (an older Claude Code, `unavailable`, a file past `moreFiles`) a command's edits are not known, as before. Nor are they
+  in a subagent's log, which has no `toolUseResult` at all (2.1.330 to 2.1.341), and after about one in five commands
+  that write in a main log. Since 0.8.4 `filesAtEnd()` says so: from the command alone (`commandWrites`: `sed -i`,
+  `perl -i`, `>>`, `tee`, `cp`, `mv`, `git checkout`/`restore` with paths, and what a Python or Node script writes,
+  `scriptWriteTargets`) it finds the files a later command changed after the last text the session has. `outdatedFiles()`
+  gives them to the reports (`s.outdated`), and `LensAI` marks them in the review's prompt.
   Since 0.1.140 a file the command changed before it ran its tests is an `edit` step **before** the run
   (`changedBeforeRun`): its name comes before the first part of the command that runs tests (`f=a.spec.ts && perl -pi
   … $f && npx playwright test`), or the command does not name it and a folder of it comes before the run (`npx

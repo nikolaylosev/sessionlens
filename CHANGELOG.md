@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.4
+
+### Fixed
+- **The model no longer judges a text the agent has replaced.** A command can change a file (`sed -i`, `python3 - <<EOF`,
+  `cp`, `git checkout -- file`) with no trace of the new text in the log. Claude Code never records it in a subagent's
+  log, and in a main session not always. SessionLens took the last text it had for the final one, so the model's review
+  reported code that was already fixed. Now such a file is marked in what the model reads, with the commands that
+  changed it. Files the session deleted and the agent's scripts in a temporary folder are left out, a file known only
+  by the lines of an edit says so, and a moved file has its new name.
+
+### Added
+- **The reports say which files they may not know.** The session's page, the PR report, the CLI, Report .json
+  (`outdatedFiles`) and the MCP server's notes name each such file, the step its text is from and the steps that changed
+  it. SessionLens's own checks read the same older text, so look at the file before you act on a finding about it.
+
 ## 0.8.3
 
 ### Added
