@@ -139,6 +139,26 @@
         "category": "SessionLens"
       },
       {
+        "command": "sessionlens.chooseStorage",
+        "title": "%cmd.chooseStorage%",
+        "category": "SessionLens"
+      },
+      {
+        "command": "sessionlens.moveToStorage",
+        "title": "%cmd.moveToStorage%",
+        "category": "SessionLens"
+      },
+      {
+        "command": "sessionlens.bringBackStorage",
+        "title": "%cmd.bringBackStorage%",
+        "category": "SessionLens"
+      },
+      {
+        "command": "sessionlens.checkStorage",
+        "title": "%cmd.checkStorage%",
+        "category": "SessionLens"
+      },
+      {
         "command": "sessionlens.addToProject",
         "title": "%cmd.addToProject%",
         "category": "SessionLens"
@@ -323,6 +343,16 @@
           "markdownDescription": "%config.projectGroups%",
           "order": 6
         },
+        "sessionlens.storageFolders": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "scope": "machine",
+          "markdownDescription": "%config.storageFolders%",
+          "order": 6
+        },
         "sessionlens.tokenPrices": {
           "type": "object",
           "default": {},
@@ -428,6 +458,18 @@
           "when": "false"
         },
         {
+          "command": "sessionlens.moveToStorage",
+          "when": "false"
+        },
+        {
+          "command": "sessionlens.bringBackStorage",
+          "when": "false"
+        },
+        {
+          "command": "sessionlens.checkStorage",
+          "when": "false"
+        },
+        {
           "command": "sessionlens.renameGroup",
           "when": "false"
         },
@@ -520,6 +562,11 @@
           "command": "sessionlens.chooseProjects",
           "when": "view == sessionlensSessionsTree",
           "group": "2_projects@1"
+        },
+        {
+          "command": "sessionlens.chooseStorage",
+          "when": "view == sessionlensSessionsTree && sessionlens.projectScope",
+          "group": "2_projects@2"
         }
       ]
     }

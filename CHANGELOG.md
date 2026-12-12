@@ -14,6 +14,12 @@
   the Sessions list's title (settings `sessionlens.sessionsScope` and `sessionlens.projectGroups`). A group is a name and
   the projects you tick; the windows of its projects show each other's sessions. **All projects** is how it was before.
 
+- **A project's sessions can be kept in a folder of their own.** **Storage folder…** in the same menu (setting
+  `sessionlens.storageFolders`), for one project or its whole group: another disk, an encrypted volume, a folder you can
+  delete with the project. It says how many sessions will move and moves them only when you agree; each is copied, read
+  back and compared before the old file is deleted. If the folder is not there, the list says so and nothing is saved
+  elsewhere instead. Sessions kept there also stay when the extension is uninstalled.
+
 - **The panel counts the project's sessions too.** The confirmed findings and the rules made of them, the effect of a
   moved rule, Generate skill, Export verdicts.json and the statistics of the sessions are of the project the window
   shows. A line says how many sessions are left out, with **Show all projects** next to it. The precision of the checks

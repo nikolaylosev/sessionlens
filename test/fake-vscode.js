@@ -45,6 +45,7 @@ function fakeVscode(opts = {}) {
       "sessionlens.sessionsGroupBy",
       "sessionlens.sessionsScope",
       "sessionlens.projectGroups",
+      "sessionlens.storageFolders",
     ],
   );
   class EventEmitter {
