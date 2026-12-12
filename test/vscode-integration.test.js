@@ -122,6 +122,7 @@ test("package.json: activation, views, commands and menus", async () => {
     .sort();
   // the dev log's menu is the status bar item's (0.1.141); its four commands are in the palette
   assert.deepEqual(hidden, [
+    "sessionlens.addToProject",
     "sessionlens.deleteGroup",
     "sessionlens.deleteSession",
     "sessionlens.devLogMenu",
@@ -140,7 +141,12 @@ test("package.json: activation, views, commands and menus", async () => {
   ]);
   // 0.1.124: a group of the person's own ("My groups"); the other groups have no menu
   assert.deepEqual(menu("sessionlensGroupCustom"), ["sessionlens.renameGroup", "sessionlens.deleteGroup"]);
-  assert.equal(ctx.length, 6);
+  // 0.8.5: only in a window with a folder open
+  assert.deepEqual(
+    ctx.filter((m) => m.command === "sessionlens.addToProject").map((m) => m.when),
+    ["view == sessionlensSessionsTree && viewItem == sessionlensSession && sessionlens.projectScope"],
+  );
+  assert.equal(ctx.length, 7);
   // 0.1.124: the buttons in the Sessions tree's title, in this order; Clear filter only while a filter is on
   assert.deepEqual(
     PKG.contributes.menus["view/title"].map((m) => [m.command, m.when, m.group]),
@@ -149,6 +155,9 @@ test("package.json: activation, views, commands and menus", async () => {
       ["sessionlens.clearSessionFilter", "view == sessionlensSessionsTree && sessionlens.sessionsFiltered", "navigation@2"],
       ["sessionlens.newGroup", "view == sessionlensSessionsTree", "navigation@3"],
       ["sessionlens.groupSessions", "view == sessionlensSessionsTree", "navigation@4"],
+      // 0.8.5: one of the two, with a folder open
+      ["sessionlens.showAllProjects", "view == sessionlensSessionsTree && sessionlens.projectScope == 'this'", "navigation@5"],
+      ["sessionlens.showThisProject", "view == sessionlensSessionsTree && sessionlens.projectScope == 'all'", "navigation@5"],
     ],
   );
   // in a checkout: .vscodeignore keeps package.nls.json in the package; in the unpacked .vsix it is not there, but the

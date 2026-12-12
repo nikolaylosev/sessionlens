@@ -1429,6 +1429,17 @@ ${en.raw}`).join("\n\n\n");
       setTimeout(() => $("#s-reset-settings-status").textContent = "", 2500);
     });
     $("#s-reset-all").addEventListener("click", async () => {
+      const at = await window.__slSessionScope();
+      if (at && at.elsewhere > 0) {
+        if (!await confirmDialog(T("s_reset_here_confirm", { p: at.project, n: at.here, m: at.elsewhere }))) return;
+        await sessionStore.clear();
+        Object.assign(state, { loaded: {}, revs: {}, gens: {}, current: null });
+        await loadIndex();
+        $("#s-reset-status").textContent = T("s_reset_here_done", { p: at.project });
+        setTimeout(() => $("#s-reset-status").textContent = "", 2e3);
+        renderList();
+        return;
+      }
       if (!await confirmDialog(T("s_reset_all_confirm"))) return;
       await sessionStore.clear();
       state.index = {};

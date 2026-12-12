@@ -428,13 +428,14 @@ function fakeSecretStorage({ failStore = false } = {}) {
 }
 
 // storageDir: the extension's globalStorageUri (sessions live in <storageDir>/sessions); a new temporary folder if not given
-function fakeContext({ globalState = {}, failStore = false, storageDir } = {}) {
+function fakeContext({ globalState = {}, workspaceState = {}, failStore = false, storageDir } = {}) {
   const dir = storageDir || fs.mkdtempSync(path.join(os.tmpdir(), "sl-global-"));
   return {
     subscriptions: [],
     globalStorageUri: { fsPath: dir, toString: () => "file://" + dir },
     extensionUri: { fsPath: path.join(__dirname, ".."), toString: () => "file://ext" },
     globalState: fakeMemento(globalState),
+    workspaceState: fakeMemento(workspaceState),
     secrets: fakeSecretStorage({ failStore }),
     // what VS Code builds from package.json: <publisher>.<name>
     extension: { id: `${PKG.publisher}.${PKG.name}`, packageJSON: PKG },

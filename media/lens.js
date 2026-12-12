@@ -6783,6 +6783,7 @@
       agent: origin.agent,
       project: origin.project,
       group: cleanGroup(s.group),
+      folder: cleanProject(s.folder), // the project it came in with, when the host knows one (0.8.5)
       checkStats,
       sourceStats,
       confirmed,

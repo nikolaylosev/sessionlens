@@ -693,6 +693,12 @@ function wireMessages(
         }
         // whether the person marked it reviewed or took that back, for the developer's log
         const was = dev.log ? host.store.list().find((m) => m.id === id) : null;
+        /* the project it came in with (0.8.5): a page does not know the folder, so a session new here gets the one open,
+           and a later save of it keeps the one it has */
+        if (!p.session.folder && id !== DEMO_ID) {
+          const folder = host.store.has(id) ? host.store.meta(id).folder : toHome(openFolders()[0] || "");
+          if (folder) p.session.folder = folder;
+        }
         const r = await host.store.put(p.session, { baseRev: p.baseRev, analyzedGen: p.analyzedGen });
         reply(r.ok ? { ok: true, rev: r.rev, meta: r.meta } : r);
         if (r.ok) {
@@ -723,14 +729,19 @@ function wireMessages(
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "session", sessionId: msg.payload.id, meta: null });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+      } else if (msg.type === "session:scope") {
+        await host.ready;
+        reply(sessionScope());
       } else if (msg.type === "session:clear") {
         await host.ready;
+        // what the window shows, as the question said: other projects' sessions stay (0.8.5; until then all went)
+        const going = visibleSessions();
         // the orchestrator's sessions are in their group (a person may move one out: then it keeps its last state)
         const gone = [];
-        for (const m of host.store.list().filter((x) => x.group === INBOX_GROUP)) gone.push(await host.store.get(m.id).catch(() => null));
-        const all = host.store.list().length;
-        await host.store.clear();
-        devWrite("clear", { sessions: all, fromOrchestrator: gone.length });
+        for (const m of going.filter((x) => x.group === INBOX_GROUP)) gone.push(await host.store.get(m.id).catch(() => null));
+        const kept = host.store.list().length - going.length;
+        for (const m of going) await host.store.delete(m.id);
+        devWrite("clear", { sessions: going.length, fromOrchestrator: gone.length, kept });
         for (const g of gone) if (g && g.session) writeInboxResult(g.session, false, "deleted");
         reply({ ok: true });
         if (diag.sub) scheduleDiagnostics(0);
@@ -1293,6 +1304,79 @@ function projectLabel(items) {
     home = cursorProjectSlug(os.homedir()) + "-";
   return slug.startsWith(home) ? "~/" + slug.slice(home.length) : slug;
 }
+/* 0.8.5: a window shows the sessions of the project open in it (the owner's decision of 12 Dec 2026: every window showed
+   the sessions of all of them, and a deletion of all took the others' too). A session is of the project its agent worked
+   in (project), and of the one it came in with (folder: the folder of the orchestrator's server, or the one open in the
+   window where the person imported it, or put it with Add to this project). Of the open folder is a path that is it,
+   lies in it (a worktree, a package), or is around it (the window has a part of the project open), but not the home
+   folder or one above it, which are around everything. A Cursor transcript names its folder as a slug: that folder only.
+   With no folder open, or after Show all projects (kept for the workspace), every session is shown, as before. */
+let allProjects = false;
+const ALL_PROJECTS_KEY = "sessionlens.allProjects";
+const openFolders = () => (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
+const projectScope = () => (openFolders().length ? (allProjects ? "all" : "this") : "");
+const fromHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
+// the way back, for what is kept: no name of the person's in a session's file
+const toHome = (p) => (p && V.isInside(os.homedir(), p) ? "~" + p.slice(os.homedir().length) : p);
+function pathIsHere(p) {
+  const abs = fromHome(p);
+  const open = openFolders();
+  if (!path.isAbsolute(abs)) return open.some((f) => cursorProjectSlug(f) === p);
+  // a path inside a folder: V.isInside; the folder itself counts too
+  const within = (root, x) => V.isInside(root, path.join(x, "x"));
+  return open.some((f) => within(f, abs) || (within(abs, f) && !within(abs, os.homedir())));
+}
+// true: of the project open here; false: of another one; null: nothing says whose it is (pasted text, a claude.ai export)
+function isHere(m) {
+  if (m.id === DEMO_ID) return true;
+  const of = [m.folder, m.project].filter((p) => typeof p === "string" && p);
+  return of.length ? of.some(pathIsHere) : null;
+}
+// the sessions this window shows: its project's and nobody's
+function visibleSessions() {
+  const list = host.storeOpen ? host.store.list() : [];
+  return projectScope() === "this" ? list.filter((m) => isHere(m) !== false) : list;
+}
+function projectName() {
+  const open = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file");
+  return open.length > 1 ? t("{0} folders", open.length) : open.length ? open[0].name || path.basename(open[0].uri.fsPath) : "";
+}
+// what the panel says before it deletes: the project, the sessions shown, the others'
+function sessionScope() {
+  const here = visibleSessions().length;
+  return { scope: projectScope(), project: projectName(), here, elsewhere: (host.storeOpen ? host.store.list().length : 0) - here };
+}
+async function setAllProjects(on) {
+  allProjects = !!on;
+  showScope();
+  try {
+    if (sessionsTreeProvider) await sessionsTreeProvider.context.workspaceState.update(ALL_PROJECTS_KEY, allProjects || undefined);
+  } catch (e) {
+    host.log("could not keep the choice of projects: " + String((e && e.message) || e));
+  }
+}
+let scopeShown = ""; // an unset key is "", as with no folder open
+function showScope() {
+  if (projectScope() !== scopeShown) setContextKey("sessionlens.projectScope", (scopeShown = projectScope())); // the button in the tree's title
+  if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+}
+/* Add to this project, from a session's menu: for one that ran in a folder nothing ties to the project (a worktree in a
+   temporary folder), or in none. */
+async function addToProject(arg, selected) {
+  await host.ready;
+  if (!host.storeOpen) return;
+  const ids = sessionIdsOf(arg, selected).filter((x) => host.store.has(x));
+  const [folder] = openFolders();
+  if (!ids.length || !folder) return;
+  const n = await changeSessions(ids, "project", (s) => {
+    if (isHere({ id: s.id, folder: s.folder, project: (host.store.meta(s.id) || {}).project })) return false;
+    s.folder = toHome(folder);
+    return true;
+  });
+  const name = projectName();
+  vscode.window.showInformationMessage(n ? t('SessionLens: {0} added to "{1}"', counted(n, "session"), name) : t('SessionLens: already in "{0}"', name));
+}
+
 /* → [{ key, label, items }] in the order shown; list is store.list() (newest import first). By date, a group lists its
    sessions by sessionTime, newest first, so a transcript imported today that ran last week sits with that week's. */
 function groupSessions(list, by, now) {
@@ -1381,26 +1465,34 @@ function groupNames(list) {
   for (const g of [...list.map((m) => m.group).filter(Boolean), ...keptGroups()]) if (!out.has(g.toLowerCase())) out.set(g.toLowerCase(), g);
   return [...out.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
-/* Writes the group of each session (one by one, with its rev, as Rename from the tree does): a tab that has the session
-   open gets a conflict at its next save, reads it again and keeps the group. → how many sessions changed. */
+/* Writes the group of each session. → how many sessions changed. */
 async function setSessionGroups(ids, group) {
   const g = Lens.cleanGroup(group);
   // the group they go to and the ones they leave stay groups, empty or not (0.1.127)
   keepGroups([g, ...ids.map((id) => (host.store.has(id) ? host.store.meta(id).group || "" : ""))]);
+  return changeSessions(ids, "group", (s) => {
+    if (Lens.cleanGroup(s.group) === g) return false;
+    if (g) s.group = g;
+    else delete s.group;
+    return true;
+  });
+}
+/* Changes each session in the store (one by one, with its rev, as Rename from the tree does): a tab that has the session
+   open gets a conflict at its next save, reads it again and keeps the change. change(session) → false: as it should be.
+   → how many sessions changed. */
+async function changeSessions(ids, what, change) {
   let changed = 0;
   for (const id of ids) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const r = await host.store.get(id);
-      if (!r || Lens.cleanGroup(r.session.group) === g) break;
-      if (g) r.session.group = g;
-      else delete r.session.group;
+      if (!r || !change(r.session)) break;
       const w = await host.store.put(r.session, { baseRev: r.rev });
       if (w.ok) {
         changed++;
         broadcastRefresh(null, { scope: "session", sessionId: id, meta: w.meta });
         break;
       }
-      if (attempt === 2) host.log(`group of ${String(id).slice(0, 60)}: the session kept changing, not moved`);
+      if (attempt === 2) host.log(`${what} of ${String(id).slice(0, 60)}: the session kept changing, not moved`);
     }
   }
   if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -1445,6 +1537,7 @@ function setSessionFilter(next) {
 // click back in the sidebar repeats the same "focus, then click" pattern. A TreeView is native
 // VS Code UI, not embedded content, so its items open on the first real click every time.
 let sessionsTreeProvider = null;
+const LOOSE = "\nloose"; // the key of the group of sessions with no project: no profile, verdict or agent is named so
 class SessionsTreeProvider {
   constructor(context) {
     this.context = context;
@@ -1462,19 +1555,51 @@ class SessionsTreeProvider {
   async getChildren(element) {
     if (element) return (element.sessions || []).map((s) => this.toItem(s));
     await host.ready;
-    const list = host.storeOpen ? host.store.list() : [];
-    if (!list.length) return []; // package.json's viewsWelcome (text + Import button) shows instead
+    const all = host.storeOpen ? host.store.list() : [];
+    if (!all.length) return []; // package.json's viewsWelcome (text + Import button) shows instead
+    const list = visibleSessions();
     const by = sessionsGroupBy();
     groupsSeen = groupsMtime();
-    if (!filterActive()) return groupSessions(list, by, nowMs()).map((g) => this.toGroup(by, g));
-    const shown = list.filter((m) => matchesFilter(m, sessionFilter));
-    const rows = [this.toFilterRow(shown.length, list.length)];
-    if (!shown.length) {
-      const none = new vscode.TreeItem(t("No session matches the filter"), vscode.TreeItemCollapsibleState.None);
-      none.id = "filter\nnone";
-      rows.push(none);
+    const rows = all.length > list.length ? [this.toProjectRow(all.length - list.length)] : [];
+    const none = (id, text) => {
+      const item = new vscode.TreeItem(text, vscode.TreeItemCollapsibleState.None);
+      item.id = id;
+      return item;
+    };
+    if (!list.length) return rows.concat(none("project\nnone", t("No session of this project yet")));
+    const shown = filterActive() ? list.filter((m) => matchesFilter(m, sessionFilter)) : list;
+    if (filterActive()) rows.push(this.toFilterRow(shown.length, list.length));
+    if (!shown.length) rows.push(none("filter\nnone", t("No session matches the filter")));
+    return rows.concat(this.groupsOf(shown, by, all).map((g) => this.toGroup(by, g)));
+  }
+  /* The groups of the sessions shown. In a window that shows its project's, the sessions nothing ties to a project are
+     in a group of their own at the end (by project and in My groups they have their place), and a group of the person's
+     that only other projects' sessions are in is not shown as an empty one. */
+  groupsOf(shown, by, all) {
+    const mine = projectScope() === "this";
+    if (by === "custom" && mine) {
+      const seen = new Set(visibleSessions().map((m) => m.id));
+      const theirs = new Set(all.filter((m) => m.group && !seen.has(m.id)).map((m) => m.group));
+      return groupSessions(shown, by, nowMs()).filter((g) => g.items.length || !theirs.has(g.key));
     }
-    return rows.concat(groupSessions(shown, by, nowMs()).map((g) => this.toGroup(by, g)));
+    if (by === "project" || by === "custom" || !mine) return groupSessions(shown, by, nowMs());
+    const loose = shown.filter((m) => isHere(m) === null);
+    const groups = groupSessions(
+      shown.filter((m) => !loose.includes(m)),
+      by,
+      nowMs(),
+    );
+    return loose.length ? [...groups, { key: LOOSE, label: t("No project"), items: loose }] : groups;
+  }
+  toProjectRow(hidden) {
+    const item = new vscode.TreeItem(projectName(), vscode.TreeItemCollapsibleState.None);
+    item.id = "project\n"; // no session id has a control character (validate.js checkId)
+    item.description = t("{0} in other projects — Show all", hidden);
+    item.tooltip = t("This window shows the sessions of the project open in it. Click to show every session.");
+    item.iconPath = new vscode.ThemeIcon("root-folder");
+    item.command = { command: "sessionlens.showAllProjects", title: t("Show all projects") };
+    item.contextValue = "sessionlensProject";
+    return item;
   }
   toFilterRow(shown, total) {
     const item = new vscode.TreeItem(filterLabel(sessionFilter), vscode.TreeItemCollapsibleState.None);
@@ -1506,6 +1631,7 @@ class SessionsTreeProvider {
       item.tooltip = t("Make a group with + New group in the title, or right-click a session → Move to group…, then drag sessions onto it.");
       if (host.storeOpen && !groupNames(host.store.list()).length) item.description = t("{0} · make a group: + New group above", g.items.length);
     }
+    if (g.key === LOOSE) item.tooltip = t("Nothing says which project these are of. Right-click one → Add to this project.");
     if (by === "project" && g.key === "") item.tooltip = t("A text transcript or a claude.ai export names no folder.");
     if (by === "agent" && g.key === "")
       item.tooltip = t("Imported before SessionLens 0.1.124 from a transcript too long to keep. Import again in the session's tab tells the agent.");
@@ -1572,7 +1698,7 @@ async function runInSidebar(name) {
 
 async function openSessionPick(context) {
   await host.ready;
-  const list = host.storeOpen ? host.store.list() : [];
+  const list = visibleSessions();
   if (!list.length) {
     vscode.window.showInformationMessage(t("SessionLens: no sessions yet. Import a transcript first."));
     return;
@@ -1624,13 +1750,13 @@ async function pickGroupBy() {
    group: its sessions come ticked. The tree is grouped by "My groups" afterwards when it was not. */
 async function newGroup() {
   await host.ready;
-  const list = host.storeOpen ? host.store.list() : [];
+  const list = visibleSessions();
   if (!list.length) {
     vscode.window.showInformationMessage(t("SessionLens: no sessions yet. Import a transcript first."));
     return;
   }
   const name = await vscode.window.showInputBox({ title: t("SessionLens: new group"), prompt: t("Group name"), validateInput: checkGroupName });
-  const group = name === undefined ? "" : existingGroup(list, name);
+  const group = name === undefined ? "" : existingGroup(host.store.list(), name);
   if (!group) return;
   /** @type {Array<import("vscode").QuickPickItem & { id: string }>} */
   const items = list.map((m) => ({
@@ -1722,8 +1848,8 @@ async function renameGroup(arg) {
         );
   if (!to || to === from) return;
   await setSessionGroups(
-    host.store
-      .list()
+    // the sessions this window shows: the group's sessions of other projects stay where they are (0.8.5)
+    visibleSessions()
       .filter((m) => m.group === from)
       .map((m) => m.id),
     to,
@@ -1735,8 +1861,7 @@ async function deleteGroup(arg) {
   const name = groupOf(arg);
   if (!name) return;
   await host.ready;
-  const ids = host.store
-    .list()
+  const ids = visibleSessions() // not the other projects' sessions, which the person does not see (0.8.5)
     .filter((m) => m.group === name)
     .map((m) => m.id);
   const yes = t("Delete group");
@@ -2064,7 +2189,7 @@ function diagKey(d) {
 }
 async function countDiagnostics() {
   await host.ready;
-  const m = host.store.list().find((x) => x.id !== DEMO_ID);
+  const m = visibleSessions().find((x) => x.id !== DEMO_ID);
   if (!m) return null;
   const got = await host.store.get(m.id).catch(() => null);
   const s = got && got.session;
@@ -2545,14 +2670,7 @@ const OTHERS_MS = 30000;
 function wantsItem(item, age) {
   if (age >= OTHERS_MS) return true;
   const ran = item && typeof item.text === "string" ? Lens.transcriptOrigin(item.text, {}).project : "";
-  const of = [item && item.folder, ran]
-    .filter((p) => typeof p === "string" && p)
-    .map((p) => p.replace(/^~(?=[\\/]|$)/, os.homedir()))
-    .filter((p) => path.isAbsolute(p));
-  if (!of.length) return true;
-  const open = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
-  // the same folder, one inside the open one, or around it (the open folder is a part of the project)
-  return open.some((f) => of.some((p) => V.isInside(f, path.join(p, "x")) || V.isInside(p, f)));
+  return isHere({ folder: item && item.folder, project: ran }) !== false;
 }
 /* What another window wrote into the store since this one looked: its list is read again, so a session that window took
    is here too, and not only once this window comes into focus (0.8.5). */
@@ -2722,6 +2840,7 @@ function sessionFromInbox(item) {
     seg: null,
     importGen: Lens.IMPORT_GEN,
     group: INBOX_GROUP,
+    folder: typeof item.folder === "string" && path.isAbsolute(item.folder) ? toHome(item.folder) : undefined, // its project (0.8.5)
     inbox: { id: String(item.id || ""), created: String(item.created || "") },
     // the log's path, when the orchestrator gave one: Import again reads it again (0.1.147)
     source_file: typeof item.file === "string" && path.isAbsolute(item.file) ? item.file : undefined,
@@ -2856,6 +2975,10 @@ function activate(context) {
     vscode.workspace.registerTextDocumentContentProvider(PRESET_SCHEME, { provideTextDocumentContent: (uri) => presetProposed.get(uri.toString()) || "" }),
   );
   sessionsTreeProvider = new SessionsTreeProvider(context);
+  // the project's sessions or every one's: the choice of this workspace (0.8.5)
+  allProjects = !!(context.workspaceState && context.workspaceState.get(ALL_PROJECTS_KEY));
+  showScope();
+  if (vscode.workspace.onDidChangeWorkspaceFolders) context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(showScope));
   // a tree view, not only a data provider: sessions are dragged onto a group of "My groups" (0.1.124)
   context.subscriptions.push(
     vscode.window.createTreeView("sessionlensSessionsTree", {
@@ -2884,6 +3007,9 @@ function activate(context) {
     vscode.commands.registerCommand("sessionlens.renameGroup", (arg) => renameGroup(arg)),
     vscode.commands.registerCommand("sessionlens.deleteGroup", (arg) => deleteGroup(arg)),
     vscode.commands.registerCommand("sessionlens.filterSessions", () => pickSessionFilter()),
+    vscode.commands.registerCommand("sessionlens.showAllProjects", () => setAllProjects(true)),
+    vscode.commands.registerCommand("sessionlens.showThisProject", () => setAllProjects(false)),
+    vscode.commands.registerCommand("sessionlens.addToProject", (arg, selected) => addToProject(arg, selected)),
     vscode.commands.registerCommand("sessionlens.clearSessionFilter", () => setSessionFilter({ text: "", red: false, open: false })),
     vscode.commands.registerCommand("sessionlens.recordCursorRuns", () => recordCursorRuns(context)),
     vscode.commands.registerCommand("sessionlens.stopRecordingCursorRuns", () => stopRecordingCursorRuns()),

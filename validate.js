@@ -267,6 +267,7 @@ const VALIDATORS = {
   "session:put": checkSessionPut,
   "session:delete": (p) => checkId(p.id),
   "session:clear": none,
+  "session:scope": none,
   "panel:close": none,
   "tab:active": (p) => (TABS.includes(p.tab) ? null : "unknown tab"),
   // phase 6: the page finished starting (the host waits for it before sending a palette command to the sidebar)
