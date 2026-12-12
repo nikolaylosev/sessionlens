@@ -23,6 +23,11 @@
       fix_cause_only: "Edited {file} right after a failure (seq {seq}): the cause is named, but not whose error it is — product bug / test bug / spec defect",
       fix_cause_thinking:
         "Edited {file} right after a failure (seq {seq}): the cause appears only in the agent's reasoning, not in what it reported — product bug / test bug / spec defect",
+      // 0.8.4: the two causes a test is no fix for
+      fix_blamed_stand:
+        "Edited {file} right after a failure (seq {seq}) put down to the test environment: a change of the test does not repair it — repair the environment and run the test as it was",
+      fix_blamed_platform:
+        "Edited {file} right after a failure (seq {seq}) put down to a platform change, with no word on which requirement the test now matches or who accepted the new behavior",
       scope: "Edited {file}, which is not in the plan",
       churn: "{file}: {n} edits for one request — poking instead of understanding",
       sleep: "{file}: fixed delay (sleep) in a test",

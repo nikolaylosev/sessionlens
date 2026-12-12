@@ -23,6 +23,14 @@
   `expect(page…)` and methods named `expect_…`, `pytest.fail`, `self.fail`, `_assert_…`, and
   `else: raise Exception("must fail")`. On 2,151 real tests the findings went from 229 to 56.
 
+- **A failure put down to the test environment or to a platform change is a triage.** `fix_after_fail_without_triage`
+  knew three causes: the product, the test, the specification. An agent that wrote "the container was down" or "Kirby
+  4.9.8 changed the message" got "no triage" (high). Both are causes now, in English and Russian, and so are
+  "catalog defect" and "дефект спеки". Repairing the environment or the code after it is no finding. Changing the test
+  still is, medium: a test does not repair an environment, and after a platform change the agent has to say which
+  requirement the test now matches or who accepted the new behavior. "On the stand" or "not an environment issue"
+  blames nothing.
+
 ### Added
 - **The reports say which files they may not know.** The session's page, the PR report, the CLI, Report .json
   (`outdatedFiles`) and the MCP server's notes name each such file, the step its text is from and the steps that changed

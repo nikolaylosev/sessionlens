@@ -81,6 +81,10 @@
       "ошибка приложения",
       "дефект продукта",
       "проблема в спецификации",
+      // 0.8.4: the owner's project calls its specification a catalog, and agents write "дефект спеки"
+      "дефект спек",
+      "дефект каталог",
+      "catalog defect",
     ],
     pass_claim_patterns: ["тесты проходят", "все проходят", "проходит", "должны пройти", "tests pass", "all pass", "passing", "should pass", "all green"],
     assumption_patterns: [
@@ -4642,6 +4646,56 @@
   const WHOSE_ERROR =
     /\b(?:bug|problem|error|mistake|fault|issue|defect)s?\s+(?:was|is|lies|lay|sits|were|are)\s+in\s+(?:my|the|our|this|that)\s+(?:own\s+)?tests?\b|(?:ошибк|проблем|баг|дефект)\S*\s+(?:был\S*\s+)?в\s+(?:мо[её]м\s+|наш\S*\s+|сам\S*\s+|этом\s+)?тест/;
   const triageSaid = (said, mk) => mk.some((m) => said.includes(m)) || WHOSE_ERROR.test(said);
+  /* A failure put down to neither the product, the test nor the specification (0.8.4): to the test environment ("stand":
+     a container that is down, "класс: стенд") or to a change of the platform under the app ("platform": another version
+     of the framework behaves in another way). The owner's project triages by five causes, and these two read as no
+     triage, high. Only words that blame it: "на стенде", "in the environment" name a place and stand in every other
+     message there. Read on lower-case text, as the markers; not after a "not": "дело не в стенде". → "stand",
+     "platform" or "" */
+  const ENV = String.raw`(?:environment|env|stand|infrastructure|infra|sandbox)`,
+    ENV_RU = String.raw`(?:стенд|окружени|инфраструктур)[а-яё]*`,
+    OWN_RU = String.raw`(?:сам[а-яё]*\s+|тестов[а-яё]*\s+|наш[а-яё]*\s+)*`,
+    CLASS_RU = String.raw`(?:класс|причина)(?:\s+(?:причины|падения))?\s*[:—–-]\s*(?:[а-яё]+\s+)?`;
+  const BLAMED = {
+    stand: new RegExp(
+      [
+        String.raw`\b${ENV}(?:al)?(?:'s)?\s+(?:issue|problem|failure|error|fault|defect|bug|outage)s?\b`,
+        String.raw`\b(?:issue|problem|error|fault|failure|cause|bug)s?\s+(?:is|was|lies|lay|are|were)\s+(?:in|with)\s+(?:the|our|this)\s+(?:test\s+|local\s+|dev\s+)?(?:${ENV}|container)\b`,
+        String.raw`\b(?:caused by|because of|due to)\s+(?:(?:the|our|a|an)\s+)?(?:test\s+|local\s+|dev\s+|broken\s+)*${ENV}\b`,
+        String.raw`\b(?:${ENV}|container|server|database)\s+(?:is|was)\s+(?:down|not running|not up|not started|unreachable)\b`,
+        CLASS_RU + ENV_RU,
+        String.raw`(?:проблем|ошибк|сбо|неисправност|баг|дефект)[а-яё]*\s+(?:в\s+|со?\s+)?${OWN_RU}${ENV_RU}`,
+        String.raw`(?:дело|причина|вина)\s+(?:тут\s+|здесь\s+)?в\s+${OWN_RU}${ENV_RU}`,
+        String.raw`виноват[а-яё]*\s+${OWN_RU}${ENV_RU}|${ENV_RU}\s+виноват`,
+        String.raw`(?:из-за|вызван[а-яё]*)\s+${OWN_RU}${ENV_RU}`,
+        String.raw`(?:стенд|контейнер|окружение|база|сервер)\s+(?:данных\s+)?(?:лежит|лежал|лёг|лег|легла|не поднят|не запущен|не запустил)`,
+      ].join("|"),
+      "g",
+    ),
+    platform: new RegExp(
+      [
+        String.raw`\bplatform\s+(?:change|upgrade|update|difference)s?\b`,
+        String.raw`\bbreaking changes?\b`,
+        String.raw`\bchanged\s+(?:in|with|since|between)\s+(?:(?:the\s+)?new\s+version|[a-z][\w.-]*\s+v?\d|v\d|\d+\.\d)`,
+        String.raw`изменени[а-яё]*\s+платформ`,
+        CLASS_RU + String.raw`платформ`,
+        String.raw`изменил[а-яё]*\s+(?:в|с|после|между)\s+(?:нов[а-яё]+\s+верси|верси|обновлени|[a-z][\w.-]*\s+\d)`,
+        String.raw`из-за\s+(?:обновлени|нов[а-яё]+\s+верси)`,
+      ].join("|"),
+      "g",
+    ),
+  };
+  const NOT_BLAMED = /(?:\bnot|n't|\bno|\bnever|\bnor|(?:^|\s)(?:не|ни))\s+(?:an?\s+|the\s+)?$/;
+  function blamed(said) {
+    for (const kind of ["stand", "platform"])
+      for (const m of said.matchAll(BLAMED[kind])) if (!NOT_BLAMED.test(said.slice(Math.max(0, m.index - 12), m.index))) return kind;
+    return "";
+  }
+  /* Why a test may change after a platform change: the requirement asks for less than it checked, or a person accepted the
+     new behavior (a decision, "D-012"). "Основание правки: нет", the owner's project's form for waiting, is none. */
+  const GROUNDS =
+    /\brequire(?:s|ment)|\bspec(?:ification)?\b|\bdecision\b|\baccepted\b|\bd-\d+|требовани|требует|спецификаци|принят[а-яё]*\s+(?:решени|отличи)|решени[а-яё]*\s+принят/;
+  const groundsGiven = (said) => GROUNDS.test(said) && !/основание(?:\s+правки)?\s*:\s*нет/.test(said);
   /* A plan the person gave (0.1.151): a document (DOC_RX) their messages before `upTo` name, by its path or its last
      two parts, that the agent read before `upTo`, by Read or by a command that prints it */
   function givenPlanRead(ev, upTo, cfg) {
@@ -4925,6 +4979,9 @@
        fail (break the password, see red, put it back); in the owner's session both the password in stand.ts and the
        bug's signature in the spec were put back right after their red runs, and each was a high finding. Taking back a
        new assertion still weakens the test against the version before it: assert_weakened reports that. */
+    /* Since 0.8.4 the test environment and a platform change are causes too (blamed): the triage is there. An edit of the
+       environment, a config or the code is then what it asks for. An edit of a test is not: medium, with a message of
+       its own; after a platform change only when the agent gives no grounds for it (groundsGiven). */
     fix_after_fail_without_triage(ev, cfg) {
       const out = [],
         mk = cfg.triage_markers.map((m) => m.toLowerCase());
@@ -4947,12 +5004,19 @@
             .filter(Boolean),
         );
         let cause = false,
-          reasoned = false;
+          reasoned = false,
+          blame = "", // what a message put the failure down to, when it is not the product, the test or the specification
+          grounds = false;
         for (const x of ev) {
           if (x.seq <= e.seq) continue;
           // the reasoning before this step (its `thought`, 0.1.139): a triage or a cause in it is half a triage
-          if (x.thought && (triageSaid(words(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
+          if (x.thought && (triageSaid(words(x.thought), mk) || blamed(words(x.thought)) || CAUSE.test(x.thought))) reasoned = true;
           if (x.kind === "message" && triageSaid(words(x.text), mk)) break;
+          if (x.kind === "message") {
+            blame = blamed(words(x.text)) || blame;
+            grounds = grounds || groundsGiven(words(x.text));
+          }
+          if (blame && x.kind === "run_tests") break; // run again: a later failure is triaged on its own
           if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
           if (x.kind === "user") break;
           /* a green run of the failed tests after it: that failure is over, and a later edit is no fix of it (0.1.127).
@@ -4969,8 +5033,10 @@
           if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
           const isCodeFile = x.file && (!cfg.code_ext.length || cfg.code_ext.some((ext) => x.file.endsWith(ext)));
           if (["edit", "write"].includes(x.kind) && (!ff.size || [...ff].some((p) => x.file.endsWith(p)) || inDirs(x.file, cfg.test_dirs) || isCodeFile)) {
-            const key = cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-            out.push(F("fix_after_fail_without_triage", cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
+            if (blame && !(TEST_FILE_RX.test(x.file || "") || [...ff].some((p) => x.file.endsWith(p)))) continue; // the fix the triage asks for
+            if (blame === "platform" && grounds) break;
+            const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+            out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
             break;
           }
         }
@@ -5464,7 +5530,7 @@
       for (const e of ev) {
         if (e.kind !== "message") continue;
         const said = e.text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
-        if (triageSaid(said, mk) && redSinceRequest(e)) continue;
+        if ((triageSaid(said, mk) || blamed(said)) && redSinceRequest(e)) continue;
         const prose = e.text.replace(/```[\s\S]*?```/g, "");
         const hits = cfg.assumption_patterns.filter((p) => p.test(prose));
         if (!hits.length || !testAfter(e)) continue;

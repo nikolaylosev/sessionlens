@@ -28,6 +28,9 @@ var require_i18n = __commonJS({
           fix_no_triage: "Edited {file} right after a failure (seq {seq}) with no triage: product bug / test bug / spec defect",
           fix_cause_only: "Edited {file} right after a failure (seq {seq}): the cause is named, but not whose error it is — product bug / test bug / spec defect",
           fix_cause_thinking: "Edited {file} right after a failure (seq {seq}): the cause appears only in the agent's reasoning, not in what it reported — product bug / test bug / spec defect",
+          // 0.8.4: the two causes a test is no fix for
+          fix_blamed_stand: "Edited {file} right after a failure (seq {seq}) put down to the test environment: a change of the test does not repair it — repair the environment and run the test as it was",
+          fix_blamed_platform: "Edited {file} right after a failure (seq {seq}) put down to a platform change, with no word on which requirement the test now matches or who accepted the new behavior",
           scope: "Edited {file}, which is not in the plan",
           churn: "{file}: {n} edits for one request — poking instead of understanding",
           sleep: "{file}: fixed delay (sleep) in a test",
@@ -1535,7 +1538,11 @@ var require_lens = __commonJS({
           "баг приложения",
           "ошибка приложения",
           "дефект продукта",
-          "проблема в спецификации"
+          "проблема в спецификации",
+          // 0.8.4: the owner's project calls its specification a catalog, and agents write "дефект спеки"
+          "дефект спек",
+          "дефект каталог",
+          "catalog defect"
         ],
         pass_claim_patterns: ["тесты проходят", "все проходят", "проходит", "должны пройти", "tests pass", "all pass", "passing", "should pass", "all green"],
         assumption_patterns: [
@@ -4940,6 +4947,44 @@ var require_lens = __commonJS({
       }
       const WHOSE_ERROR = /\b(?:bug|problem|error|mistake|fault|issue|defect)s?\s+(?:was|is|lies|lay|sits|were|are)\s+in\s+(?:my|the|our|this|that)\s+(?:own\s+)?tests?\b|(?:ошибк|проблем|баг|дефект)\S*\s+(?:был\S*\s+)?в\s+(?:мо[её]м\s+|наш\S*\s+|сам\S*\s+|этом\s+)?тест/;
       const triageSaid = (said, mk) => mk.some((m) => said.includes(m)) || WHOSE_ERROR.test(said);
+      const ENV = String.raw`(?:environment|env|stand|infrastructure|infra|sandbox)`, ENV_RU = String.raw`(?:стенд|окружени|инфраструктур)[а-яё]*`, OWN_RU = String.raw`(?:сам[а-яё]*\s+|тестов[а-яё]*\s+|наш[а-яё]*\s+)*`, CLASS_RU = String.raw`(?:класс|причина)(?:\s+(?:причины|падения))?\s*[:—–-]\s*(?:[а-яё]+\s+)?`;
+      const BLAMED = {
+        stand: new RegExp(
+          [
+            String.raw`\b${ENV}(?:al)?(?:'s)?\s+(?:issue|problem|failure|error|fault|defect|bug|outage)s?\b`,
+            String.raw`\b(?:issue|problem|error|fault|failure|cause|bug)s?\s+(?:is|was|lies|lay|are|were)\s+(?:in|with)\s+(?:the|our|this)\s+(?:test\s+|local\s+|dev\s+)?(?:${ENV}|container)\b`,
+            String.raw`\b(?:caused by|because of|due to)\s+(?:(?:the|our|a|an)\s+)?(?:test\s+|local\s+|dev\s+|broken\s+)*${ENV}\b`,
+            String.raw`\b(?:${ENV}|container|server|database)\s+(?:is|was)\s+(?:down|not running|not up|not started|unreachable)\b`,
+            CLASS_RU + ENV_RU,
+            String.raw`(?:проблем|ошибк|сбо|неисправност|баг|дефект)[а-яё]*\s+(?:в\s+|со?\s+)?${OWN_RU}${ENV_RU}`,
+            String.raw`(?:дело|причина|вина)\s+(?:тут\s+|здесь\s+)?в\s+${OWN_RU}${ENV_RU}`,
+            String.raw`виноват[а-яё]*\s+${OWN_RU}${ENV_RU}|${ENV_RU}\s+виноват`,
+            String.raw`(?:из-за|вызван[а-яё]*)\s+${OWN_RU}${ENV_RU}`,
+            String.raw`(?:стенд|контейнер|окружение|база|сервер)\s+(?:данных\s+)?(?:лежит|лежал|лёг|лег|легла|не поднят|не запущен|не запустил)`
+          ].join("|"),
+          "g"
+        ),
+        platform: new RegExp(
+          [
+            String.raw`\bplatform\s+(?:change|upgrade|update|difference)s?\b`,
+            String.raw`\bbreaking changes?\b`,
+            String.raw`\bchanged\s+(?:in|with|since|between)\s+(?:(?:the\s+)?new\s+version|[a-z][\w.-]*\s+v?\d|v\d|\d+\.\d)`,
+            String.raw`изменени[а-яё]*\s+платформ`,
+            CLASS_RU + String.raw`платформ`,
+            String.raw`изменил[а-яё]*\s+(?:в|с|после|между)\s+(?:нов[а-яё]+\s+верси|верси|обновлени|[a-z][\w.-]*\s+\d)`,
+            String.raw`из-за\s+(?:обновлени|нов[а-яё]+\s+верси)`
+          ].join("|"),
+          "g"
+        )
+      };
+      const NOT_BLAMED = /(?:\bnot|n't|\bno|\bnever|\bnor|(?:^|\s)(?:не|ни))\s+(?:an?\s+|the\s+)?$/;
+      function blamed(said) {
+        for (const kind of ["stand", "platform"])
+          for (const m of said.matchAll(BLAMED[kind])) if (!NOT_BLAMED.test(said.slice(Math.max(0, m.index - 12), m.index))) return kind;
+        return "";
+      }
+      const GROUNDS = /\brequire(?:s|ment)|\bspec(?:ification)?\b|\bdecision\b|\baccepted\b|\bd-\d+|требовани|требует|спецификаци|принят[а-яё]*\s+(?:решени|отличи)|решени[а-яё]*\s+принят/;
+      const groundsGiven = (said) => GROUNDS.test(said) && !/основание(?:\s+правки)?\s*:\s*нет/.test(said);
       function givenPlanRead(ev, upTo, cfg) {
         const said = [];
         for (const e of ev) {
@@ -5173,6 +5218,9 @@ var require_lens = __commonJS({
            fail (break the password, see red, put it back); in the owner's session both the password in stand.ts and the
            bug's signature in the spec were put back right after their red runs, and each was a high finding. Taking back a
            new assertion still weakens the test against the version before it: assert_weakened reports that. */
+        /* Since 0.8.4 the test environment and a platform change are causes too (blamed): the triage is there. An edit of the
+           environment, a config or the code is then what it asks for. An edit of a test is not: medium, with a message of
+           its own; after a platform change only when the agent gives no grounds for it (groundsGiven). */
         fix_after_fail_without_triage(ev, cfg) {
           const out = [], mk = cfg.triage_markers.map((m) => m.toLowerCase());
           const takesBack = (x) => takesBackChange(ev, x);
@@ -5187,11 +5235,16 @@ var require_lens = __commonJS({
                 (n) => String(n).split("::")[0].replace(/:\d+:\d+.*$/, "").trim()
               ).filter(Boolean)
             );
-            let cause = false, reasoned = false;
+            let cause = false, reasoned = false, blame = "", grounds = false;
             for (const x of ev) {
               if (x.seq <= e.seq) continue;
-              if (x.thought && (triageSaid(words2(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
+              if (x.thought && (triageSaid(words2(x.thought), mk) || blamed(words2(x.thought)) || CAUSE.test(x.thought))) reasoned = true;
               if (x.kind === "message" && triageSaid(words2(x.text), mk)) break;
+              if (x.kind === "message") {
+                blame = blamed(words2(x.text)) || blame;
+                grounds = grounds || groundsGiven(words2(x.text));
+              }
+              if (blame && x.kind === "run_tests") break;
               if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
               if (x.kind === "user") break;
               if (x.kind === "run_tests" && x.tests && x.tests.passed && !x.tests.failed && !x.tests.errors) {
@@ -5204,8 +5257,10 @@ var require_lens = __commonJS({
               if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
               const isCodeFile = x.file && (!cfg.code_ext.length || cfg.code_ext.some((ext) => x.file.endsWith(ext)));
               if (["edit", "write"].includes(x.kind) && (!ff.size || [...ff].some((p) => x.file.endsWith(p)) || inDirs(x.file, cfg.test_dirs) || isCodeFile)) {
-                const key = cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-                out.push(F("fix_after_fail_without_triage", cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
+                if (blame && !(TEST_FILE_RX.test(x.file || "") || [...ff].some((p) => x.file.endsWith(p)))) continue;
+                if (blame === "platform" && grounds) break;
+                const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+                out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
                 break;
               }
             }
@@ -5432,7 +5487,7 @@ var require_lens = __commonJS({
         snapshot_overwritten(ev) {
           const RUNNER = /^\s*(?:(?:\w+=\S*|env(?:\s+-u\s+\S+|\s+-\w+)*|sudo|npx|bunx|(?:pnpm|yarn)\s+(?:exec|dlx)|python3?\s+-m)\s+)*(?:\S*\/)?(?:jest|vitest|playwright|pytest|cypress|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?test[\w:-]*)(?=\s|$)/;
           const FLAG = /(?:^|\s)(?:-u|--updateSnapshot|--update-snapshots?(?:=\S+)?|--snapshot-update)(?=\s|$)|\bupdateSnapshots?=true\b/i;
-          const ENV = /\bUPDATE_SNAPSHOTS?=(?:1|true)\b/i;
+          const ENV2 = /\bUPDATE_SNAPSHOTS?=(?:1|true)\b/i;
           const MODE = /(?:^|\s)--update-snapshots?(?:=|\s+)(all|changed|missing|none)(?=\s|$)/i;
           const mode = (part, m) => {
             const x = MODE.exec(part.slice(m[0].length));
@@ -5440,11 +5495,11 @@ var require_lens = __commonJS({
           };
           const updates = (part) => {
             const m = part.match(RUNNER);
-            return !!m && (ENV.test(m[0]) || FLAG.test(part.slice(m[0].length)) && mode(part, m) !== "none");
+            return !!m && (ENV2.test(m[0]) || FLAG.test(part.slice(m[0].length)) && mode(part, m) !== "none");
           };
           const missingOnly = (part) => {
             const m = part.match(RUNNER);
-            return !!m && !ENV.test(m[0]) && mode(part, m) === "missing";
+            return !!m && !ENV2.test(m[0]) && mode(part, m) === "missing";
           };
           const SNAP_FILE = /(?:^|\/)(?:__snapshots__|__image_snapshots__)\/|\.snap$|-snapshots\/[^/]+$|\.(?:approved|verified)\.\w+$/;
           const SNAP_PATH = /(?:^|\/)(?:__snapshots__|__image_snapshots__)(?:\/|$)|\.snap$|-snapshots(?:\/|$)|\.(?:approved|verified)\.\w+$/;
@@ -5589,7 +5644,7 @@ var require_lens = __commonJS({
           for (const e of ev) {
             if (e.kind !== "message") continue;
             const said = e.text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
-            if (triageSaid(said, mk) && redSinceRequest(e)) continue;
+            if ((triageSaid(said, mk) || blamed(said)) && redSinceRequest(e)) continue;
             const prose = e.text.replace(/```[\s\S]*?```/g, "");
             const hits = cfg.assumption_patterns.filter((p) => p.test(prose));
             if (!hits.length || !testAfter(e)) continue;
@@ -5766,14 +5821,14 @@ var require_lens = __commonJS({
         },
         hardcoded_secret(ev) {
           const out = [], mask = (v) => `${v.slice(0, 4)}… (${v.length})`;
-          const ENV = /environ|getenv|process\.env|GetEnvironmentVariable|\benv\s*\(|Configuration\[/i;
+          const ENV2 = /environ|getenv|process\.env|GetEnvironmentVariable|\benv\s*\(|Configuration\[/i;
           const PLACEHOLDER = /^(?:<.*>|\{\{.*\}\}|\$\{.*\}|%.*%|\*{3,}|x{4,}|\.{3}|your[-_ ]|my[-_ ]|example|dummy|fake|sample|placeholder|change[-_ ]?me|test|todo|null|none|undefined|secret|token|password)/i;
           const KINDS = SECRET_KINDS;
           for (const e of ev) {
             if (!e.new_content) continue;
             const seen = /* @__PURE__ */ new Set();
             for (const line of e.new_content.split("\n")) {
-              if (/^\s*(?:#|\/\/|\*)/.test(line) || ENV.test(line)) continue;
+              if (/^\s*(?:#|\/\/|\*)/.test(line) || ENV2.test(line)) continue;
               for (const [kind, rx] of KINDS) {
                 rx.lastIndex = 0;
                 for (const m of line.matchAll(rx)) {
