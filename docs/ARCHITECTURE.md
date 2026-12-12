@@ -154,6 +154,7 @@ media/                everything the webview loads (also required by Node tests)
                       keeps sessions (claudeProjectRoots: CLAUDE_CONFIG_DIR, ~/.claude, ~/.claude-<name>); Node only, shared
                       by the host and the CLI
   claude-outputs.js   the command outputs Claude Code saved to files (tool-results/); Node only, host and CLI
+  claude-files.js     the files a command left in a text the log does not show, from the project's folder; Node only, host, CLI and hook
   inbox.js            exp/mcp: ~/.sessionlens/inbox/ (sessions sessionlens mcp hands to the panel, taken by a rename)
                       and ~/.sessionlens/verdicts/<editor>.json (the verdicts' counts), inbox/results/<id>.json
                       (what became of a session, for get_report), inbox/suggest/<id>.json (the orchestrator's
@@ -594,6 +595,17 @@ flowchart TD
   `perl -i`, `>>`, `tee`, `cp`, `mv`, `git checkout`/`restore` with paths, and what a Python or Node script writes,
   `scriptWriteTargets`) it finds the files a later command changed after the last text the session has. `outdatedFiles()`
   gives them to the reports (`s.outdated`), and `LensAI` marks them in the review's prompt.
+  **Their text from the disk** (since 0.8.4): when a log is imported from a file, the host, the CLI, the MCP server and
+  the Claude Code plugin's hook read such a file, and one known only by an edit's lines, from the project
+  (`withFiles()` in `media/claude-files.js`). `Lens.finalWanted` gives each with the calls that may have written it last
+  (its last write or edit, the later commands that name it) and the time each ran. The file is read only when its
+  modification time lies within one of them: in the owner's sessions 179 of 266 files had last been changed by a git
+  checkout, merge or rebase, so the end of the session was no limit. Not for a command that also moves the working copy
+  to other commits (`MOVES_HEAD`). Only inside the open folders (the CLI's and the MCP server's `cwd`), links resolved,
+  at most 200 KB each and 2 MB in all. Each is a line `{"type":"sessionlens-file",toolUseId,path,text}`
+  (`Lens.joinFiles`). With the text before it known, it is an edit after that command (`at_end`), as one of
+  `bashEditDiff`. Otherwise, or after a git pull or checkout in between, it is `text_at_end` of the file's last step:
+  the model's review and the suggestions read it, the checks do not, since what of it the agent wrote is not known.
   Since 0.1.140 a file the command changed before it ran its tests is an `edit` step **before** the run
   (`changedBeforeRun`): its name comes before the first part of the command that runs tests (`f=a.spec.ts && perl -pi
   … $f && npx playwright test`), or the command does not name it and a folder of it comes before the run (`npx

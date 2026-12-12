@@ -10,6 +10,13 @@
   changed it. Files the session deleted and the agent's scripts in a temporary folder are left out, a file known only
   by the lines of an edit says so, and a moved file has its new name.
 
+- **Those files are read from the disk when the session just ended.** When a Claude Code log is imported, SessionLens
+  reads such a file from the project as the agent left it, so the review and the checks see its real text. Only a file
+  the agent itself wrote in that session, in the folder that is open (for the CLI and the MCP server, the folder they
+  run in), and only when the file was last changed while the agent's own write or the command that names it ran. If it
+  changed later, or the command also switched branches, pulled or stashed, the file stays marked as not known. Import a
+  session right after the agent stops, before anything else touches the files.
+
 ### Added
 - **The reports say which files they may not know.** The session's page, the PR report, the CLI, Report .json
   (`outdatedFiles`) and the MCP server's notes name each such file, the step its text is from and the steps that changed

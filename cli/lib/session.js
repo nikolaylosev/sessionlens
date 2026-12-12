@@ -6,9 +6,10 @@
    ciContext(hasSpec): the checks --ci and the MCP server set aside as context.
    reviewText(text, o) → { s, subagents, noToolCalls, text } or { reason } when the text cannot be reviewed; text: the
    log with its subagents and saved outputs joined in, as the panel would import it.
-   o: { file, label, name, cfg, spec, task, overrides, calibStats, warn }. name: the session's; without it, a
+   o: { file, label, name, cfg, spec, task, overrides, calibStats, warn, cwd }. name: the session's; without it, a
    subagent's description (subagentMeta) or the log's file name. file: the log's absolute path, for the files next
-   to it (none for a text that came without a file); label: how the reasons and warnings name the log; warn(msg): a
+   to it (none for a text that came without a file); cwd: the folder whose files may be read as the session left them
+   (media/claude-files.js; none without it); label: how the reasons and warnings name the log; warn(msg): a
    note about the review that does not stop it (subagents missing, no tool calls). */
 const fs = require("fs");
 const os = require("os");
@@ -21,6 +22,7 @@ I18N.set("en"); // the UI is English only (0.1.110)
 const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
 const { claudeSubagents, subagentMeta } = require(path.join(MEDIA, "claude-subagents.js"));
 const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
+const { withFiles } = require(path.join(MEDIA, "claude-files.js"));
 
 /* In CI nobody can approve a plan, and nobody can be asked for a specification: these describe where the session ran,
    not how the agent worked. With --spec, no_spec is a finding again: it then says the file has no requirements. The
@@ -38,8 +40,14 @@ function reviewText(raw, o) {
   const joined = subagents.length ? Lens.joinSubagents(raw, subagents) : raw;
   // and the whole of a document's output Claude Code saved to <session>/tool-results/ (0.1.142)
   const outputs = o.file ? claudeOutputs(o.file, Lens.persistedWanted(joined)) : [];
-  const text = outputs.length ? Lens.joinOutputs(joined, outputs) : joined;
-  const res = Lens.importAny(text, o.cfg, {});
+  let text = outputs.length ? Lens.joinOutputs(joined, outputs) : joined;
+  let res = Lens.importAny(text, o.cfg, {});
+  // and the files a command left in a text the log does not show, from the folder the CLI runs in (0.8.4)
+  const left = o.file && o.cwd ? withFiles(text, [o.cwd], res) : { text, files: 0 };
+  if (left.files) {
+    text = left.text;
+    res = Lens.importAny(text, o.cfg, {});
+  }
   const convs = Array.isArray(res) && res.length && res[0].events ? res : [{ events: res }];
   if (convs.length > 1) return { reason: `${log} holds ${convs.length} conversations; give the CLI one session per file` };
   const events = convs[0].events || [];

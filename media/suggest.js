@@ -202,17 +202,22 @@ Every finding in the list gets an entry, in the same order.`;
     const events = (s && s.events) || [];
     const full = events.filter((e) => e.file && e.new_content != null && !e.fragment_only);
     const sameFile = (/** @type {string} */ a, /** @type {string} */ b) => a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
-    const finalOf = (/** @type {string} */ f) => [...full].reverse().find((e) => sameFile(e.file, f));
+    // a file's text at the end may be read from the disk (text_at_end, 0.8.4), also of one known by an edit's lines only
+    const last = events.filter((e) => e.file && e.new_content != null && (!e.fragment_only || e.text_at_end != null));
+    const finalOf = (/** @type {string} */ f) => [...last].reverse().find((e) => sameFile(e.file, f));
     const versionAt = (/** @type {string} */ f, /** @type {number} */ seq) => [...full].reverse().find((e) => sameFile(e.file, f) && e.seq <= seq);
     const versions = new Map();
-    const add = (/** @type {any} */ e, /** @type {boolean} */ atStep) =>
-      e && !versions.has(e.file + "@" + e.seq) && versions.set(e.file + "@" + e.seq, { e, atStep });
+    const add = (/** @type {any} */ e, /** @type {boolean} */ atStep) => {
+      if (!e) return;
+      const key = e.file + "@" + e.seq + (!atStep && e.text_at_end != null ? " at the end" : "");
+      if (!versions.has(key)) versions.set(key, { e, atStep });
+    };
     for (const f of findings || [])
       for (const p of String(f.message || "").match(PATH) || []) {
         if (f.seq >= 0) add(versionAt(p, f.seq), true);
         add(finalOf(p), false);
       }
-    for (const f of new Set(full.map((e) => e.file))) add(finalOf(f), false);
+    for (const f of new Set(last.map((e) => e.file))) add(finalOf(f), false);
     for (const v of versions.values()) if (finalOf(v.e.file) === v.e) v.atStep = false;
 
     /* whose a message is (0.1.148): a subagent's session has the main agent's prompt and its messages while the
@@ -293,7 +298,14 @@ Every finding in the list gets an entry, in the same order.`;
       return " (final version)";
     };
     const block = (/** @type {any} */ v) =>
-      [`### ${v.e.file} after step ${v.e.seq}${v.atStep ? "" : lastName(v.e)}`, "", "```" + fence(v.e.file), String(v.e.new_content), "```", ""].join("\n");
+      [
+        `### ${v.e.file} after step ${v.e.seq}${v.atStep ? "" : lastName(v.e)}`,
+        "",
+        "```" + fence(v.e.file),
+        String((!v.atStep && v.e.text_at_end) || v.e.new_content),
+        "```",
+        "",
+      ].join("\n");
     // the versions of a step go first when the text is too long, then the largest last versions
     let kept = [...versions.values()].sort((a, b) => a.e.file.localeCompare(b.e.file) || a.e.seq - b.e.seq);
     const fixed = head.join("\n").length + list.join("\n").length + 200;

@@ -823,7 +823,8 @@ These messages don't change the exit code, but the report is incomplete:
 - `N files were changed by a command whose result this log does not show` (0.8.4 and newer) is in the report, not on
   stderr: the findings may speak of an older text of the files it names. A subagent's log of Claude Code never holds what
   a command such as `sed -i` changed. The JSON report has them in `outdatedFiles`: the file, the step its text is from
-  (`known`) and the steps that changed it.
+  (`known`) and the steps that changed it. Run the CLI in the project's folder right after the session, and it reads
+  those files from there instead: only files the agent wrote, and only when they have not changed since.
 - `its tool calls are in a format SessionLens does not read` means that the review is based only on the messages. Check
   that the log was written in the right format, such as `stream-json` for Cursor.
 - `the model review did not run` means that the report has no model review, and it gives the reason, such as a missing key

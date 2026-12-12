@@ -310,6 +310,7 @@ function createServer(opts) {
       const notes = [];
       const r = reviewText(raw, {
         file,
+        cwd,
         label,
         name: str(a, "name") || (file ? undefined : "session"),
         cfg,
