@@ -10,6 +10,9 @@ const { runTests } = require("@vscode/test-electron");
 async function main() {
   const root = path.join(__dirname, "..");
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "sl-vscode-user-"));
+  // not the sessions waiting in the person's own inbox (~/.sessionlens), as for the unit tests (test/own-home.js)
+  fs.mkdirSync(path.join(userData, "User"), { recursive: true });
+  fs.writeFileSync(path.join(userData, "User", "settings.json"), JSON.stringify({ "sessionlens.orchestratorInbox": false }));
   try {
     await runTests({
       version: process.env.SL_VSCODE_VERSION || "stable",

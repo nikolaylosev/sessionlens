@@ -1,6 +1,7 @@
 "use strict";
 /* Just enough of the "vscode" module for extension.js to activate under node --test, plus a fake context
    (globalState, SecretStorage) and a fake webview that records what the host posts back. */
+require("./own-home"); // the extension reads the orchestrator's inbox and the agents' logs from the home folder
 const Module = require("module");
 const fs = require("fs");
 const os = require("os");

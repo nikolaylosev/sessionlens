@@ -126,9 +126,12 @@ test("by profile, verdict or agent; an agent the summary does not know is Unknow
   assert.deepEqual(await by("nonsense"), await by("date"), "a value the setting does not have: by date");
 });
 
-test("by project (0.1.127): where the files it wrote are, else where it started; a path and a Cursor folder name are one", async () => {
-  const os = require("os");
-  const home = os.homedir();
+test("by project (0.1.127): where the files it wrote are, else where it started; a path and a Cursor folder name are one", async (t) => {
+  // a home as people have it, which "~" stands for (Lens.homeless); it does not exist, and nothing is written to it
+  const home = process.platform === "win32" ? "C:\\Users\\sl-nobody" : "/Users/sl-nobody";
+  const { HOME, USERPROFILE } = process.env;
+  Object.assign(process.env, { HOME: home, USERPROFILE: home });
+  t.after(() => Object.assign(process.env, { HOME, USERPROFILE }));
   const write = (file) => ({ seq: 2, kind: "write", file, new_content: "x" });
   const sessions = [
     // started in a skill's folder, wrote its tests in ~/shop-tests: shop-tests

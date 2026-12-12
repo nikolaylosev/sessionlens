@@ -1,5 +1,6 @@
 "use strict";
 /* Loads the webview modules in Node the same way the webview sees them: as globals. */
+require("./own-home"); // first: nothing below sees the person's home folder
 const path = require("path");
 const M = (f) => path.join(__dirname, "..", "media", f);
 function load() {
