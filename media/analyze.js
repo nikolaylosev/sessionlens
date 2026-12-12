@@ -14,7 +14,7 @@
   const R = () => (typeof LensRules !== "undefined" ? LensRules : require("./rules.js"));
 
   /* s: a session ({ profile, events, spec, findings, verdicts, task }). It gets findings, coverage, specParsed,
-     suppressed, calibHidden, metrics, outdated (only when there are such files), task, lintNote / lintWhy / lintLog,
+     suppressed, calibHidden, metrics, outdated and unread (only when there are such files), task, lintNote / lintWhy / lintLog,
      and lintPending while a lint engine is still loading (not a final result). opts.settings: lint on or off and the
      engines' settings; opts.calibStats: verdict counts per check and source (Lens.calibrate); opts.overrides: the Rules
      tab's edits, as a rules.json gives them. */
@@ -55,6 +55,10 @@
     const outdated = lens.outdatedFiles(s.events, cfg);
     if (outdated.length) s.outdated = outdated;
     else delete s.outdated;
+    // and the code files of another stack, which this profile does not read (0.8.4)
+    const unread = lens.unreadFiles(s.events, cfg);
+    if (unread.length) s.unread = unread;
+    else delete s.unread;
     s.task = s.task || lens.taskId(s.events);
     return s;
   }

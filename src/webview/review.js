@@ -547,9 +547,9 @@ export function renderReview() {
         .replace(/^./, (c) => c.toUpperCase())
     : "";
   $("#lint-note").textContent = s.lintNote || "";
-  const outdated = LensReport.outdatedLine(s);
-  $("#outdated").hidden = !outdated;
-  $("#outdated").textContent = outdated;
+  const files = LensReport.fileNotes(s);
+  $("#outdated").hidden = !files.length;
+  $("#outdated").innerHTML = files.map((l) => `<div>${esc(l)}</div>`).join("");
   $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
   $("#mark-reviewed").classList.toggle("on", !!s.reviewed);
   $("#suppressed").textContent =

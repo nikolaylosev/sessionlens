@@ -329,6 +329,9 @@ var require_i18n = __commonJS({
           outdated_files: "{n} {n|file was|files were} changed by a command whose result this log does not show, so the findings may speak of an older text of {n|it|them}: {list}",
           outdated_file: "{f} (known as of step {k}, changed at {steps})",
           outdated_more: "and {n} more",
+          // the code files of another stack (0.8.4)
+          unread_files: "{n} code {n|file|files} of this session {n|was|were} not reviewed, as the profile {p} does not read {n|it|them}. To cover {n|it|them}, review the same log once more with another profile: {list}",
+          unread_group: "{p} for {list}",
           md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
           md_unc: ", untested: {list}",
           md_none: "none",
@@ -4837,10 +4840,10 @@ var require_lens = __commonJS({
         };
       }
       const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
-      function filesAtEnd(ev) {
+      function filesAtEnd(ev, all) {
         const out = /* @__PURE__ */ new Map();
         ev.forEach((e, i) => {
-          if (["write", "edit"].includes(e.kind) && e.file && e.new_content) {
+          if (["write", "edit"].includes(e.kind) && e.file && (e.new_content || all)) {
             for (const [k, f] of out) if (f.moved === e.file) out.delete(k);
             out.set(e.file, { file: e.file, last: e, changed: [], gone: null, moved: "" });
             return;
@@ -4872,6 +4875,20 @@ var require_lens = __commonJS({
         return [...out.values()];
       }
       const outdatedFiles = (ev, cfg) => filesAtEnd(ev).filter((f) => f.changed.length && !f.gone && isCode(f.file, cfg) && !SCRATCH_FILE.test(f.file)).map((f) => ({ file: f.moved || f.file, known: f.last.seq, steps: f.changed.map((e) => e.seq) }));
+      const READ_BY = { ".py": "qa-python", ".java": "qa-java", ".kt": "qa-java", ".cs": "qa-c#", ".go": "qa-api", ".robot": "qa-robot", ".resource": "qa-robot" };
+      for (const x of [".ts", ".tsx", ".js", ".mjs", ".cjs"]) READ_BY[x] = "qa-ts";
+      for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".php", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
+        READ_BY[x] = "qa-generic";
+      function unreadFiles(ev, cfg) {
+        const by = /* @__PURE__ */ new Map();
+        for (const f of filesAtEnd(ev, true)) {
+          const name = f.moved || f.file;
+          const reader = READ_BY[(/\.\w+$/.exec(name) || [""])[0].toLowerCase()];
+          if (!reader || f.gone || isCode(name, cfg) || SCRATCH_FILE.test(name)) continue;
+          by.set(reader, [...by.get(reader) || [], name]);
+        }
+        return [...by].map(([profile2, files]) => ({ profile: profile2, files })).sort((a, b) => b.files.length - a.files.length);
+      }
       function temporaryLives(ev, cfg) {
         const versions = codeVersions(ev, cfg);
         const out = [];
@@ -6590,6 +6607,7 @@ var require_lens = __commonJS({
         formatterOnly,
         filesAtEnd,
         outdatedFiles,
+        unreadFiles,
         SCRATCH_FILE,
         shellDocRead,
         joinSubagents,
@@ -8519,6 +8537,9 @@ var require_analyze = __commonJS({
         const outdated = lens.outdatedFiles(s.events, cfg);
         if (outdated.length) s.outdated = outdated;
         else delete s.outdated;
+        const unread = lens.unreadFiles(s.events, cfg);
+        if (unread.length) s.unread = unread;
+        else delete s.unread;
         s.task = s.task || lens.taskId(s.events);
         return s;
       }
