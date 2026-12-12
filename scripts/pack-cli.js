@@ -28,6 +28,7 @@ const CORE = [
   "report.js",
   "claude-subagents.js",
   "claude-outputs.js",
+  "claude-files.js",
   "inbox.js",
   "ai.js",
 ];

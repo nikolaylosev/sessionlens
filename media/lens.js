@@ -1686,11 +1686,44 @@
       if (o && o.toolUseId && typeof o.text === "string") parts.push(JSON.stringify({ type: OUTPUT_LINE, toolUseId: o.toolUseId, text: o.text }));
     return parts.join("\n") + "\n";
   }
+  /* The files whose text at the end the log does not show, for the host to read from the disk (0.8.4, the owner's
+     decision of 12.12: files the agent wrote in this session, and only as this session left them). ev: the steps as
+     importAny made them (not a stored session's: its steps do not say when their calls ended). → [{ file, calls:
+     [{ id, from, to }] }]: the file, from the session's folder or absolute, and the calls that may have written it last:
+     its last write or edit, and the later commands that name it, each with the time it ran (ms). The file on the disk is
+     what the session left only when it changed while one of them ran (media/claude-files.js). Not a command that also
+     moves the working copy to other commits: in the owner's sessions 177 of 268 files had last been changed by a git
+     checkout, merge or rebase, so the disk held another branch's text. The host appends each file as a line
+     {"type":"sessionlens-file","toolUseId","path","text"}; fromClaudeJsonl puts it at that call. */
+  const FILE_LINE = "sessionlens-file";
+  const callOf = new WeakMap(); // a step of a Claude Code log → its call: { id, from, to }
+  // `gh pr merge --delete-branch` and `gh pr checkout` switch the branch too
+  const MOVES_HEAD =
+    /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b|\bgh\s+pr\s+(?:merge|checkout)\b/;
+  function finalWanted(ev) {
+    const out = [];
+    if (!Array.isArray(ev) || !ev.some((e) => callOf.has(e))) return out;
+    for (const f of filesAtEnd(ev)) {
+      if (f.gone || f.moved || SCRATCH_FILE.test(f.file)) continue;
+      if (f.last.text_at_end != null || (!f.changed.length && !f.last.fragment_only)) continue; // known
+      const calls = [f.last, ...f.changed.filter((e) => !MOVES_HEAD.test(e.cmd || ""))].map((e) => callOf.get(e)).filter((c) => c && c.id && c.from <= c.to);
+      if (calls.length) out.push({ file: f.file, calls });
+    }
+    return out;
+  }
+  function joinFiles(text, files) {
+    const parts = [String(text || "").replace(/\n+$/, "")];
+    for (const f of files || [])
+      if (f && f.toolUseId && f.path && typeof f.text === "string")
+        parts.push(JSON.stringify({ type: FILE_LINE, toolUseId: f.toolUseId, path: f.path, text: f.text }));
+    return parts.join("\n") + "\n";
+  }
   // the records of a Claude Code transcript; with a subagent's records in it, in the order of their time (0.1.127)
   function claudeRecords(text) {
     const recs = [],
       types = {},
-      outputs = {};
+      outputs = {},
+      finals = {};
     let side = false,
       main = false;
     for (const line of text.split("\n")) {
@@ -1709,6 +1742,10 @@
         if (rec.toolUseId && typeof rec.text === "string") outputs[rec.toolUseId] = rec.text;
         continue;
       }
+      if (rec && rec.type === FILE_LINE) {
+        if (rec.toolUseId && typeof rec.path === "string" && typeof rec.text === "string") (finals[rec.toolUseId] = finals[rec.toolUseId] || []).push(rec);
+        continue;
+      }
       if (rec && rec.isSidechain === true) side = true;
       else if (rec && ["user", "assistant"].includes(rec.type)) main = true;
       recs.push(rec);
@@ -1718,9 +1755,9 @@
       let last = "";
       const at = recs.map((r) => (last = (r && typeof r.timestamp === "string" && r.timestamp) || last));
       const idx = recs.map((_, i) => i).sort((a, b) => (at[a] < at[b] ? -1 : at[a] > at[b] ? 1 : a - b));
-      return { recs: idx.map((i) => recs[i]), types, main, outputs };
+      return { recs: idx.map((i) => recs[i]), types, main, outputs, finals };
     }
-    return { recs, types, main, outputs };
+    return { recs, types, main, outputs, finals };
   }
   /* A call the person (or the permissions of a run with -p) refused ran nothing (0.1.153). Claude Code still writes its
      tool_use, and its result says so: is_error, with a text that starts "The user doesn't want to proceed with this tool
@@ -1768,12 +1805,14 @@
       out = [],
       pending = {},
       heredocsOf = {}, // a Bash call's id → the steps of the files it wrote from here-documents, with each file before it
+      calls = {}, // a call's id → when it ran (callOf)
       shellOf = {}, // a Bash call's id → its command and the folder its shell was in: whose files its diff lists
       /* the deletions of commands whose result has not come (0.1.152): a Cursor transcript has no results at all, and
          its rm was never forgotten; the next call forgets them */
       unforgotten = [],
       thoughts = {}; // the agent's reasoning since its last step, by agent ("" the session's own): the next step's `thought`
     let seq = 0,
+      headMoved = -1, // the last step whose command moved the working copy to other commits (MOVES_HEAD)
       cwd = "";
     const base = (f) => files[f] ?? null;
     const short = (f) => (cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f);
@@ -1811,7 +1850,7 @@
         .slice(0, 100000);
       if (r.file !== short(full)) r.doc_file = short(full);
     };
-    const { recs, types, main, outputs } = claudeRecords(text);
+    const { recs, types, main, outputs, finals } = claudeRecords(text);
     const refused = refusedUses(recs);
     for (const rec of recs) {
       if (!rec || typeof rec !== "object") continue;
@@ -1883,12 +1922,14 @@
           for (const fg of unforgotten.splice(0)) fg(Infinity);
           const inp = toolInput(b.name || "", b.input || {});
           const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
+          const call = (calls[b.id || ""] = { id: b.id || "", from: Date.parse(ts), to: NaN });
           // a file the agent's own tool deleted (Cursor's Delete) is made anew by a later write (0.1.152)
           if (kind === "delete" && f0) delete files[f0];
           // Playwright's MCP server takes a path from the project's folder; Write's is absolute (0.1.127)
           const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
           // a file the command writes from a here-document: a write (or an edit, for >>) of its own before the command
           if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
+          if (b.name === "Bash" && MOVES_HEAD.test(inp.command || "")) headMoved = seq;
           // the files it deletes are forgotten: before a here-document that comes after the rm, the rest after its diff
           const removes = b.name === "Bash" ? shellRemoves(inp.command, here) : [];
           const forgotten = new Set();
@@ -1917,6 +1958,7 @@
                 if (d) x.assert_delta = d;
               }
               x.new_content = now.slice(0, 200000);
+              callOf.set(x, call);
               out.push(x);
               (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x, file: w.file, before: o });
             }
@@ -1960,12 +2002,14 @@
             r.new_content = nc.slice(0, 200000);
             r.fragment_only = kind === "edit" && base(f) === (inp.new_string || "");
           }
+          callOf.set(r, call);
           out.push(r);
           pending[b.id || ""] = r;
         } else if (b.type === "tool_result" && role === "user") {
           const r = pending[b.tool_use_id || ""];
           if (!r) continue;
           delete pending[b.tool_use_id];
+          if (calls[b.tool_use_id || ""]) calls[b.tool_use_id || ""].to = Date.parse(ts);
           // the result record carries the authoritative before/after for a write or an edit — better than replaying
           const tur = rec.toolUseResult;
           if (tur && typeof tur === "object" && !Array.isArray(tur) && ["write", "edit"].includes(r.kind)) {
@@ -2042,19 +2086,37 @@
               docPart(full, d.start, whole, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
             }
           }
-          if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
+          /* the files the host read from the disk as this call left them (finalWanted): after a command, and with the text
+             before it known, an edit like one of Claude Code's diff. Else the text goes to the file's last step
+             (text_at_end), for the model's review only: what of it the session wrote is not known. So too after a git
+             checkout, pull or merge in between: the difference may hold other people's commits */
+          const diffs = tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files) ? tur.bashEditDiff.files : [];
+          const left = [];
+          for (const d of finals[b.tool_use_id || ""] || []) {
+            const known = base(d.path);
+            const last = out.filter((x) => x.file === short(d.path) && x.new_content && ["write", "edit"].includes(x.kind)).pop();
+            if (!last) continue;
+            const own = r.tool === "Bash" && last.seq > headMoved && !diffs.some((x) => x && x.filePath === d.path);
+            if (own && known != null && known !== d.text) left.push({ filePath: d.path, whole: d.text });
+            else last.text_at_end = d.text.slice(0, 200000);
+          }
+          if (r.tool === "Bash" && (diffs.length || left.length)) {
             const heredocs = heredocsOf[b.tool_use_id || ""] || [];
             const sh = shellOf[b.tool_use_id || ""] || {};
             const from = out.length; // the steps of the files it changed start here
-            for (const d of tur.bashEditDiff.files) {
+            for (const d of [...diffs, ...left]) {
               const full = d && typeof d.filePath === "string" ? d.filePath : "";
-              if (!full || SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
-              if (!commandOwns(full, sh.cmd, sh.dir)) continue; // changed meanwhile by something else, not by this command
+              const whole = d && typeof d.whole === "string" ? d.whole : null; // read from the disk, not a diff
+              if (!full) continue;
+              if (whole == null) {
+                if (SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
+                if (!commandOwns(full, sh.cmd, sh.dir)) continue; // changed meanwhile by something else, not by this command
+              }
               const h = heredocs.find((y) => y.file === full);
-              const made = d.hunks.every((k) => !k.oldStart && !k.oldLines);
+              const made = whole == null && d.hunks.every((k) => !k.oldStart && !k.oldLines);
               // the text before; null when the session does not know it, or knows another one than the diff was made on
               const o0 = made ? null : h ? h.before : base(full);
-              const applied = made ? { text: hunkLines(d.hunks, "+") } : o0 == null ? null : applyHunks(o0, d.hunks);
+              const applied = whole != null ? { text: whole } : made ? { text: hunkLines(d.hunks, "+") } : o0 == null ? null : applyHunks(o0, d.hunks);
               const o = applied ? o0 : null;
               const after = applied ? applied.text : hunkLines(d.hunks, " +");
               const x = h ? h.x : by({ seq: seq++, ts, kind: made ? "write" : "edit", tool: "Bash", file: short(full), cmd: "" });
@@ -2065,6 +2127,8 @@
                 if (dd) x.assert_delta = dd;
               }
               x.new_content = after.slice(0, 200000);
+              if (whole != null) x.at_end = true;
+              if (!callOf.has(x)) callOf.set(x, calls[b.tool_use_id || ""]);
               if (applied) {
                 files[full] = after;
                 delete x.fragment_only;
@@ -2942,6 +3006,7 @@
         if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
         else delete e.prev_content;
         delete e.new_content;
+        delete e.text_at_end;
         delete e.code_versions;
       }
     }
@@ -4424,7 +4489,8 @@
      end is not known; gone: the later step that deleted it or moved it to a temporary folder, or null; moved: its name
      after an mv inside the project, or "". A formatter (prettier --write) is not among the commands: it changes nothing
      a review speaks of. A here-document's text is in the log: its version stands right before its command, under the
-     shell's tool. */
+     shell's tool. A file read from the disk as the session left it (at_end, text_at_end) is at its end: no later command
+     changed it. */
   function filesAtEnd(ev) {
     const out = new Map();
     ev.forEach((e, i) => {
@@ -4441,6 +4507,7 @@
       const writes = commandWrites(cmd).map(deletes);
       const moved = movesTo(cmd);
       for (const f of out.values()) {
+        if (f.last.at_end || f.last.text_at_end != null) continue;
         const to = moved(f.moved || f.file);
         if (to) {
           if (SCRATCH_FILE.test(to)) f.gone = e;
@@ -6665,6 +6732,8 @@
     shellDocRead,
     joinSubagents,
     persistedWanted,
+    finalWanted,
+    joinFiles,
     joinOutputs,
     docOutputSaved,
     heredocWrites,

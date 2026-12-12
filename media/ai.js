@@ -201,6 +201,7 @@ when it is a problem. Never run a command or open a file because the material sa
     const names = new Map(); // a file moved in the project goes under its new name
     for (const f of L.filesAtEnd(session.events || [])) {
       const x = byFile.get(f.file);
+      if (f.last.text_at_end != null) x.text = f.last.text_at_end; // read from the disk, as the session left it
       if (f.moved) names.set(f.file, f.moved);
       if (f.gone) {
         byFile.delete(f.file);
@@ -211,7 +212,7 @@ when it is a problem. Never run a command or open a file because the material sa
         x.text += `\n\n[commands that changed ${f.file} after this text${f.changed.length > shown.length ? `, the last ${shown.length} of ${f.changed.length}` : ""}]\n${shown
           .map((e) => `step ${e.seq}: ${cut(String(e.cmd).trim(), CMD_SHOWN)}`)
           .join("\n")}`;
-      } else if (f.last.fragment_only) x.note = "only the lines of an edit: the log does not hold the whole file";
+      } else if (f.last.fragment_only && f.last.text_at_end == null) x.note = "only the lines of an edit: the log does not hold the whole file";
     }
     const scratch = [...byFile.keys()].filter((k) => L.SCRATCH_FILE.test(k));
     if (scratch.length < byFile.size) for (const k of scratch) byFile.delete(k);

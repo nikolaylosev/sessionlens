@@ -203,6 +203,7 @@ async function run(argv, io) {
     }
     const r = reviewText(raw, {
       file: path.resolve(cwd, log),
+      cwd,
       label: log,
       cfg,
       spec: files.spec,

@@ -2826,8 +2826,29 @@ var require_lens = __commonJS({
           if (o && o.toolUseId && typeof o.text === "string") parts.push(JSON.stringify({ type: OUTPUT_LINE, toolUseId: o.toolUseId, text: o.text }));
         return parts.join("\n") + "\n";
       }
+      const FILE_LINE = "sessionlens-file";
+      const callOf = /* @__PURE__ */ new WeakMap();
+      const MOVES_HEAD = /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b|\bgh\s+pr\s+(?:merge|checkout)\b/;
+      function finalWanted(ev) {
+        const out = [];
+        if (!Array.isArray(ev) || !ev.some((e) => callOf.has(e))) return out;
+        for (const f of filesAtEnd(ev)) {
+          if (f.gone || f.moved || SCRATCH_FILE.test(f.file)) continue;
+          if (f.last.text_at_end != null || !f.changed.length && !f.last.fragment_only) continue;
+          const calls = [f.last, ...f.changed.filter((e) => !MOVES_HEAD.test(e.cmd || ""))].map((e) => callOf.get(e)).filter((c) => c && c.id && c.from <= c.to);
+          if (calls.length) out.push({ file: f.file, calls });
+        }
+        return out;
+      }
+      function joinFiles(text, files) {
+        const parts = [String(text || "").replace(/\n+$/, "")];
+        for (const f of files || [])
+          if (f && f.toolUseId && f.path && typeof f.text === "string")
+            parts.push(JSON.stringify({ type: FILE_LINE, toolUseId: f.toolUseId, path: f.path, text: f.text }));
+        return parts.join("\n") + "\n";
+      }
       function claudeRecords(text) {
-        const recs = [], types = {}, outputs = {};
+        const recs = [], types = {}, outputs = {}, finals = {};
         let side = false, main2 = false;
         for (const line of text.split("\n")) {
           if (!line.trim()) continue;
@@ -2845,6 +2866,10 @@ var require_lens = __commonJS({
             if (rec.toolUseId && typeof rec.text === "string") outputs[rec.toolUseId] = rec.text;
             continue;
           }
+          if (rec && rec.type === FILE_LINE) {
+            if (rec.toolUseId && typeof rec.path === "string" && typeof rec.text === "string") (finals[rec.toolUseId] = finals[rec.toolUseId] || []).push(rec);
+            continue;
+          }
           if (rec && rec.isSidechain === true) side = true;
           else if (rec && ["user", "assistant"].includes(rec.type)) main2 = true;
           recs.push(rec);
@@ -2853,9 +2878,9 @@ var require_lens = __commonJS({
           let last = "";
           const at = recs.map((r) => last = r && typeof r.timestamp === "string" && r.timestamp || last);
           const idx = recs.map((_, i) => i).sort((a, b) => at[a] < at[b] ? -1 : at[a] > at[b] ? 1 : a - b);
-          return { recs: idx.map((i) => recs[i]), types, main: main2, outputs };
+          return { recs: idx.map((i) => recs[i]), types, main: main2, outputs, finals };
         }
-        return { recs, types, main: main2, outputs };
+        return { recs, types, main: main2, outputs, finals };
       }
       const REFUSED_TEXT = new RegExp(
         "^(?:" + [
@@ -2883,8 +2908,8 @@ var require_lens = __commonJS({
         return ids;
       }
       function fromClaudeJsonl(text, cfg) {
-        const files = {}, out = [], pending = {}, heredocsOf = {}, shellOf = {}, unforgotten = [], thoughts = {};
-        let seq = 0, cwd = "";
+        const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], thoughts = {};
+        let seq = 0, headMoved = -1, cwd = "";
         const base = (f) => files[f] ?? null;
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const named = [];
@@ -2908,7 +2933,7 @@ var require_lens = __commonJS({
           r.doc_content = Array.from({ length: d.total }, (_, i) => d.lines[i]).join("\n").slice(0, 1e5);
           if (r.file !== short(full)) r.doc_file = short(full);
         };
-        const { recs, types, main: main2, outputs } = claudeRecords(text);
+        const { recs, types, main: main2, outputs, finals } = claudeRecords(text);
         const refused = refusedUses(recs);
         for (const rec of recs) {
           if (!rec || typeof rec !== "object") continue;
@@ -2959,9 +2984,11 @@ var require_lens = __commonJS({
               for (const fg of unforgotten.splice(0)) fg(Infinity);
               const inp = toolInput(b.name || "", b.input || {});
               const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
+              const call = calls[b.id || ""] = { id: b.id || "", from: Date.parse(ts), to: NaN };
               if (kind === "delete" && f0) delete files[f0];
               const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
               if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
+              if (b.name === "Bash" && MOVES_HEAD.test(inp.command || "")) headMoved = seq;
               const removes = b.name === "Bash" ? shellRemoves(inp.command, here) : [];
               const forgotten = /* @__PURE__ */ new Set();
               const forget = (upTo) => {
@@ -2989,6 +3016,7 @@ var require_lens = __commonJS({
                     if (d) x.assert_delta = d;
                   }
                   x.new_content = now.slice(0, 2e5);
+                  callOf.set(x, call);
                   out.push(x);
                   (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x, file: w.file, before: o });
                 }
@@ -3027,12 +3055,14 @@ var require_lens = __commonJS({
                 r.new_content = nc.slice(0, 2e5);
                 r.fragment_only = kind === "edit" && base(f) === (inp.new_string || "");
               }
+              callOf.set(r, call);
               out.push(r);
               pending[b.id || ""] = r;
             } else if (b.type === "tool_result" && role === "user") {
               const r = pending[b.tool_use_id || ""];
               if (!r) continue;
               delete pending[b.tool_use_id];
+              if (calls[b.tool_use_id || ""]) calls[b.tool_use_id || ""].to = Date.parse(ts);
               const tur = rec.toolUseResult;
               if (tur && typeof tur === "object" && !Array.isArray(tur) && ["write", "edit"].includes(r.kind)) {
                 const before = typeof tur.originalFile === "string" ? tur.originalFile : null;
@@ -3074,18 +3104,32 @@ var require_lens = __commonJS({
                   docPart(full, d.start, whole, r, 0, d.toEnd ? Infinity : d.end + 1, d.toEnd ? d.start + n - 1 : 0);
                 }
               }
-              if (r.tool === "Bash" && tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files)) {
+              const diffs = tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files) ? tur.bashEditDiff.files : [];
+              const left = [];
+              for (const d of finals[b.tool_use_id || ""] || []) {
+                const known = base(d.path);
+                const last = out.filter((x) => x.file === short(d.path) && x.new_content && ["write", "edit"].includes(x.kind)).pop();
+                if (!last) continue;
+                const own = r.tool === "Bash" && last.seq > headMoved && !diffs.some((x) => x && x.filePath === d.path);
+                if (own && known != null && known !== d.text) left.push({ filePath: d.path, whole: d.text });
+                else last.text_at_end = d.text.slice(0, 2e5);
+              }
+              if (r.tool === "Bash" && (diffs.length || left.length)) {
                 const heredocs = heredocsOf[b.tool_use_id || ""] || [];
                 const sh = shellOf[b.tool_use_id || ""] || {};
                 const from = out.length;
-                for (const d of tur.bashEditDiff.files) {
+                for (const d of [...diffs, ...left]) {
                   const full = d && typeof d.filePath === "string" ? d.filePath : "";
-                  if (!full || SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
-                  if (!commandOwns(full, sh.cmd, sh.dir)) continue;
+                  const whole2 = d && typeof d.whole === "string" ? d.whole : null;
+                  if (!full) continue;
+                  if (whole2 == null) {
+                    if (SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
+                    if (!commandOwns(full, sh.cmd, sh.dir)) continue;
+                  }
                   const h = heredocs.find((y) => y.file === full);
-                  const made2 = d.hunks.every((k) => !k.oldStart && !k.oldLines);
+                  const made2 = whole2 == null && d.hunks.every((k) => !k.oldStart && !k.oldLines);
                   const o0 = made2 ? null : h ? h.before : base(full);
-                  const applied = made2 ? { text: hunkLines(d.hunks, "+") } : o0 == null ? null : applyHunks(o0, d.hunks);
+                  const applied = whole2 != null ? { text: whole2 } : made2 ? { text: hunkLines(d.hunks, "+") } : o0 == null ? null : applyHunks(o0, d.hunks);
                   const o = applied ? o0 : null;
                   const after = applied ? applied.text : hunkLines(d.hunks, " +");
                   const x = h ? h.x : by({ seq: seq++, ts, kind: made2 ? "write" : "edit", tool: "Bash", file: short(full), cmd: "" });
@@ -3096,6 +3140,8 @@ var require_lens = __commonJS({
                     if (dd) x.assert_delta = dd;
                   }
                   x.new_content = after.slice(0, 2e5);
+                  if (whole2 != null) x.at_end = true;
+                  if (!callOf.has(x)) callOf.set(x, calls[b.tool_use_id || ""]);
                   if (applied) {
                     files[full] = after;
                     delete x.fragment_only;
@@ -3778,6 +3824,7 @@ var require_lens = __commonJS({
             if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
             else delete e.prev_content;
             delete e.new_content;
+            delete e.text_at_end;
             delete e.code_versions;
           }
         }
@@ -4806,6 +4853,7 @@ var require_lens = __commonJS({
           const writes = commandWrites(cmd).map(deletes);
           const moved = movesTo(cmd);
           for (const f of out.values()) {
+            if (f.last.at_end || f.last.text_at_end != null) continue;
             const to = moved(f.moved || f.file);
             if (to) {
               if (SCRATCH_FILE.test(to)) f.gone = e;
@@ -6546,6 +6594,8 @@ var require_lens = __commonJS({
         shellDocRead,
         joinSubagents,
         persistedWanted,
+        finalWanted,
+        joinFiles,
         joinOutputs,
         docOutputSaved,
         heredocWrites,
@@ -6727,6 +6777,57 @@ var require_claude_outputs = __commonJS({
       return out;
     }
     module2.exports = { claudeOutputs: claudeOutputs2 };
+  }
+});
+
+// media/claude-files.js
+var require_claude_files = __commonJS({
+  "media/claude-files.js"(exports2, module2) {
+    var fs2 = require("fs");
+    var os2 = require("os");
+    var path2 = require("path");
+    var Lens3 = require_lens();
+    var ONE = 2e5;
+    var ALL = 2e6;
+    var real = (p) => {
+      try {
+        return fs2.realpathSync.native(p);
+      } catch {
+        return "";
+      }
+    };
+    var fromHome = (p) => p.replace(/^~(?=[\\/]|$)/, os2.homedir());
+    function claudeFiles(wanted, base, roots) {
+      const within = (roots || []).map(real).filter(Boolean);
+      if (!Array.isArray(wanted) || !wanted.length || !within.length) return [];
+      const out = [];
+      let bytes = 0;
+      for (const w of wanted) {
+        const own = fromHome(w.file);
+        const full = path2.isAbsolute(own) ? own : base ? `${fromHome(String(base))}/${own}` : "";
+        const at = full ? real(full) : "";
+        if (!at || !within.some((r) => at.startsWith(r.endsWith(path2.sep) ? r : r + path2.sep))) continue;
+        try {
+          const st = fs2.statSync(at);
+          const call = [...w.calls].reverse().find((c) => st.mtimeMs >= c.from && st.mtimeMs <= c.to);
+          if (!call || !st.isFile() || !st.size || st.size > ONE || bytes + st.size > ALL) continue;
+          const text = fs2.readFileSync(at, "utf8");
+          if (fs2.statSync(at).mtimeMs !== st.mtimeMs) continue;
+          bytes += st.size;
+          out.push({ toolUseId: call.id, path: full, text });
+        } catch {
+        }
+      }
+      return out;
+    }
+    function withFiles2(text, roots, events) {
+      const origin = Lens3.transcriptOrigin(text);
+      if (origin.agent !== "claude-code") return { text, files: 0 };
+      const wanted = Lens3.finalWanted(events || Lens3.importAny(text, Lens3.profile("qa-generic"), {}));
+      const files = claudeFiles(wanted, origin.project, roots);
+      return { text: files.length ? Lens3.joinFiles(text, files) : text, files: files.length };
+    }
+    module2.exports = { claudeFiles, withFiles: withFiles2 };
   }
 });
 
@@ -8417,6 +8518,7 @@ var path = require("path");
 var Lens2 = require_lens();
 var { claudeSubagents } = require_claude_subagents();
 var { claudeOutputs } = require_claude_outputs();
+var { withFiles } = require_claude_files();
 var { MAX_TRANSCRIPT, reviewOff, sentKeys, analyzeSession, followup, devLine } = require_review();
 var VERSION = 1;
 var SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -8440,6 +8542,7 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
     if (subagents.length) text = Lens2.joinSubagents(text, subagents);
     const outputs = claudeOutputs(tp, Lens2.persistedWanted(text));
     if (outputs.length) text = Lens2.joinOutputs(text, outputs);
+    if (str(p.cwd)) text = withFiles(text, [str(p.cwd)]).text;
   } catch (e) {
   }
   const imp = (profile) => {

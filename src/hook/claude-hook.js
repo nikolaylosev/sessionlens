@@ -26,6 +26,7 @@ const path = require("path");
 const Lens = require("../../media/lens.js");
 const { claudeSubagents } = require("../../media/claude-subagents.js");
 const { claudeOutputs } = require("../../media/claude-outputs.js");
+const { withFiles } = require("../../media/claude-files.js");
 const { MAX_TRANSCRIPT, reviewOff, sentKeys, analyzeSession, followup, devLine } = require("./review.js");
 
 const VERSION = 1;
@@ -57,6 +58,8 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
     if (subagents.length) text = Lens.joinSubagents(text, subagents);
     const outputs = claudeOutputs(tp, Lens.persistedWanted(text));
     if (outputs.length) text = Lens.joinOutputs(text, outputs);
+    // and the files a command left in a text the log does not show, from the project's folder (0.8.4)
+    if (str(p.cwd)) text = withFiles(text, [str(p.cwd)]).text;
   } catch (e) {
     /* the session alone */
   }

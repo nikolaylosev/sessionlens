@@ -12,6 +12,7 @@ const LensAI = require("./media/ai.js"); // shared too: the provider table and e
 const I18N = require("./media/i18n.js");
 const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents.js"); // shared with the CLI
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
+const { withFiles } = require("./media/claude-files.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
 const LensSuggest = require("./media/suggest.js"); // the orchestrator's suggested verdicts into a session (0.1.148)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
@@ -1028,7 +1029,12 @@ async function readTranscriptText(uri) {
     // the whole of a document's output that Claude Code saved to <session>/tool-results/ (0.1.142)
     const outs = uri.scheme === "file" ? claudeOutputs(uri.fsPath, Lens.persistedWanted(joined)) : [];
     if (outs.length) host.log(`claude: ${counted(outs.length, "saved command output")} added to ${path.basename(uri.fsPath)}`);
-    return { name: path.basename(uri.fsPath), text: outs.length ? Lens.joinOutputs(joined, outs) : joined };
+    // the files a command left in a text the log does not show, from the folders open here (media/claude-files.js, 0.8.4)
+    const roots = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
+    const all = outs.length ? Lens.joinOutputs(joined, outs) : joined;
+    const left = uri.scheme === "file" && roots.length ? withFiles(all, roots) : { text: all, files: 0 };
+    if (left.files) host.log(`claude: ${counted(left.files, "file")} read as ${path.basename(uri.fsPath)} left them`);
+    return { name: path.basename(uri.fsPath), text: left.text };
   }
 }
 
