@@ -98,7 +98,8 @@ test("the counts file: --verdicts reads it with verdicts.json files, adding them
 async function host(opts = {}) {
   const home = opts.home || tmp("sl-host-inbox-");
   const h = bootHost({
-    vscode: Object.assign({ infoAnswer: opts.infoAnswer }, opts.vscode || {}),
+    // the project's folder, where the orchestrator's server runs, is open in the window
+    vscode: Object.assign({ infoAnswer: opts.infoAnswer, workspaceFolders: [{ uri: { scheme: "file", fsPath: home } }] }, opts.vscode || {}),
     globalState: { settings: { profile: "qa-ts", rulesTarget: "claude", modelPool: [], defaultModelId: null, lint: false } },
     beforeActivate: (ext) => ext._test.setInboxHome(() => home),
   });

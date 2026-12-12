@@ -259,16 +259,26 @@ test("submit_session with a path: the inbox item names the log, and the session 
     [path.join(cwd, "agent-a1.jsonl"), undefined],
   );
   const h = bootHost({
+    vscode: { workspaceFolders: [{ uri: { scheme: "file", fsPath: cwd } }] },
     globalState: { sourceFileKey: KEY, settings: { profile: "qa-ts", rulesTarget: "claude", modelPool: [], defaultModelId: null, lint: false } },
     beforeActivate: (ext) => ext._test.setInboxHome(() => home),
   });
   await h.ext._test.takeInbox(); // its pass at the start
   // put back for the host, with one whose path is not absolute
   for (const i of items) fs.writeFileSync(path.join(Inbox.inboxDir(home), i.id + ".json"), J(i));
-  const odd = Inbox.put(home, { name: "odd", profile: "qa-ts", text: transcript(), file: "relative/agent.jsonl" });
+  const odd = Inbox.put(home, { name: "odd", profile: "qa-ts", text: transcript(), file: "relative/agent.jsonl", folder: cwd });
   assert.equal(JSON.parse(fs.readFileSync(odd.file, "utf8")).file, undefined, "not written");
   // one written by something else than Inbox.put, with a path that is not absolute: the host does not keep it either
-  const raw = { schema: Inbox.ITEM, id: "zzzz-raw1", created: "2026-12-01T00:00:00.000Z", name: "raw", profile: "qa-ts", text: transcript(), file: "a.jsonl" };
+  const raw = {
+    schema: Inbox.ITEM,
+    id: "zzzz-raw1",
+    created: "2026-12-01T00:00:00.000Z",
+    name: "raw",
+    profile: "qa-ts",
+    text: transcript(),
+    file: "a.jsonl",
+    folder: cwd,
+  };
   fs.writeFileSync(path.join(Inbox.inboxDir(home), raw.id + ".json"), J(raw));
   const made = await h.ext._test.takeInbox();
   const byItem = Object.fromEntries(made.map((s) => [s.inbox.id, s]));

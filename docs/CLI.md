@@ -699,8 +699,10 @@ tool's description say so.
 With `toPanel: true`, the session goes to `~/.sessionlens/inbox/` as well, and the answer has `panel.inbox`, the
 item's id. The editor extension (setting `sessionlens.orchestratorInbox`, on by default) takes it when it starts, when
 its window comes into focus and every 20 seconds, imports it into the group **From orchestrator** with the
-specification and task the orchestrator gave, and shows a message with an **Open** button. If VS Code and Cursor are
-both open, only one of them takes it. A session given by `path` keeps the log's path (since 0.1.147), so **Import
+specification and task the orchestrator gave, and shows a message with an **Open** button. With several windows open,
+also of VS Code and Cursor, only one takes it. Since 0.8.5 that is the window with the project open: the folder the
+server runs in, or the one the session ran in. If no window has it open, any of them takes the session after half a
+minute; until then `get_report` says `waiting`. The other windows of the same editor list it within 20 seconds. A session given by `path` keeps the log's path (since 0.1.147), so **Import
 again** in the panel reads the log again, with what the agent added since; one given by `text` has no file to read.
 
 While the inbox folder exists, the extension writes the counts of your verdicts to
@@ -750,7 +752,8 @@ nothing. When suggestions come after the person marked the session reviewed, the
 
 The server writes them to `~/.sessionlens/inbox/suggest/<id>.json`; a later call replaces the earlier one. The editor
 that took the session puts them into it (while it is open, within 20 seconds), next to a model's suggestions, and
-removes the file. The person sees them under each finding as **Orchestrator: …** in the list of suggestions, and takes
+removes the file. Suggestions whose session is not in the editor's store wait for it for ten minutes (0.8.5). The person
+sees them under each finding as **Orchestrator: …** in the list of suggestions, and takes
 one with **Use** or decides alone. A verdict taken from them counts for `get_report` like any of the person's, but
 not for the checks' calibration. An id the inbox never had, a session the person deleted, a variant without a verdict
 or a reason, or more than 3 variants, is an error.

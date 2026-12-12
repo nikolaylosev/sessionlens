@@ -187,7 +187,8 @@ test("suggest_verdicts: for a session handed to the panel, checked, kept for its
 async function host(home) {
   const h = bootHost({
     globalState: { settings: { profile: "qa-ts", rulesTarget: "claude", provider: "local", model: "m", modelPool: [], defaultModelId: null, lint: false } },
-    vscode: { config: { global: { "sessionlens.minGapMs": 0 } } },
+    // the project's folder, where the orchestrator's server runs, is open in the window
+    vscode: { workspaceFolders: [{ uri: { scheme: "file", fsPath: home } }], config: { global: { "sessionlens.minGapMs": 0 } } },
     beforeActivate: (ext) => ext._test.setInboxHome(() => home),
   });
   await h.ext._test.takeInbox();
