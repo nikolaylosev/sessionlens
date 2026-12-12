@@ -4490,11 +4490,11 @@
      after an mv inside the project, or "". A formatter (prettier --write) is not among the commands: it changes nothing
      a review speaks of. A here-document's text is in the log: its version stands right before its command, under the
      shell's tool. A file read from the disk as the session left it (at_end, text_at_end) is at its end: no later command
-     changed it. */
-  function filesAtEnd(ev) {
+     changed it. all: also the files whose text the import dropped, as the profile does not read them. */
+  function filesAtEnd(ev, all) {
     const out = new Map();
     ev.forEach((e, i) => {
-      if (["write", "edit"].includes(e.kind) && e.file && e.new_content) {
+      if (["write", "edit"].includes(e.kind) && e.file && (e.new_content || all)) {
         for (const [k, f] of out) if (f.moved === e.file) out.delete(k); // written on under its new name
         out.set(e.file, { file: e.file, last: e, changed: [], gone: null, moved: "" });
         return;
@@ -4533,6 +4533,26 @@
     filesAtEnd(ev)
       .filter((f) => f.changed.length && !f.gone && isCode(f.file, cfg) && !SCRATCH_FILE.test(f.file))
       .map((f) => ({ file: f.moved || f.file, known: f.last.seq, steps: f.changed.map((e) => e.seq) }));
+
+  /* The code files the session wrote and left that its profile does not read (0.8.4), by the profile that does: →
+     [{ profile, files }], most files first. In the owner's project one subagent wrote Python, PHP and TypeScript tests;
+     under qa-ts 11 of the 12 files were not looked at, and the report did not say so. Programming languages only: a
+     style sheet, a page or a shell script beside the tests would put this on most sessions. qa-generic reads any of
+     them, with its general checks; it is named for the languages no other profile has. */
+  const READ_BY = { ".py": "qa-python", ".java": "qa-java", ".kt": "qa-java", ".cs": "qa-c#", ".go": "qa-api", ".robot": "qa-robot", ".resource": "qa-robot" };
+  for (const x of [".ts", ".tsx", ".js", ".mjs", ".cjs"]) READ_BY[x] = "qa-ts";
+  for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".php", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
+    READ_BY[x] = "qa-generic";
+  function unreadFiles(ev, cfg) {
+    const by = new Map();
+    for (const f of filesAtEnd(ev, true)) {
+      const name = f.moved || f.file;
+      const reader = READ_BY[(/\.\w+$/.exec(name) || [""])[0].toLowerCase()];
+      if (!reader || f.gone || isCode(name, cfg) || SCRATCH_FILE.test(name)) continue;
+      by.set(reader, [...(by.get(reader) || []), name]);
+    }
+    return [...by].map(([profile, files]) => ({ profile, files })).sort((a, b) => b.files.length - a.files.length);
+  }
 
   /* The session's temporary test files (0.1.140): a test file the agent created, ran green and deleted while doing one
      request of the person (no message of theirs between its first version and its deletion), and did not write again.
@@ -6728,6 +6748,7 @@
     formatterOnly,
     filesAtEnd,
     outdatedFiles,
+    unreadFiles,
     SCRATCH_FILE,
     shellDocRead,
     joinSubagents,

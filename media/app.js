@@ -337,7 +337,7 @@
           // requirements the parser numbered have no IDs a test can name: their coverage is not checked (LensSpec.checks)
           unc: r.spec.hasIds === false ? T("spec_auto") : s.coverage ? T("md_unc", { list: s.coverage.uncovered.length ? s.coverage.uncovered.join(", ") : T("md_none") }) : ""
         }) : T("md_no_spec"),
-        .../* @__PURE__ */ ((l) => l ? [l] : [])(LensReport.outdatedLine(s)),
+        ...LensReport.fileNotes(s),
         ``,
         T("md_confirmed"),
         ...r.findings.filter((f) => f.verdict && f.verdict.v === "ok").map(
@@ -2477,9 +2477,9 @@ ${en.raw}`).join("\n\n\n");
       s.suggest.orchestrator ? T("sg_status_orch", { n: covered("orchestrator"), total: s.findings.length, at: when(s.suggest.orchestrator.at) }) : ""
     ].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase()) : "";
     $("#lint-note").textContent = s.lintNote || "";
-    const outdated = LensReport.outdatedLine(s);
-    $("#outdated").hidden = !outdated;
-    $("#outdated").textContent = outdated;
+    const files = LensReport.fileNotes(s);
+    $("#outdated").hidden = !files.length;
+    $("#outdated").innerHTML = files.map((l) => `<div>${esc(l)}</div>`).join("");
     $("#mark-reviewed").textContent = s.reviewed ? T("reviewed_on") : T("mark_reviewed");
     $("#mark-reviewed").classList.toggle("on", !!s.reviewed);
     $("#suppressed").textContent = s.suppressed && s.suppressed.length ? T("suppressed", { list: s.suppressed.map((x) => `${x.check} (${srcLabel(x.source)}, ${Math.round(x.precision * 100)}% / ${x.n})`).join(", ") }) : "";

@@ -21,6 +21,10 @@
 - **The reports say which files they may not know.** The session's page, the PR report, the CLI, Report .json
   (`outdatedFiles`) and the MCP server's notes name each such file, the step its text is from and the steps that changed
   it. SessionLens's own checks read the same older text, so look at the file before you act on a finding about it.
+- **The reports say which code they did not review.** A profile reads the files of its own stack. When an agent wrote
+  code of another one too, such as Python tests next to Playwright's, the review passed it over in silence. Now the same
+  places name the files and the profile that reads them, so you can review the log once more with it (Report .json:
+  `unreadFiles`). Programming languages only: style sheets, pages and shell scripts are not listed.
 
 ## 0.8.3
 

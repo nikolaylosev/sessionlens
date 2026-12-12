@@ -357,6 +357,10 @@
         "{n} {n|file was|files were} changed by a command whose result this log does not show, so the findings may speak of an older text of {n|it|them}: {list}",
       outdated_file: "{f} (known as of step {k}, changed at {steps})",
       outdated_more: "and {n} more",
+      // the code files of another stack (0.8.4)
+      unread_files:
+        "{n} code {n|file|files} of this session {n|was|were} not reviewed, as the profile {p} does not read {n|it|them}. To cover {n|it|them}, review the same log once more with another profile: {list}",
+      unread_group: "{p} for {list}",
       md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
       md_unc: ", untested: {list}",
       md_none: "none",

@@ -54,6 +54,21 @@
     return I().t("outdated_files", { n: list.length, list: names.join("; ") });
   }
 
+  /* "11 code files … were not reviewed: …" (0.8.4), or "": the code the session wrote that its profile does not read */
+  const UNREAD_SHOWN = 3;
+  function unreadLine(s) {
+    const groups = s.unread || [];
+    if (!groups.length) return "";
+    const list = groups.map(({ profile, files }) => {
+      const names = files.slice(0, UNREAD_SHOWN).join(", ");
+      const more = files.length > UNREAD_SHOWN ? ` ${I().t("outdated_more", { n: files.length - UNREAD_SHOWN })}` : "";
+      return I().t("unread_group", { p: profile, list: names + more });
+    });
+    return I().t("unread_files", { n: groups.reduce((n, g) => n + g.files.length, 0), p: s.profile, list: list.join("; ") });
+  }
+  // what the reports say of the session's files: the lines above, those there are
+  const fileNotes = (s) => [outdatedLine(s), unreadLine(s)].filter(Boolean);
+
   /* opts.context (the CLI's --ci): check names whose findings describe where the session ran, not how the agent worked.
      They leave findings for a list of their own, "context", and do not count in the verdict. */
   function json(s, opts = {}) {
@@ -69,6 +84,7 @@
       metrics: s.metrics,
       spec: s.specParsed,
       ...(s.outdated && s.outdated.length ? { outdatedFiles: s.outdated } : {}),
+      ...(s.unread && s.unread.length ? { unreadFiles: s.unread } : {}),
       findings: findings.map((f) => row(s, f)),
       ...(context ? { context: s.findings.filter((f) => context.has(f.check)).map((f) => row(s, f)) } : {}),
       hiddenByCalibration: hiddenRows(s),
@@ -76,5 +92,5 @@
     };
   }
 
-  return { json, modelOf, outdatedLine };
+  return { json, modelOf, outdatedLine, unreadLine, fileNotes };
 });
