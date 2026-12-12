@@ -634,8 +634,10 @@
     $("#rules-target").value = state.settings.rulesTarget || "claude";
     const stats = calibStatsBySource();
     const precEmpty = !Object.keys(stats).length;
+    scopeNote($("#precision"), "scope_shared");
+    scopeNote($("#rules"), "scope_rules");
     const confirmed = [];
-    for (const m of metas()) for (const c of m.confirmed || []) confirmed.push({ s: m, f: c, vd: { v: "ok", note: c.note } });
+    for (const m of shownMetas()) for (const c of m.confirmed || []) confirmed.push({ s: m, f: c, vd: { v: "ok", note: c.note } });
     $("#precision").innerHTML = `<tr>${T("prec_hdr").map((h) => `<th>${esc(h)}</th>`).join("")}</tr>` + // phase 8: one row per check AND source, with the status calibrate() really applies to it
     Object.entries(stats).flatMap(([k, per]) => Object.entries(per).map(([src, st]) => [k, src, st])).sort((a, b) => b[2].total - a[2].total).map(([k, src, st]) => {
       const { n, p, level } = Lens.calibLevel(st);
@@ -736,7 +738,7 @@
     $("#calib-starter-d").open = state.settings.calibStarterOpen !== false;
     $("#c-starter-title").textContent = T("c_starter", { p });
     const seen = {};
-    for (const m of metas()) {
+    for (const m of shownMetas()) {
       if (isDemo(m)) continue;
       for (const c of m.confirmed || []) {
         const t = (LensChecks.CHECKS[c.check] || {}).topic;
@@ -834,7 +836,7 @@
   function effect(check, since) {
     const before = [], after = [], at = Date.parse(since), can = /* @__PURE__ */ new Map();
     let late = 0;
-    for (const m of metas()) {
+    for (const m of shownMetas()) {
       if (isDemo(m)) continue;
       if (!can.has(m.profile)) can.set(m.profile, profileChecks(m.profile).has(check));
       if (!can.get(m.profile)) continue;
@@ -953,7 +955,7 @@ ${en.raw}`).join("\n\n\n");
   }
   function confirmedFor(k, full) {
     const out = [];
-    for (const m of metas()) {
+    for (const m of shownMetas()) {
       const s = full[m.id];
       if (!s) continue;
       for (const f of s.findings) {
@@ -967,7 +969,7 @@ ${en.raw}`).join("\n\n\n");
   async function skillSessions(keys) {
     const full = {};
     await fetchSessions(
-      metas().filter((m) => !isDemo(m) && (keys.some((k) => m.checkStats && m.checkStats[k]) || (m.confirmed || []).some((c) => keys.includes(c.check)))).map((m) => m.id),
+      shownMetas().filter((m) => !isDemo(m) && (keys.some((k) => m.checkStats && m.checkStats[k]) || (m.confirmed || []).some((c) => keys.includes(c.check)))).map((m) => m.id),
       (s) => {
         full[s.id] = s;
       }
@@ -1065,7 +1067,7 @@ ${en.raw}`).join("\n\n\n");
     const rows = [];
     await fetchSessions(
       // the demo is made up: its verdicts do not count for calibration (calibStatsBySource), here or where the file goes
-      metas().filter((m) => !isDemo(m)).map((m) => m.id),
+      shownMetas().filter((m) => !isDemo(m)).map((m) => m.id),
       (s) => {
         const hidden = new Set(s.calibHidden || []);
         for (const f of [...s.findings, ...s.calibHidden || []]) {
@@ -1726,7 +1728,8 @@ ${en.raw}`).join("\n\n\n");
     const period = statsPeriod();
     $("#s-stats-period").value = period;
     const since = periodStart(period);
-    $("#s-stats-sessions").innerHTML = sessionStatsHtml(sessionStats(metas(), since));
+    scopeNote($("#s-stats-sessions"), "scope_stats");
+    $("#s-stats-sessions").innerHTML = sessionStatsHtml(sessionStats(shownMetas(), since));
     const ticket = ++statsTicket;
     $("#s-stats-own").innerHTML = `<p class="muted">${T("st_loading")}</p>`;
     const res = window.__slUsageSummary ? await window.__slUsageSummary(since) : null;
@@ -2775,6 +2778,12 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
         if (!IS_TAB) renderStarter();
         return;
       }
+      if (scope === "projects") {
+        if (IS_TAB) return;
+        await loadIndex();
+        rerender();
+        return;
+      }
       if (scope === "session") {
         const id = msg.sessionId;
         if (msg.meta) state.index[id] = msg.meta;
@@ -2929,6 +2938,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
   var genNow;
   var needEngine;
   var metas;
+  var shownMetas;
   var curS;
   var bgRun;
   var bgTimer;
@@ -2941,6 +2951,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       async list() {
         const r = await window.__slSessionList();
         if (!r || r.error) throw new Error(r && r.error || "no session list");
+        state.project = r.project || "";
         return r.items;
       },
       async get(id) {
@@ -2954,6 +2965,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     genNow = () => Lens.analysisGen({ ruleOverrides: state.ruleOverrides, lint: state.settings.lint !== false, epoch: state.analysisEpoch });
     needEngine = (profile) => state.settings.lint === false ? Promise.resolve("off") : LensLint.ensure(Lens.lintLanguage(Lens.profile(profile)));
     metas = () => Object.values(state.index).sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.created).localeCompare(String(b.created)));
+    shownMetas = () => metas().filter((m) => !m.elsewhere);
     curS = () => state.loaded[state.current];
     bgRun = 0;
     bgTimer = null;
@@ -2962,6 +2974,23 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const items = await sessionStore.list();
     state.index = {};
     for (const m of items) state.index[m.id] = m;
+  }
+  function scopeNote(el, key) {
+    const prev = el.previousElementSibling;
+    if (prev && prev.classList.contains("scope-note")) prev.remove();
+    const n = metas().length - shownMetas().length;
+    if (!n) return;
+    const p = document.createElement("p");
+    p.className = "muted scope-note";
+    p.textContent = T(key, { p: state.project, n }) + " ";
+    if (key !== "scope_shared") {
+      const b = document.createElement("button");
+      b.className = "btn tiny ghost";
+      b.textContent = T("scope_all");
+      b.addEventListener("click", () => window.__slShowAllProjects());
+      p.appendChild(b);
+    }
+    el.before(p);
   }
   function adopt(r) {
     const s = r.session;

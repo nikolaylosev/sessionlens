@@ -2,7 +2,19 @@
 /* SessionLens panel — export of verdicts and the Calibration tab. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, SEV, T, VLABEL, devLog, esc, fkey, genId, rulesFileText, rulesTargetLabel, save, srcLabel, state } from "./common.js";
-import { calibStatsBySource, curS, fetchSessions, isDemo, metas, needEngine, onGenChanged, sessionStore, updateSession } from "./store.js";
+import {
+  calibStatsBySource,
+  curS,
+  fetchSessions,
+  isDemo,
+  metas,
+  needEngine,
+  onGenChanged,
+  scopeNote,
+  sessionStore,
+  shownMetas,
+  updateSession,
+} from "./store.js";
 import { readFile, renderList, show } from "./sessions.js";
 import { compact, renderReview, sessionCost, sessionLimits } from "./review.js";
 import { profileChecks } from "./rules.js";
@@ -409,9 +421,11 @@ export function renderCalib() {
   // 0.1.121: an empty table says why. A first try is often the demo alone, and its verdicts never count here, so the
   // table had only its header and looked broken
   const precEmpty = !Object.keys(stats).length;
+  scopeNote($("#precision"), "scope_shared");
+  scopeNote($("#rules"), "scope_rules");
   const confirmed = [];
   // the confirmed findings as the summaries keep them (message cut to 90 characters, snippet precomputed): all this list shows
-  for (const m of metas()) for (const c of m.confirmed || []) confirmed.push({ s: m, f: c, vd: { v: "ok", note: c.note } });
+  for (const m of shownMetas()) for (const c of m.confirmed || []) confirmed.push({ s: m, f: c, vd: { v: "ok", note: c.note } });
   $("#precision").innerHTML =
     `<tr>${T("prec_hdr")
       .map((h) => `<th>${esc(h)}</th>`)
@@ -557,7 +571,7 @@ export function renderStarter() {
   $("#c-starter-title").textContent = T("c_starter", { p });
   // sessions with a confirmed finding of each topic (the demo's verdicts never count)
   const seen = {};
-  for (const m of metas()) {
+  for (const m of shownMetas()) {
     if (isDemo(m)) continue;
     for (const c of m.confirmed || []) {
       const t = (LensChecks.CHECKS[c.check] || {}).topic;
@@ -680,7 +694,7 @@ export function effect(check, since) {
     at = Date.parse(since),
     can = new Map(); // profile → can it report the check
   let late = 0; // imported after the move, but the agent ran it before: the date may be later than the real move
-  for (const m of metas()) {
+  for (const m of shownMetas()) {
     if (isDemo(m)) continue;
     if (!can.has(m.profile)) can.set(m.profile, profileChecks(m.profile).has(check));
     if (!can.get(m.profile)) continue;
@@ -823,7 +837,7 @@ export function pickedRuleKeys() {
 
 export function confirmedFor(k, full) {
   const out = [];
-  for (const m of metas()) {
+  for (const m of shownMetas()) {
     const s = full[m.id];
     if (!s) continue;
     for (const f of s.findings) {
@@ -842,7 +856,7 @@ const SNIPPET_CHECKS = new Set(["sleep_or_skip_added", "focused_test", "debug_le
 async function skillSessions(keys) {
   const full = {};
   await fetchSessions(
-    metas()
+    shownMetas()
       .filter((m) => !isDemo(m) && (keys.some((k) => m.checkStats && m.checkStats[k]) || (m.confirmed || []).some((c) => keys.includes(c.check))))
       .map((m) => m.id),
     (s) => {
@@ -949,7 +963,7 @@ export async function exportVerdicts() {
   const rows = [];
   await fetchSessions(
     // the demo is made up: its verdicts do not count for calibration (calibStatsBySource), here or where the file goes
-    metas()
+    shownMetas()
       .filter((m) => !isDemo(m))
       .map((m) => m.id),
     (s) => {

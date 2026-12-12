@@ -130,6 +130,7 @@
   window.__slSessionClear = () => call("session:clear", {});
   // the sessions this window shows and how many are other projects' (0.8.5): what a deletion takes and keeps
   window.__slSessionScope = () => call("session:scope", {});
+  window.__slShowAllProjects = () => call("projects:all", {});
 
   window.__slSaveFile = (name, content) => call("save:file", { name, content });
   window.__slSaveFolder = (skillName, files) => call("save:folder-files", { skillName, files });

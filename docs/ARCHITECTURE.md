@@ -460,7 +460,8 @@ Key points:
   verdict, and `group`, the person's own group for "My groups" in the Sessions tree. `folder` (0.8.5) is the project a session
   came in with, set by the host: the folder of the orchestrator's server, or the one open in the window of the import.
   With `project` it says whose the session is (`isHere()` in `extension.js`), and so what a window lists and what
-  **Delete everything** takes. `open()` rebuilds a summary of an
+  **Delete everything** takes. The pages get another project's summary marked `elsewhere` (`forPage()`, not stored):
+  `shownMetas()` leaves those out, `metas()` has them, as the calibration counts every project. `open()` rebuilds a summary of an
   older schema once.
 - **What a session keeps besides the events.** `source_text` is the transcript when it is under 400 000 characters.
   `importGen` is the `IMPORT_GEN` of that import (4 at 0.1.122, 5 at 0.1.124: a step's `file` and `cmd` have the home folder

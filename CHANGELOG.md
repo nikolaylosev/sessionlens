@@ -10,6 +10,11 @@
   **No project**. **Add to this project** in a session's menu puts one here by hand. With no folder open, every session
   is shown, as before.
 
+- **The panel counts the project's sessions too.** The confirmed findings and the rules made of them, the effect of a
+  moved rule, Generate skill, Export verdicts.json and the statistics of the sessions are of the project the window
+  shows. A line says how many sessions are left out, with **Show all projects** next to it. The precision of the checks
+  still counts the verdicts of all projects: how reliable a check is does not depend on the project.
+
 - **Delete everything keeps the other projects' sessions.** It deleted every session there is, also the ones of projects
   you were not looking at. Now it deletes the sessions the window shows and says how many it keeps; the calibration
   history stays too. With all projects shown it deletes everything, as before. Renaming or deleting one of your groups
