@@ -1692,13 +1692,14 @@
      [{ id, from, to }] }]: the file, from the session's folder or absolute, and the calls that may have written it last:
      its last write or edit, and the later commands that name it, each with the time it ran (ms). The file on the disk is
      what the session left only when it changed while one of them ran (media/claude-files.js). Not a command that also
-     moves the working copy to other commits: in the owner's sessions 179 of 266 files had last been changed by a git
+     moves the working copy to other commits: in the owner's sessions 177 of 268 files had last been changed by a git
      checkout, merge or rebase, so the disk held another branch's text. The host appends each file as a line
      {"type":"sessionlens-file","toolUseId","path","text"}; fromClaudeJsonl puts it at that call. */
   const FILE_LINE = "sessionlens-file";
   const callOf = new WeakMap(); // a step of a Claude Code log → its call: { id, from, to }
+  // `gh pr merge --delete-branch` and `gh pr checkout` switch the branch too
   const MOVES_HEAD =
-    /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b/;
+    /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b|\bgh\s+pr\s+(?:merge|checkout)\b/;
   function finalWanted(ev) {
     const out = [];
     if (!Array.isArray(ev) || !ev.some((e) => callOf.has(e))) return out;

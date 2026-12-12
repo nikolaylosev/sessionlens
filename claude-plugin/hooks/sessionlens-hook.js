@@ -2828,7 +2828,7 @@ var require_lens = __commonJS({
       }
       const FILE_LINE = "sessionlens-file";
       const callOf = /* @__PURE__ */ new WeakMap();
-      const MOVES_HEAD = /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b/;
+      const MOVES_HEAD = /\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?|\s+-[Cc]\s+\S+)*\s+(?:switch|stash|reset|merge|pull|rebase|cherry-pick|revert|am|checkout(?![^;&|\n]*\s--\s))\b|\bgh\s+pr\s+(?:merge|checkout)\b/;
       function finalWanted(ev) {
         const out = [];
         if (!Array.isArray(ev) || !ev.some((e) => callOf.has(e))) return out;

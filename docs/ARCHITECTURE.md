@@ -599,7 +599,7 @@ flowchart TD
   the Claude Code plugin's hook read such a file, and one known only by an edit's lines, from the project
   (`withFiles()` in `media/claude-files.js`). `Lens.finalWanted` gives each with the calls that may have written it last
   (its last write or edit, the later commands that name it) and the time each ran. The file is read only when its
-  modification time lies within one of them: in the owner's sessions 179 of 266 files had last been changed by a git
+  modification time lies within one of them: in the owner's sessions 177 of 268 files had last been changed by a git
   checkout, merge or rebase, so the end of the session was no limit. Not for a command that also moves the working copy
   to other commits (`MOVES_HEAD`). Only inside the open folders (the CLI's and the MCP server's `cwd`), links resolved,
   at most 200 KB each and 2 MB in all. Each is a line `{"type":"sessionlens-file",toolUseId,path,text}`

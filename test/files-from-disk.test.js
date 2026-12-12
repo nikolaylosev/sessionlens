@@ -2,7 +2,7 @@
 /* The files a command left in a text the log does not show, read from the disk when a Claude Code log is imported (0.8.4,
    Lens.finalWanted, media/claude-files.js, Lens.joinFiles). In a subagent's log `sed -i` and `python3 - <<EOF` leave no
    trace of the new text, so the review knew only the older one. The file on the disk is what the session left only when
-   it was last changed while the write or the command that names it ran: in the owner's sessions 179 of 266 files had last
+   it was last changed while the write or the command that names it ran: in the owner's sessions 177 of 268 files had last
    been changed by a git checkout, merge or rebase. With the text before it known it is an edit after that command, as
    one of Claude Code's own diff; else it is for the model's review only. Never a file outside the folder that is open.
    Made-up content only. */
@@ -132,7 +132,15 @@ test("changed at another time, the disk is not what the session left: the note s
 });
 
 test("a command that moves the working copy to other commits does not say what the session left", () => {
-  for (const git of ["git checkout main", "git -C . pull -q", "git stash", "git switch -q main", "git merge origin/main", "git rebase origin/main"]) {
+  for (const git of [
+    "git checkout main",
+    "git -C . pull -q",
+    "git stash",
+    "git switch -q main",
+    "git merge origin/main",
+    "git rebase origin/main",
+    "gh pr merge 5 --squash --delete-branch",
+  ]) {
     const s = review(project([W, ["bash", `${SED[1]} && git commit -qam x && ${git}`]], { [F]: [CODE("Main"), 1] }));
     assert.ok(s.outdated, git);
     assert.doesNotMatch(shown(s), /Main/, git);
