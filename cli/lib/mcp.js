@@ -272,6 +272,9 @@ function createServer(opts) {
     const r = LensReport.json(s, { context });
     const reqs = s.spec ? LensSpec.parse(s.spec).requirements.filter((q) => !q.auto) : [];
     const counts = Object.fromEntries(SEVERITIES.map((sev) => [sev, r.findings.filter((f) => f.severity === sev).length]));
+    // the orchestrator can look at such a file itself before it acts on a finding about it (0.8.4)
+    const outdated = LensReport.outdatedLine(s);
+    if (outdated) notes = [...notes, outdated];
     const spec = r.spec && r.spec.n ? { requirements: r.spec.n, idsChecked: r.spec.hasIds !== false, uncovered: s.coverage ? s.coverage.uncovered : [] } : null;
     return {
       session: r.session,

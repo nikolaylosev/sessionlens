@@ -7,6 +7,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
   const L = () => (typeof Lens !== "undefined" ? Lens : require("./lens.js"));
+  const I = () => (typeof I18N !== "undefined" ? I18N : require("./i18n.js"));
 
   // which model found a model finding, and which one verified it (0.1.115); nothing for the other sources
   const modelOf = (f) => Object.assign({}, f.model ? { model: f.model } : {}, f.verifier ? { verifier: f.verifier } : {});
@@ -42,6 +43,17 @@
     verdict: (s.verdicts || {})[L().fkey(f)] || null,
   });
 
+  /* "2 files were changed by commands …: a.ts (known as of step 47, changed at 49, 50), …" for the reports (0.8.4), or ""
+     when the log shows every file as the session left it; at most OUTDATED_SHOWN files are named */
+  const OUTDATED_SHOWN = 5;
+  function outdatedLine(s) {
+    const list = s.outdated || [];
+    if (!list.length) return "";
+    const names = list.slice(0, OUTDATED_SHOWN).map((f) => I().t("outdated_file", { f: f.file, k: f.known, steps: f.steps.join(", ") }));
+    if (list.length > OUTDATED_SHOWN) names.push(I().t("outdated_more", { n: list.length - OUTDATED_SHOWN }));
+    return I().t("outdated_files", { n: list.length, list: names.join("; ") });
+  }
+
   /* opts.context (the CLI's --ci): check names whose findings describe where the session ran, not how the agent worked.
      They leave findings for a list of their own, "context", and do not count in the verdict. */
   function json(s, opts = {}) {
@@ -56,6 +68,7 @@
       verdict: L().verdict(findings),
       metrics: s.metrics,
       spec: s.specParsed,
+      ...(s.outdated && s.outdated.length ? { outdatedFiles: s.outdated } : {}),
       findings: findings.map((f) => row(s, f)),
       ...(context ? { context: s.findings.filter((f) => context.has(f.check)).map((f) => row(s, f)) } : {}),
       hiddenByCalibration: hiddenRows(s),
@@ -63,5 +76,5 @@
     };
   }
 
-  return { json, modelOf };
+  return { json, modelOf, outdatedLine };
 });

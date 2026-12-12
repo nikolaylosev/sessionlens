@@ -820,6 +820,10 @@ These messages don't change the exit code, but the report is incomplete:
   log, so copy it there.
 - `no tool calls in this log` means that the log has only messages, for example because the agent stopped early. The
   report says so too, and the JSON report has `noToolCalls: true` (0.1.137 and newer).
+- `N files were changed by a command whose result this log does not show` (0.8.4 and newer) is in the report, not on
+  stderr: the findings may speak of an older text of the files it names. A subagent's log of Claude Code never holds what
+  a command such as `sed -i` changed. The JSON report has them in `outdatedFiles`: the file, the step its text is from
+  (`known`) and the steps that changed it.
 - `its tool calls are in a format SessionLens does not read` means that the review is based only on the messages. Check
   that the log was written in the right format, such as `stream-json` for Cursor.
 - `the model review did not run` means that the report has no model review, and it gives the reason, such as a missing key

@@ -325,6 +325,10 @@ var require_i18n = __commonJS({
           export_block: "{n} high {n|finding has|findings have} no verdict. Mark “Confirm” or “False” — only reviewed findings go into the PR report.",
           md_title: "## Session review: {t}",
           md_verdict: "**Verdict:** {v} · profile {p} · reads {r}, edits {e}, Read:Edit {re}, runs {runs}, edits to green {g}",
+          // the panel, the PR report, the CLI and the MCP server: files whose final text the log does not show (0.8.4)
+          outdated_files: "{n} {n|file was|files were} changed by a command whose result this log does not show, so the findings may speak of an older text of {n|it|them}: {list}",
+          outdated_file: "{f} (known as of step {k}, changed at {steps})",
+          outdated_more: "and {n} more",
           md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
           md_unc: ", untested: {list}",
           md_none: "none",
@@ -2763,12 +2767,12 @@ var require_lens = __commonJS({
         const resolve = (p, from) => p.startsWith("~/") && home ? norm(home + p.slice(1)) : norm(p.startsWith("/") ? p : from + "/" + p);
         const under = (q) => q !== "/" && q !== home && (file === q || file.startsWith(q + "/"));
         if (file.startsWith(dir + "/")) return true;
-        const words = (text.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).filter((w) => !w.includes("$"));
+        const words2 = (text.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).filter((w) => !w.includes("$"));
         const dirs = [
           dir,
           ...[...text.matchAll(/(?:^|[;&|\n(]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g)].map((m) => resolve(m[1].replace(/^(['"])(.*)\1$/, "$2"), dir))
         ];
-        return words.some((w) => dirs.some((d) => under(resolve(w, d))));
+        return words2.some((w) => dirs.some((d) => under(resolve(w, d))));
       }
       function changedBeforeRun(cmd, file, cfg, scripts) {
         const text = String(cmd || "");
@@ -2780,8 +2784,8 @@ var require_lens = __commonJS({
         const at = text.search(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`));
         if (at >= 0) return at < run.index;
         const head2 = text.slice(0, run.index).replace(/(?:^|[;&|\n(])\s*cd\s+\S+/g, " ");
-        const words = (head2.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).map((w) => w.replace(/^\.\//, "").replace(/\/+$/, ""));
-        return words.some((w) => w === "." || /^[\w.-]+(?:\/[\w.-]+)*$/.test(w) && !w.startsWith("-") && ("/" + path2).includes("/" + w + "/"));
+        const words2 = (head2.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).map((w) => w.replace(/^\.\//, "").replace(/\/+$/, ""));
+        return words2.some((w) => w === "." || /^[\w.-]+(?:\/[\w.-]+)*$/.test(w) && !w.startsWith("-") && ("/" + path2).includes("/" + w + "/"));
       }
       const SUBAGENT_LINE = "sessionlens-subagent";
       function joinSubagents(text, subs) {
@@ -4560,7 +4564,7 @@ var require_lens = __commonJS({
         }
         return out;
       }
-      const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+      const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+(?:-{1,2}[A-Za-z][\w=-]*\s+)*?`;
       const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
       const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
       const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
@@ -4576,7 +4580,7 @@ var require_lens = __commonJS({
       }
       const DELETE_CALL = /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
       function balanced(text, open, back) {
-        const [o, c] = back ? [")", "("] : ["(", ")"];
+        const [o, c] = back ? [")", "("] : text[open] === "[" ? ["[", "]"] : ["(", ")"];
         let depth = 0;
         for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
           if (text[i] === o) depth++;
@@ -4680,6 +4684,146 @@ var require_lens = __commonJS({
         const first = versions.find((v) => v.file === f);
         return !!first && first.kind === "write" && first.prev_content == null;
       };
+      const WRITE_CALL = /\bopen\s*\(|\.write_(?:text|bytes)\s*\(|\b(?:writeFile|appendFile)(?:Sync)?\s*\(/g;
+      const WRITE_MODE = /,\s*(?:mode\s*=\s*)?["'][rbt]*[wax+][^"']*["']/;
+      function namedFiles(expr, before, depth = 0) {
+        const out = filesIn(expr);
+        if (depth > 3) return out;
+        for (const id of new Set(expr.replace(FILE_LITERAL, " ").match(/[A-Za-z_]\w*/g) || [])) {
+          const loop = [...before.matchAll(new RegExp(String.raw`\bfor\b[^\n:;]*?\b${id}\b[^\n:;]*?\s(?:of|in)\s+`, "g"))].pop();
+          const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])${id}\s*=(?![=>])\s*`, "g"))].pop();
+          for (const m of [loop, set]) {
+            if (!m) continue;
+            const at = m.index + m[0].length;
+            const list = /[[(]/.test(before[at] || "") ? balanced(before, at, false) : before.slice(at).split(/[;\n]/)[0];
+            out.push(...namedFiles(list, before.slice(0, m.index), depth + 1));
+          }
+        }
+        return out;
+      }
+      function passedFiles(script, before, target, strings) {
+        const def = [...before.matchAll(/\b(?:def|function)\s+(\w+)\s*\(([^)]*)\)|\b(?:const|let)\s+(\w+)\s*=\s*\(([^)]*)\)\s*=>/g)].pop();
+        if (!def) return [];
+        const params = (def[2] ?? def[4]).split(",").map((x) => x.trim().split(/[\s=:]/)[0]);
+        const at = params.findIndex((x) => x && new RegExp(String.raw`\b${x}\b`).test(target));
+        if (at < 0) return [];
+        const out = [];
+        for (const m of script.matchAll(new RegExp(String.raw`\b${def[1] || def[3]}\s*\(`, "g"))) {
+          if (m.index <= def.index + def[0].length || strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+          const arg = script.slice(m.index + m[0].length, m.index + m[0].length + 400).split(",")[at] || "";
+          out.push(...namedFiles(arg.split(/[)\n]/)[0], script.slice(0, m.index)));
+        }
+        return out;
+      }
+      function scriptWriteTargets(cmd) {
+        const out = [];
+        for (const script of inlineScripts(cmd)) {
+          const strings = stringSpans(script);
+          for (const m of script.matchAll(WRITE_CALL)) {
+            if (strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+            const before = script.slice(0, m.index);
+            let target;
+            if (m[0].startsWith(".")) target = before.endsWith(")") ? balanced(script, m.index - 1, true) : (before.match(/[\w.]+$/) || [""])[0];
+            else {
+              const args = balanced(script, m.index + m[0].length - 1, false);
+              const mode = WRITE_MODE.exec(args);
+              if (m[0].startsWith("open") && !mode) continue;
+              target = mode && m[0].startsWith("open") ? args.slice(0, mode.index) : args.split(",")[0];
+            }
+            const named = namedFiles(target, before);
+            if (!named.length) named.push(...passedFiles(script, before, target, strings));
+            out.push(...named.length ? named : filesIn(script));
+          }
+        }
+        return out;
+      }
+      const words = (t) => (t.match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/g) || []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (all, a, b) => a ?? b ?? ""));
+      function inPlaceTargets(cmd) {
+        const out = [];
+        const bare = shellText(cmd);
+        let from = 0;
+        const parts = [];
+        for (const m of [...bare.matchAll(/&&|\|\|?|;|\n/g), { index: bare.length, 0: "" }]) {
+          if (bare.slice(from, m.index).trim()) parts.push(cmd.slice(from, m.index));
+          from = m.index + m[0].length;
+        }
+        for (const part of parts) {
+          for (const m of part.matchAll(/(?:^|\s)>>\s*([^\s;&|<>]+)/g)) out.push(m[1].replace(/^["']|["']$/g, ""));
+          const w = words(part);
+          while (w.length && /^(?:\w+=.*|sudo|do|then|time|command)$/.test(w[0])) w.shift();
+          const piped = w[0] === "xargs";
+          if (piped) while (w.length && !/^(?:g?sed|perl)$/.test(w[0])) w.shift();
+          const prog = (w.shift() || "").split("/").pop();
+          let args = null;
+          if (/^g?sed$/.test(prog) && w.some((x) => /^-[A-Za-z]*i|^--in-place/.test(x))) args = w;
+          else if (prog === "perl" && w.some((x) => /^-\w*i/.test(x))) args = w;
+          else if (prog === "tee" && w.some((x) => x === "-a" || x === "--append")) args = w;
+          else if (prog === "git") {
+            const at = w.findIndex((x) => x === "checkout" || x === "restore");
+            if (at >= 0 && w.slice(0, at).every((x, i, a) => x.startsWith("-") || a[i - 1] === "-C")) args = w.slice(at + 1);
+          }
+          if (!args) continue;
+          if (piped) args = words(cmd);
+          for (const a of args) {
+            const v = /^\$\{?(\w+)\}?$/.exec(a);
+            const loop = v && new RegExp(String.raw`\bfor\s+${v[1]}\s+in\s+([^;\n]*)`).exec(cmd);
+            if (loop) out.push(...words(loop[1]));
+            else if (a && !a.startsWith("-")) out.push(a);
+          }
+        }
+        return out;
+      }
+      const MV = /^\s*(?:sudo\s+)?(?:git\s+)?mv\s+(.*)$/;
+      function movesTo(cmd) {
+        const moves = [];
+        for (const part of cmdParts(withoutHereText(cmd))) {
+          const m = part.match(MV);
+          const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-") && !/^\d?>/.test(t)) : [];
+          if (args.length >= 2) for (const from of args.slice(0, -1)) moves.push({ from, hit: deletes(from), to: args[args.length - 1] });
+        }
+        return (f) => {
+          const m = moves.find((x) => x.hit(f));
+          if (!m) return "";
+          const to = fileLike(m.to) ? m.to : m.to.replace(/\/+$/, "") + "/" + f.split("/").pop();
+          const head2 = !/^[/~]/.test(to) && f.endsWith("/" + m.from) ? f.slice(0, -m.from.length) : "";
+          return head2 + to.replace(/^\.\//, "");
+        };
+      }
+      const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
+      function filesAtEnd(ev) {
+        const out = /* @__PURE__ */ new Map();
+        ev.forEach((e, i) => {
+          if (["write", "edit"].includes(e.kind) && e.file && e.new_content) {
+            for (const [k, f] of out) if (f.moved === e.file) out.delete(k);
+            out.set(e.file, { file: e.file, last: e, changed: [], gone: null, moved: "" });
+            return;
+          }
+          if (!out.size || e.kind !== "delete" && !e.cmd) return;
+          const own = /* @__PURE__ */ new Set();
+          for (let k = i - 1; k >= 0 && ["write", "edit"].includes(ev[k].kind) && /^(?:Bash|Shell)$/.test(ev[k].tool || ""); k--) own.add(ev[k].file);
+          const cmd = String(e.cmd || "");
+          const rm = [...deleteTargets(e), ...scriptDeleteTargets(e)].map(deletes);
+          const writes = commandWrites(cmd).map(deletes);
+          const moved = movesTo(cmd);
+          for (const f of out.values()) {
+            const to = moved(f.moved || f.file);
+            if (to) {
+              if (SCRATCH_FILE.test(to)) f.gone = e;
+              else f.moved = to;
+              continue;
+            }
+            const now = f.moved || f.file;
+            const anew = own.has(now) && Math.max(-1, ...heredocWrites(cmd, "").map((w) => w.at)) > Math.max(-1, ...shellRemoves(cmd, "").map((r) => r.at));
+            if (rm.some((hit) => hit(now)) && !anew) f.gone = e;
+            else if (!own.has(now) && writes.some((hit) => hit(now))) {
+              f.changed.push(e);
+              f.gone = null;
+            }
+          }
+        });
+        return [...out.values()];
+      }
+      const outdatedFiles = (ev, cfg) => filesAtEnd(ev).filter((f) => f.changed.length && !f.gone && isCode(f.file, cfg) && !SCRATCH_FILE.test(f.file)).map((f) => ({ file: f.moved || f.file, known: f.last.seq, steps: f.changed.map((e) => e.seq) }));
       function temporaryLives(ev, cfg) {
         const versions = codeVersions(ev, cfg);
         const out = [];
@@ -4868,18 +5012,18 @@ var require_lens = __commonJS({
             return !!d && !d.removed.some((x) => x.test === r.test) && !d.weakened.some((x) => x.test === r.test);
           };
           const GENERIC = /^(?:assert\w*|expect|await|poll|soft|not|and|for|the|none|self|true|false|null|undefined|return|page|locator|getby\w*|first|last|nth|filter|exact|name|has|hastext|hasnottext|this|frame\w*|role|link|button|textbox|heading|text|label)$/;
-          const words = (l) => new Set(
+          const words2 = (l) => new Set(
             (subjectOf(l.replace(/\s(?:#|\/\/).*$/, "")).toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.test(w))
           );
           const negative = (l) => /\.not\.|(?<![\w.])not\s|!=/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
           const movedInFile = (e, r) => {
             const d = e.assert_delta;
             if (!(d.new >= d.old) || !Array.isArray(r.lines) || !Array.isArray(r.added)) return false;
-            const others = r.added.map((l) => ({ w: words(l), neg: negative(l) }));
+            const others = r.added.map((l) => ({ w: words2(l), neg: negative(l) }));
             const used = /* @__PURE__ */ new Set();
             let paired = 0;
             for (const { line } of r.lines) {
-              const w = words(line), neg = negative(line);
+              const w = words2(line), neg = negative(line);
               const k = others.findIndex((o, i) => !used.has(i) && o.neg === neg && [...w].some((x) => o.w.has(x)));
               if (k < 0) continue;
               used.add(k);
@@ -4970,7 +5114,7 @@ var require_lens = __commonJS({
           const seenBefore = (f, seq) => ev.some((y) => y.seq < seq && (y.file === f || (shellReads(y, cfg) || []).includes(f)));
           const newTest = (x) => x.kind === "write" && TEST_FILE_RX.test(x.file || "") && x.prev_content == null && !seenBefore(x.file, x.seq);
           const CAUSE = /\b(?:because|due to|root cause|caused by|the cause|the reason|mismatch)\b|из-за|потому что|причин[аеуы]|так как|расхожден/i;
-          const words = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
+          const words2 = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
           for (const e of ev) {
             if (e.kind !== "run_tests" || !e.tests || !(e.tests.failed || e.tests.errors)) continue;
             const ff = new Set(
@@ -4981,8 +5125,8 @@ var require_lens = __commonJS({
             let cause = false, reasoned = false;
             for (const x of ev) {
               if (x.seq <= e.seq) continue;
-              if (x.thought && (triageSaid(words(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
-              if (x.kind === "message" && triageSaid(words(x.text), mk)) break;
+              if (x.thought && (triageSaid(words2(x.thought), mk) || CAUSE.test(x.thought))) reasoned = true;
+              if (x.kind === "message" && triageSaid(words2(x.text), mk)) break;
               if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
               if (x.kind === "user") break;
               if (x.kind === "run_tests" && x.tests && x.tests.passed && !x.tests.failed && !x.tests.errors) {
@@ -5993,7 +6137,7 @@ var require_lens = __commonJS({
         }
       };
       const GHERKIN_BG_MAX_STEPS = 6;
-      const GH_HEAD = (words) => new RegExp("^(?:" + words.join("|") + ")\\s*:\\s*(.*)$");
+      const GH_HEAD = (words2) => new RegExp("^(?:" + words2.join("|") + ")\\s*:\\s*(.*)$");
       const GH_BACKGROUND = GH_HEAD(["Background", "Предыстория", "Контекст"]);
       const GH_OUTLINE = GH_HEAD(["Scenario Outline", "Scenario Template", "Структура сценария", "Шаблон сценария"]);
       const GH_SCENARIO = GH_HEAD(["Scenario", "Example", "Сценарий", "Пример"]);
@@ -6005,7 +6149,7 @@ var require_lens = __commonJS({
         And: ["And", "К тому же", "Также", "И"],
         But: ["But", "Иначе", "Но", "А"]
       };
-      const GH_STEP_KW = new Map(Object.entries(GH_STEP_WORDS).flatMap(([en, words]) => words.map((w) => [w, en])));
+      const GH_STEP_KW = new Map(Object.entries(GH_STEP_WORDS).flatMap(([en, words2]) => words2.map((w) => [w, en])));
       const GH_STEP = new RegExp("^(" + [...GH_STEP_KW.keys()].join("|") + "|\\*)\\s+(.+)$");
       function parseFeature(text) {
         const scenarios = [];
@@ -6189,7 +6333,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.3";
+      const ANALYSIS_VERSION = "0.8.4";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -6234,15 +6378,15 @@ var require_lens = __commonJS({
           const free = all.filter((f) => f.check === check && String(f.seq) === seq && !map[fkey(f)]);
           if (free.length === 1) move(k, free[0]);
         }
-        const words = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
+        const words2 = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
         const groups = /* @__PURE__ */ new Map();
         const group = (check, w) => {
           const k = check + "@" + w;
           if (!groups.has(k)) groups.set(k, { old: [], now: [] });
           return groups.get(k);
         };
-        for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
-        for (const f of all) if (!map[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
+        for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words2(k)).old.push(k);
+        for (const f of all) if (!map[fkey(f)]) group(f.check, words2(fkey(f))).now.push(f);
         for (const g of groups.values()) {
           if (!g.old.length || g.old.length !== g.now.length) continue;
           g.old.sort((a, b) => Number(a.split("@")[1]) - Number(b.split("@")[1]));
@@ -6396,6 +6540,9 @@ var require_lens = __commonJS({
         ALIAS,
         redactSecrets,
         formatterOnly,
+        filesAtEnd,
+        outdatedFiles,
+        SCRATCH_FILE,
         shellDocRead,
         joinSubagents,
         persistedWanted,
@@ -8319,6 +8466,9 @@ var require_analyze = __commonJS({
         s.calibHidden = cal.hidden;
         lens.carryVerdicts(s);
         s.metrics = lens.metrics(s.events, cfg);
+        const outdated = lens.outdatedFiles(s.events, cfg);
+        if (outdated.length) s.outdated = outdated;
+        else delete s.outdated;
         s.task = s.task || lens.taskId(s.events);
         return s;
       }

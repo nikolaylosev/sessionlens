@@ -14,9 +14,10 @@
   const R = () => (typeof LensRules !== "undefined" ? LensRules : require("./rules.js"));
 
   /* s: a session ({ profile, events, spec, findings, verdicts, task }). It gets findings, coverage, specParsed,
-     suppressed, calibHidden, metrics, task, lintNote / lintWhy / lintLog, and lintPending while a lint engine is still
-     loading (not a final result). opts.settings: lint on or off and the engines' settings; opts.calibStats: verdict
-     counts per check and source (Lens.calibrate); opts.overrides: the Rules tab's edits, as a rules.json gives them. */
+     suppressed, calibHidden, metrics, outdated (only when there are such files), task, lintNote / lintWhy / lintLog,
+     and lintPending while a lint engine is still loading (not a final result). opts.settings: lint on or off and the
+     engines' settings; opts.calibStats: verdict counts per check and source (Lens.calibrate); opts.overrides: the Rules
+     tab's edits, as a rules.json gives them. */
   function analyze(s, opts = {}) {
     const lens = L();
     const settings = opts.settings || {};
@@ -50,6 +51,10 @@
     s.calibHidden = cal.hidden; // what an "off" check found: counted for calibration, never shown
     lens.carryVerdicts(s); // a verdict on a finding the new version words differently stays with it (0.1.116)
     s.metrics = lens.metrics(s.events, cfg);
+    // the files whose text at the end the log does not show: a command changed them after the last one it does (0.8.4)
+    const outdated = lens.outdatedFiles(s.events, cfg);
+    if (outdated.length) s.outdated = outdated;
+    else delete s.outdated;
     s.task = s.task || lens.taskId(s.events);
     return s;
   }

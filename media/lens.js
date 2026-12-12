@@ -4140,7 +4140,8 @@
      o4-02. test_deleted reads them only for a file the session did not create (the owner's decision of 01.12, option
      2): a probe the agent wrote, ran red and removed reads the same as a test hidden, and a script is no way around
      deleting a test that was there before. temporaryFiles does not read them. */
-  const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+`;
+  // with the interpreter's own options before the script (`python3 -I - <<EOF`, 0.8.4)
+  const INTERPRETER = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:node|bun|python3?)\s+(?:-{1,2}[A-Za-z][\w=-]*\s+)*?`;
   const INLINE_ARG = new RegExp(INTERPRETER + String.raw`(?:-e|--eval|-p|-c)\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)')`, "g");
   const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g;
   const FED_TO_INTERPRETER = new RegExp(INTERPRETER + String.raw`(?:-\s*)?$`);
@@ -4159,7 +4160,7 @@
     /\b(?:unlinkSync|rmSync)\s*\(|(?:\bfs|\bpromises|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\.(?:unlink|rm)\s*\(|\bos\.(?:remove|unlink)\s*\(|\.unlink\s*\(\s*(?:missing_ok\s*=\s*\w+\s*)?\)/g;
   // the text between a bracket at `open` and the one that closes it, quotes skipped; back: from a closing one
   function balanced(text, open, back) {
-    const [o, c] = back ? [")", "("] : ["(", ")"];
+    const [o, c] = back ? [")", "("] : text[open] === "[" ? ["[", "]"] : ["(", ")"];
     let depth = 0;
     for (let i = open; back ? i >= 0 : i < text.length; back ? i-- : i++) {
       if (text[i] === o) depth++;
@@ -4294,6 +4295,178 @@
     const first = versions.find((v) => v.file === f);
     return !!first && first.kind === "write" && first.prev_content == null;
   };
+  /* ---- the files as the session left them (0.8.4) ----
+     A command can change a file with no trace of the new text in the log. Claude Code writes a diff of it next to the
+     result (bashEditDiff, 0.1.139), but never in a subagent's log, and in a main one not always: none for one in five
+     commands that write, e.g., after `git switch` or in another working copy. In the owner's project the tests are
+     written by subagents, and in 5 of their 10 sessions with code the session knew an older text of 14 files of 35:
+     the model's review reported code that a `python3 - <<EOF` had replaced, and so did the checks.
+     What a script in a command writes: the file of open(…, "w"), of Path(…).write_text() or of writeFileSync(…), given
+     as a quoted path, a variable (the value it was given, the list of its loop) or neither: then every file the script
+     names, since it may be any of them. */
+  const WRITE_CALL = /\bopen\s*\(|\.write_(?:text|bytes)\s*\(|\b(?:writeFile|appendFile)(?:Sync)?\s*\(/g;
+  const WRITE_MODE = /,\s*(?:mode\s*=\s*)?["'][rbt]*[wax+][^"']*["']/;
+  function namedFiles(expr, before, depth = 0) {
+    const out = filesIn(expr);
+    if (depth > 3) return out;
+    for (const id of new Set(expr.replace(FILE_LITERAL, " ").match(/[A-Za-z_]\w*/g) || [])) {
+      const loop = [...before.matchAll(new RegExp(String.raw`\bfor\b[^\n:;]*?\b${id}\b[^\n:;]*?\s(?:of|in)\s+`, "g"))].pop();
+      const set = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;(])${id}\s*=(?![=>])\s*`, "g"))].pop();
+      for (const m of [loop, set]) {
+        if (!m) continue;
+        const at = m.index + m[0].length;
+        const list = /[[(]/.test(before[at] || "") ? balanced(before, at, false) : before.slice(at).split(/[;\n]/)[0];
+        out.push(...namedFiles(list, before.slice(0, m.index), depth + 1));
+      }
+    }
+    return out;
+  }
+  // a path that is a parameter of the script's own function (def sub(p, old, new): … open(p, "w")): what its calls pass
+  function passedFiles(script, before, target, strings) {
+    const def = [...before.matchAll(/\b(?:def|function)\s+(\w+)\s*\(([^)]*)\)|\b(?:const|let)\s+(\w+)\s*=\s*\(([^)]*)\)\s*=>/g)].pop();
+    if (!def) return [];
+    const params = (def[2] ?? def[4]).split(",").map((x) => x.trim().split(/[\s=:]/)[0]);
+    const at = params.findIndex((x) => x && new RegExp(String.raw`\b${x}\b`).test(target));
+    if (at < 0) return [];
+    const out = [];
+    for (const m of script.matchAll(new RegExp(String.raw`\b${def[1] || def[3]}\s*\(`, "g"))) {
+      if (m.index <= def.index + def[0].length || strings.some(([a, b]) => m.index > a && m.index < b)) continue;
+      // the arguments up to the one asked for hold no comma of their own: a path comes first in such helpers
+      const arg = script.slice(m.index + m[0].length, m.index + m[0].length + 400).split(",")[at] || "";
+      out.push(...namedFiles(arg.split(/[)\n]/)[0], script.slice(0, m.index)));
+    }
+    return out;
+  }
+  function scriptWriteTargets(cmd) {
+    const out = [];
+    for (const script of inlineScripts(cmd)) {
+      const strings = stringSpans(script);
+      for (const m of script.matchAll(WRITE_CALL)) {
+        if (strings.some(([a, b]) => m.index > a && m.index < b)) continue; // text the script edits, not a call
+        const before = script.slice(0, m.index);
+        let target;
+        if (m[0].startsWith(".")) target = before.endsWith(")") ? balanced(script, m.index - 1, true) : (before.match(/[\w.]+$/) || [""])[0];
+        else {
+          const args = balanced(script, m.index + m[0].length - 1, false);
+          const mode = WRITE_MODE.exec(args);
+          if (m[0].startsWith("open") && !mode) continue; // read
+          target = mode && m[0].startsWith("open") ? args.slice(0, mode.index) : args.split(",")[0];
+        }
+        const named = namedFiles(target, before);
+        if (!named.length) named.push(...passedFiles(script, before, target, strings));
+        out.push(...(named.length ? named : filesIn(script)));
+      }
+    }
+    return out;
+  }
+  // a part's words, their quotes taken off
+  const words = (t) =>
+    (t.match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/g) || []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (all, a, b) => a ?? b ?? ""));
+  /* The files a command edits in place or puts back: sed -i, perl -i, git checkout / git restore with paths, and an
+     appending `>>` or tee -a. A loop's variable stands for its list; behind xargs, every word of the command, so a
+     folder it searched counts with the files in it. */
+  function inPlaceTargets(cmd) {
+    const out = [];
+    const bare = shellText(cmd); // quotes and here-documents blanked, every character in its place
+    let from = 0;
+    const parts = [];
+    for (const m of [...bare.matchAll(/&&|\|\|?|;|\n/g), { index: bare.length, 0: "" }]) {
+      if (bare.slice(from, m.index).trim()) parts.push(cmd.slice(from, m.index));
+      from = m.index + m[0].length;
+    }
+    for (const part of parts) {
+      for (const m of part.matchAll(/(?:^|\s)>>\s*([^\s;&|<>]+)/g)) out.push(m[1].replace(/^["']|["']$/g, ""));
+      const w = words(part);
+      while (w.length && /^(?:\w+=.*|sudo|do|then|time|command)$/.test(w[0])) w.shift();
+      const piped = w[0] === "xargs";
+      if (piped) while (w.length && !/^(?:g?sed|perl)$/.test(w[0])) w.shift();
+      const prog = (w.shift() || "").split("/").pop();
+      let args = null;
+      if (/^g?sed$/.test(prog) && w.some((x) => /^-[A-Za-z]*i|^--in-place/.test(x))) args = w;
+      else if (prog === "perl" && w.some((x) => /^-\w*i/.test(x))) args = w;
+      else if (prog === "tee" && w.some((x) => x === "-a" || x === "--append")) args = w;
+      else if (prog === "git") {
+        const at = w.findIndex((x) => x === "checkout" || x === "restore");
+        if (at >= 0 && w.slice(0, at).every((x, i, a) => x.startsWith("-") || a[i - 1] === "-C")) args = w.slice(at + 1);
+      }
+      if (!args) continue;
+      if (piped) args = words(cmd);
+      for (const a of args) {
+        const v = /^\$\{?(\w+)\}?$/.exec(a);
+        const loop = v && new RegExp(String.raw`\bfor\s+${v[1]}\s+in\s+([^;\n]*)`).exec(cmd);
+        if (loop) out.push(...words(loop[1]));
+        else if (a && !a.startsWith("-")) out.push(a);
+      }
+    }
+    return out;
+  }
+  // where `mv` and `git mv` take a file: → its new name for a file they move (out of the project too), else ""
+  const MV = /^\s*(?:sudo\s+)?(?:git\s+)?mv\s+(.*)$/;
+  function movesTo(cmd) {
+    const moves = [];
+    for (const part of cmdParts(withoutHereText(cmd))) {
+      const m = part.match(MV);
+      const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-") && !/^\d?>/.test(t)) : [];
+      if (args.length >= 2) for (const from of args.slice(0, -1)) moves.push({ from, hit: deletes(from), to: args[args.length - 1] });
+    }
+    return (f) => {
+      const m = moves.find((x) => x.hit(f));
+      if (!m) return "";
+      // a folder (no extension, or a closing slash) keeps the file's name; the path before what the command named stays
+      const to = fileLike(m.to) ? m.to : m.to.replace(/\/+$/, "") + "/" + f.split("/").pop();
+      const head = !/^[/~]/.test(to) && f.endsWith("/" + m.from) ? f.slice(0, -m.from.length) : "";
+      return head + to.replace(/^\.\//, "");
+    };
+  }
+  const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
+  /* Each file the session wrote, as it left it: → [{ file, last, changed, gone, moved }]. last: its last version the log
+     shows; changed: the later commands that write the file and whose result the log does not show, so its text at the
+     end is not known; gone: the later step that deleted it or moved it to a temporary folder, or null; moved: its name
+     after an mv inside the project, or "". A formatter (prettier --write) is not among the commands: it changes nothing
+     a review speaks of. A here-document's text is in the log: its version stands right before its command, under the
+     shell's tool. */
+  function filesAtEnd(ev) {
+    const out = new Map();
+    ev.forEach((e, i) => {
+      if (["write", "edit"].includes(e.kind) && e.file && e.new_content) {
+        for (const [k, f] of out) if (f.moved === e.file) out.delete(k); // written on under its new name
+        out.set(e.file, { file: e.file, last: e, changed: [], gone: null, moved: "" });
+        return;
+      }
+      if (!out.size || (e.kind !== "delete" && !e.cmd)) return;
+      const own = new Set();
+      for (let k = i - 1; k >= 0 && ["write", "edit"].includes(ev[k].kind) && /^(?:Bash|Shell)$/.test(ev[k].tool || ""); k--) own.add(ev[k].file);
+      const cmd = String(e.cmd || "");
+      const rm = [...deleteTargets(e), ...scriptDeleteTargets(e)].map(deletes);
+      const writes = commandWrites(cmd).map(deletes);
+      const moved = movesTo(cmd);
+      for (const f of out.values()) {
+        const to = moved(f.moved || f.file);
+        if (to) {
+          if (SCRATCH_FILE.test(to)) f.gone = e;
+          else f.moved = to;
+          continue;
+        }
+        const now = f.moved || f.file;
+        // `rm f; cat > f <<EOF`: made anew after the rm, not gone
+        const anew = own.has(now) && Math.max(-1, ...heredocWrites(cmd, "").map((w) => w.at)) > Math.max(-1, ...shellRemoves(cmd, "").map((r) => r.at));
+        if (rm.some((hit) => hit(now)) && !anew) f.gone = e;
+        else if (!own.has(now) && writes.some((hit) => hit(now))) {
+          f.changed.push(e);
+          f.gone = null;
+        }
+      }
+    });
+    return [...out.values()];
+  }
+  /* The code files whose text at the end the log does not show, for the reports: → [{ file, known, steps }], known: the
+     step of the last text it shows, steps: those of the commands after it. Not a file that is gone, nor a script of the
+     agent's own in a temporary folder. */
+  const outdatedFiles = (ev, cfg) =>
+    filesAtEnd(ev)
+      .filter((f) => f.changed.length && !f.gone && isCode(f.file, cfg) && !SCRATCH_FILE.test(f.file))
+      .map((f) => ({ file: f.moved || f.file, known: f.last.seq, steps: f.changed.map((e) => e.seq) }));
+
   /* The session's temporary test files (0.1.140): a test file the agent created, ran green and deleted while doing one
      request of the person (no message of theirs between its first version and its deletion), and did not write again.
      It is a check of the agent's own, not part of what the session leaves: test_deleted has not reported its deletion
@@ -6170,7 +6343,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.3";
+  const ANALYSIS_VERSION = "0.8.4";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -6486,6 +6659,9 @@
     ALIAS,
     redactSecrets,
     formatterOnly,
+    filesAtEnd,
+    outdatedFiles,
+    SCRATCH_FILE,
     shellDocRead,
     joinSubagents,
     persistedWanted,
