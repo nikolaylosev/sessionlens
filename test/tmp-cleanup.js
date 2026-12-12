@@ -3,6 +3,7 @@
    with fs.mkdtempSync in the system's temp folder is removed when that process ends. The tests made such folders
    (sl-global-…, sl-home-…, sl-usage-…) and left them: on the owner's machine 12,497 of them by 8 Dec 2026, about a
    hundred more each `npm test`. A folder made elsewhere (in the project, in a folder a test chose) is left alone. */
+require("./own-home");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
