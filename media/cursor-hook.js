@@ -641,6 +641,8 @@ var require_i18n = __commonJS({
           s_reset_all: "Delete everything",
           s_reset_all_confirm: "Delete all sessions and all calibration history? This cannot be undone.",
           s_reset_all_done: "Done — everything cleared.",
+          s_reset_here_confirm: "Delete the sessions this window shows ({p}: {n})? The sessions of other projects ({m}) and the calibration history are kept. To delete everything, choose Show all projects in the Sessions list first. This cannot be undone.",
+          s_reset_here_done: "Done — the sessions of {p} are deleted.",
           unverified_opt: " (unvalidated)",
           // ---- phase 7: what a profile checks (under the Profile list) ----
           "profile_desc_qa-ts": "Playwright, Jest, Vitest, TypeScript / JavaScript",
@@ -6652,6 +6654,8 @@ var require_lens = __commonJS({
           agent: origin.agent,
           project: origin.project,
           group: cleanGroup(s.group),
+          folder: cleanProject(s.folder),
+          // the project it came in with, when the host knows one (0.8.5)
           checkStats,
           sourceStats,
           confirmed,

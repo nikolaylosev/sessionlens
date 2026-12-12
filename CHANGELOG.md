@@ -2,6 +2,19 @@
 
 ## 0.8.5
 
+### Added
+- **A window shows the sessions of its project.** With a folder open, the Sessions list has the sessions of that project
+  only, and its first row says how many are of other ones. Click it, or the button in the list's title, to see all; the
+  choice is kept for the workspace. A session is of the project the agent worked in, and of the one it came in with: the
+  folder the orchestrator's server runs in, or the one open where you imported it. Pasted text and the like are under
+  **No project**. **Add to this project** in a session's menu puts one here by hand. With no folder open, every session
+  is shown, as before.
+
+- **Delete everything keeps the other projects' sessions.** It deleted every session there is, also the ones of projects
+  you were not looking at. Now it deletes the sessions the window shows and says how many it keeps; the calibration
+  history stays too. With all projects shown it deletes everything, as before. Renaming or deleting one of your groups
+  leaves the other projects' sessions in it.
+
 ### Fixed
 - **A test changed by a command right after a red run is a fix too.** `fix_after_fail_without_triage` looked for edits
   made with the agent's edit tools. An agent that changes a test with a script (`python3 - <<EOF`, `node -e`) or with

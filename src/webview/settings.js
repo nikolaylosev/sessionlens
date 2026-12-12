@@ -2,7 +2,7 @@
 /* SessionLens panel — the ⚙ Settings tab. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, T, applyTheme, esc, hostTheme, save, state } from "./common.js";
-import { curS, isDemo, metas, onGenChanged, sessionStore } from "./store.js";
+import { curS, isDemo, loadIndex, metas, onGenChanged, sessionStore } from "./store.js";
 import { renderList } from "./sessions.js";
 import { compact, money, renderRaw, renderReview } from "./review.js";
 import { renderCalLog } from "./calibration.js";
@@ -216,6 +216,18 @@ export function initSettings() {
     setTimeout(() => ($("#s-reset-settings-status").textContent = ""), 2500);
   });
   $("#s-reset-all").addEventListener("click", async () => {
+    // a window shows its project's sessions (0.8.5): only those go, and what all projects share stays
+    const at = await window.__slSessionScope();
+    if (at && at.elsewhere > 0) {
+      if (!(await confirmDialog(T("s_reset_here_confirm", { p: at.project, n: at.here, m: at.elsewhere })))) return;
+      await sessionStore.clear();
+      Object.assign(state, { loaded: {}, revs: {}, gens: {}, current: null });
+      await loadIndex();
+      $("#s-reset-status").textContent = T("s_reset_here_done", { p: at.project });
+      setTimeout(() => ($("#s-reset-status").textContent = ""), 2000);
+      renderList();
+      return;
+    }
     if (!(await confirmDialog(T("s_reset_all_confirm")))) return;
     await sessionStore.clear();
     state.index = {};

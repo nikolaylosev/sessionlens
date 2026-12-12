@@ -457,7 +457,10 @@ Key points:
   one, which the effect of a moved rule uses, and `hiddenCount`, the findings calibration hides, which the Sessions
   tree shows. Schema 4 (0.1.124) added `agent` (Claude Code, Codex, Cursor, claude.ai or text) and `project` (the
   folder the agent worked in), which the import now stores on the session, and `openCount`, the findings without a
-  verdict, and `group`, the person's own group for "My groups" in the Sessions tree. `open()` rebuilds a summary of an
+  verdict, and `group`, the person's own group for "My groups" in the Sessions tree. `folder` (0.8.5) is the project a session
+  came in with, set by the host: the folder of the orchestrator's server, or the one open in the window of the import.
+  With `project` it says whose the session is (`isHere()` in `extension.js`), and so what a window lists and what
+  **Delete everything** takes. `open()` rebuilds a summary of an
   older schema once.
 - **What a session keeps besides the events.** `source_text` is the transcript when it is under 400 000 characters.
   `importGen` is the `IMPORT_GEN` of that import (4 at 0.1.122, 5 at 0.1.124: a step's `file` and `cmd` have the home folder
