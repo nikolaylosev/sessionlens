@@ -334,7 +334,7 @@ For the `qa-python` profile, and for the `.py` files of `qa-api` (0.1.129). Via 
 
 | Check | Default | Raised when |
 |---|---|---|
-| `no_assertion_after_action` | High | A `test_…` function or method calls other code but has no `assert` statement, `assert*(...)` call, or `with pytest.raises(...)`/`with pytest.warns(...)` anywhere — nothing is actually verified. Functions decorated `@pytest.fixture` are never checked, even if named `test_…` |
+| `no_assertion_after_action` | High | A `test_…` function or method calls other code but has no `assert` statement, `assert*(...)` call, Playwright's `expect(...)`, `pytest.fail(...)`, `pytest.raises(...)`/`pytest.warns(...)` or `raise` of its own — nothing is actually verified. A function or method of the same file that checks, such as `self.check(...)`, counts as one (0.8.4). Functions decorated `@pytest.fixture` are never checked, even if named `test_…` |
 | `swallowed_exception` | High | An `except:` block whose body is only `pass` or `...` |
 | `assert_args_reversed` | Medium | unittest-style `self.assertEqual(actualValue, 5)` — the literal usually goes first. Does not apply to a plain `assert` statement, which has no fixed argument order |
 

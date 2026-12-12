@@ -13,9 +13,9 @@
      `assert actual == 5` statement — `==` is symmetric, so a bare assert has no "argument order" to get
      backwards in the first place.
 
-   What DOES transfer, with adaptation: `no-assertion-after-action` now also recognises Python's own
-   `assert` statement (not just an assert*-named call) and a `with pytest.raises(...)`/`with
-   pytest.warns(...)` block as evidence something was actually checked. `swallowed-exception` maps to
+   What DOES transfer, with adaptation: `no-assertion-after-action` also recognises Python's own `assert` statement (not
+   just an assert*-named call), `pytest.raises(...)` / `pytest.warns(...)`, and since 0.8.4 Playwright's `expect(...)`,
+   `pytest.fail(...)`, a `raise` of the test's own and a helper of the same file that checks (CHECK_CALL, helpersOf). `swallowed-exception` maps to
    Python's `except: pass` (Python can't have a truly empty block — `pass`, or a bare `...`, is its
    equivalent of an empty body).
 
@@ -86,29 +86,86 @@
     return null;
   };
 
-  // assert <expr>; self.assertX(...)/assertX(...) (unittest); with pytest.raises(...)/pytest.warns(...):
+  /* What counts as a check in a test (until 0.8.4 only `assert`, a call named assert… and `with pytest.raises`). By the
+     name of a call: assertEqual, assert_that, _assert_status; Playwright's expect(…) and a method named expect_… (not the
+     page's expect_popup and the like, which wait); pytest.fail, self.fail, failUnless…; pytest.raises / pytest.warns, in a
+     `with` or given the function. Or a `raise` with an exception of the test's own (`else: raise Exception("must
+     fail")`), not in a function it defines (a fake's) nor in an `except`, where it passes an error on. */
+  const CHECK_CALL =
+    /^_*[Aa]ssert|^_*expect(?:$|[A-Z]|_(?!(?:popup|page|request|request_finished|response|navigation|download|console_message|file_chooser|event|websocket|worker)$))|^fail(?:$|Unless|If)|^(?:raises|warns)$/;
   const hasAssertion = (body) => {
     if (body.descendantsOfType("assert_statement").length) return true;
-    for (const call of body.descendantsOfType("call")) {
-      const n = callName(call);
-      if (n && /^assert/i.test(n)) return true;
-    }
-    for (const ws of body.descendantsOfType("with_statement")) {
-      for (const item of ws.descendantsOfType("with_item")) {
-        const v = item.childForFieldName("value");
-        if (v && v.type === "call") {
-          const n = callName(v);
-          if (n && /^(raises|warns)$/i.test(n)) return true;
-        }
-      }
+    for (const call of body.descendantsOfType("call")) if (CHECK_CALL.test(callName(call) || "")) return true;
+    for (const r of body.descendantsOfType("raise_statement")) {
+      let up = r.parent;
+      while (up && !["function_definition", "lambda", "except_clause"].includes(up.type)) up = up.parent;
+      if (up && up.type === "function_definition" && up.startIndex < body.startIndex) return true;
     }
     return false;
   };
+  /* The functions of the file, for a check in a helper: the module's by name, and each class's methods with its bases.
+     In the owner's project every test of 52 was `self.check("SITE-L1-01")`, and the method compares with the recorded
+     answers by three assertions: 52 high findings. As for Playwright's TypeScript tests (expect-expect, a function of the
+     same file that calls expect()). */
+  function helpersOf(root) {
+    const functions = new Map(),
+      classes = new Map();
+    for (const fn of root.descendantsOfType("function_definition")) {
+      const name = (fn.childForFieldName("name") || {}).text;
+      let up = fn.parent;
+      while (up && !["class_definition", "function_definition"].includes(up.type)) up = up.parent;
+      if (up && up.type === "class_definition") {
+        const cls = (up.childForFieldName("name") || {}).text;
+        if (!classes.has(cls)) {
+          const bases = up.childForFieldName("superclasses");
+          classes.set(cls, { methods: new Map(), bases: bases ? bases.namedChildren.filter((b) => b.type === "identifier").map((b) => b.text) : [] });
+        }
+        classes.get(cls).methods.set(name, { fn, cls });
+      } else functions.set(name, { fn, cls: "" });
+    }
+    const method = (cls, name, seen = new Set()) => {
+      const c = classes.get(cls);
+      if (!c || seen.has(cls)) return null;
+      seen.add(cls);
+      if (c.methods.has(name)) return c.methods.get(name);
+      for (const b of c.bases) {
+        const m = method(b, name, seen);
+        if (m) return m;
+      }
+      return null;
+    };
+    // the function of this file a call runs, or null: check(…), self.check(…), cls.check(…), super().check(…), Cart.check(…)
+    const called = (call, cls) => {
+      const f = call.childForFieldName("function");
+      if (!f) return null;
+      if (f.type === "identifier") return functions.get(f.text) || null;
+      const on = f.type === "attribute" ? f.childForFieldName("object") : null;
+      if (!on) return null;
+      return method(/^(?:self|cls|super\(.*\))$/.test(on.text) ? cls : on.text, callName(call));
+    };
+    const checks = ({ fn, cls }, seen = new Set()) => {
+      const body = fn.childForFieldName("body");
+      if (!body || seen.has(fn.startIndex)) return false;
+      seen.add(fn.startIndex);
+      if (hasAssertion(body)) return true;
+      return body.descendantsOfType("call").some((c) => {
+        const h = called(c, cls);
+        return !!h && checks(h, seen);
+      });
+    };
+    const classOf = (fn) => {
+      let up = fn.parent;
+      while (up && !["class_definition", "function_definition"].includes(up.type)) up = up.parent;
+      return up && up.type === "class_definition" ? (up.childForFieldName("name") || {}).text : "";
+    };
+    return { checks: (fn) => checks({ fn, cls: classOf(fn) }) };
+  }
 
   const RULE_IMPLS = {
     // Reuses the same check name Detox's and Java's engines report: a test function/method that calls
     // other code but never actually checks anything.
     "no-assertion-after-action"(root, report) {
+      const helpers = helpersOf(root);
       for (const node of root.descendantsOfType(["function_definition", "decorated_definition"])) {
         // descendantsOfType with a decorated_definition ALSO returns the function_definition it wraps
         // (it's a descendant too) — skip a bare function_definition that is itself wrapped one level up,
@@ -122,7 +179,7 @@
         if (!body) continue;
         const calls = body.descendantsOfType("call");
         if (!calls.length) continue;
-        if (!hasAssertion(body))
+        if (!helpers.checks(fn))
           report(
             fn,
             `${nameNode.text}() calls other code but has no assert/assert*(...)/pytest.raises(...) anywhere in its body — nothing is actually verified`,
