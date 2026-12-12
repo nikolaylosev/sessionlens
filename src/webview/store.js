@@ -1,14 +1,14 @@
 // @ts-check
 /* SessionLens panel — sessions in the host's store, the background pass, calibration stats. Part of the panel's
    source (src/webview); `npm run build` bundles it into media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
-import { state } from "./common.js";
+import { state, T } from "./common.js";
 import { analyze } from "./analysis.js";
 import { renderReview } from "./review.js";
 import { rulesTimer } from "./rules.js";
 import { rerender } from "./main.js";
 
 // set in initStore(), in the order the single app.js ran its statements
-export let IS_TAB, BATCH, BG_PAUSE_MS, BG_AFTER_CHANGE_MS, sessionStore, genNow, needEngine, metas, curS, bgRun, bgTimer;
+export let IS_TAB, BATCH, BG_PAUSE_MS, BG_AFTER_CHANGE_MS, sessionStore, genNow, needEngine, metas, shownMetas, curS, bgRun, bgTimer;
 
 export function initStore() {
   // ---------- sessions (phase 4) ----------
@@ -23,6 +23,7 @@ export function initStore() {
     async list() {
       const r = await window.__slSessionList();
       if (!r || r.error) throw new Error((r && r.error) || "no session list");
+      state.project = r.project || ""; // the project whose sessions this window shows; "" when it shows every one's (0.8.5)
       return r.items;
     },
     async get(id) {
@@ -39,6 +40,8 @@ export function initStore() {
   needEngine = (profile) => (state.settings.lint === false ? Promise.resolve("off") : LensLint.ensure(Lens.lintLanguage(Lens.profile(profile))));
   // the index in the order sessions were added: the order 0.1.100 walked its sessions object in (calibration, rules, evidence)
   metas = () => Object.values(state.index).sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.created).localeCompare(String(b.created)));
+  // the ones of the project this window shows (0.8.5): what is made of the person's sessions. The calibration uses metas()
+  shownMetas = () => metas().filter((m) => !m.elsewhere);
   curS = () => state.loaded[state.current];
   /* Sessions not shown anywhere are re-analyzed by the sidebar, one at a time, newest first, when the rules or the
      ESLint switch change: the Sessions tree then shows what 0.1.100 showed at once. A tab showing a session does it
@@ -51,6 +54,26 @@ export async function loadIndex() {
   const items = await sessionStore.list();
   state.index = {};
   for (const m of items) state.index[m.id] = m;
+}
+
+/* A line before `el` that says whose sessions it counts, while the window shows one project's and there are others
+   (0.8.5), with a way to all of them. key: scope_rules, scope_stats, or scope_shared for what counts every project's. */
+export function scopeNote(el, key) {
+  const prev = el.previousElementSibling;
+  if (prev && prev.classList.contains("scope-note")) prev.remove();
+  const n = metas().length - shownMetas().length;
+  if (!n) return;
+  const p = document.createElement("p");
+  p.className = "muted scope-note";
+  p.textContent = T(key, { p: state.project, n }) + " ";
+  if (key !== "scope_shared") {
+    const b = document.createElement("button");
+    b.className = "btn tiny ghost";
+    b.textContent = T("scope_all");
+    b.addEventListener("click", () => window.__slShowAllProjects());
+    p.appendChild(b);
+  }
+  el.before(p);
 }
 
 export function adopt(r) {

@@ -2,7 +2,7 @@
 /* SessionLens panel — the ⚙ Settings tab. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, T, applyTheme, esc, hostTheme, save, state } from "./common.js";
-import { curS, isDemo, loadIndex, metas, onGenChanged, sessionStore } from "./store.js";
+import { curS, isDemo, loadIndex, onGenChanged, scopeNote, sessionStore, shownMetas } from "./store.js";
 import { renderList } from "./sessions.js";
 import { compact, money, renderRaw, renderReview } from "./review.js";
 import { renderCalLog } from "./calibration.js";
@@ -572,7 +572,8 @@ export async function renderStats() {
   const period = statsPeriod();
   $("#s-stats-period").value = period;
   const since = periodStart(period);
-  $("#s-stats-sessions").innerHTML = sessionStatsHtml(sessionStats(metas(), since));
+  scopeNote($("#s-stats-sessions"), "scope_stats");
+  $("#s-stats-sessions").innerHTML = sessionStatsHtml(sessionStats(shownMetas(), since));
   const ticket = ++statsTicket;
   $("#s-stats-own").innerHTML = `<p class="muted">${T("st_loading")}</p>`;
   const res = window.__slUsageSummary ? await window.__slUsageSummary(since) : null;

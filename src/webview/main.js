@@ -107,6 +107,12 @@ export function initMain() {
       if (!IS_TAB) renderStarter();
       return;
     }
+    if (scope === "projects") {
+      if (IS_TAB) return; // a session's tab shows its own session, whatever the window lists
+      await loadIndex();
+      rerender();
+      return;
+    }
     if (scope === "session") {
       const id = msg.sessionId;
       if (msg.meta) state.index[id] = msg.meta;

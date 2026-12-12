@@ -330,8 +330,10 @@ function lintEnabled(stored) {
 const activeWebviews = new Set();
 /* What changed decides what a page re-reads (phase 4): { scope: "keys" } settings and other small keys,
    { scope: "session", sessionId, meta } one session (meta null: deleted), { scope: "index" } the whole list,
+   { scope: "projects" } the window shows other projects' sessions than before (the sidebar's lists),
    { scope: "focus" } the page became visible again (keys and list). */
 function broadcastRefresh(except, what = { scope: "keys" }) {
+  if (what.meta) what = Object.assign({}, what, { meta: forPage(what.meta) });
   for (const w of activeWebviews) {
     if (w === except) continue;
     try {
@@ -677,11 +679,11 @@ function wireMessages(
         if ("external" in values) writeVerdictCounts(); // verdicts imported without a session count too
       } else if (msg.type === "session:list") {
         await host.ready;
-        reply({ items: host.store.list() });
+        reply({ items: host.store.list().map(forPage), project: projectScope() === "this" ? projectName() : "" });
       } else if (msg.type === "session:get") {
         await host.ready;
         const r = await host.store.get(msg.payload.id);
-        reply(r || { error: "SessionLens: no such session" });
+        reply(r ? Object.assign({}, r, { meta: forPage(r.meta) }) : { error: "SessionLens: no such session" });
       } else if (msg.type === "session:put") {
         await host.ready;
         const p = msg.payload,
@@ -700,7 +702,7 @@ function wireMessages(
           if (folder) p.session.folder = folder;
         }
         const r = await host.store.put(p.session, { baseRev: p.baseRev, analyzedGen: p.analyzedGen });
-        reply(r.ok ? { ok: true, rev: r.rev, meta: r.meta } : r);
+        reply(r.ok ? { ok: true, rev: r.rev, meta: forPage(r.meta) } : r);
         if (r.ok) {
           if (diag.sub && !p.background) scheduleDiagnostics();
           if (was && !!was.reviewed !== !!p.session.reviewed) devWrite("reviewed", devSessionRef(p.session, { reviewed: !!p.session.reviewed }));
@@ -729,6 +731,9 @@ function wireMessages(
         writeVerdictCounts();
         broadcastRefresh(webview, { scope: "session", sessionId: msg.payload.id, meta: null });
         if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+      } else if (msg.type === "projects:all") {
+        reply(true);
+        await setAllProjects(true);
       } else if (msg.type === "session:scope") {
         await host.ready;
         reply(sessionScope());
@@ -1346,6 +1351,10 @@ function sessionScope() {
   const here = visibleSessions().length;
   return { scope: projectScope(), project: projectName(), here, elsewhere: (host.storeOpen ? host.store.list().length : 0) - here };
 }
+/* A summary as the pages get it: one of another project is marked, so the sidebar leaves it out of the confirmed
+   findings, the statistics and the exports (0.8.5). The calibration counts it all the same: how reliable a check is does
+   not depend on the project. */
+const forPage = (meta) => (meta && projectScope() === "this" && isHere(meta) === false ? Object.assign({}, meta, { elsewhere: true }) : meta);
 async function setAllProjects(on) {
   allProjects = !!on;
   showScope();
@@ -1359,6 +1368,7 @@ let scopeShown = ""; // an unset key is "", as with no folder open
 function showScope() {
   if (projectScope() !== scopeShown) setContextKey("sessionlens.projectScope", (scopeShown = projectScope())); // the button in the tree's title
   if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+  broadcastRefresh(null, { scope: "projects" });
 }
 /* Add to this project, from a session's menu: for one that ran in a folder nothing ties to the project (a worktree in a
    temporary folder), or in none. */
