@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.5
+
+### Fixed
+- **A test changed by a command right after a red run is a fix too.** `fix_after_fail_without_triage` looked for edits
+  made with the agent's edit tools. An agent that changes a test with a script (`python3 - <<EOF`, `node -e`) or with
+  `sed -i` leaves no such edit in a subagent's log, so the check saw a red run, then a green one, and nothing in
+  between. Now it reads the command: a code file it changes in place counts, also when the same command runs the tests
+  again. A file the command puts back, a test broken on purpose and repaired, a script in a temporary folder and a file
+  the command does not name for sure do not count. On 216 real sessions this adds findings to 7, and no other check
+  changes.
+
 ## 0.8.4
 
 ### Fixed

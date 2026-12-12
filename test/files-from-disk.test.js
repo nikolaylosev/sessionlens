@@ -250,8 +250,9 @@ test("the panel reads them from the open folder; the hook of the Claude Code plu
   assert.equal(await picked(p.log, path.join(root, "test")), p.text);
   assert.equal(await picked(p.log, ""), p.text);
 
-  // a red run, then a fix by a command: named only when the hook sees the file
-  const q = project([W, ["bash", "npx playwright test", "  1 failed\n"], SED], { [F]: [CODE("New"), 2] });
+  // a red run, then a command that takes the assertion out: what it took out is known only when the hook sees the file
+  const weak = CODE("Old").replace("await expect(page.getByText('Old')).toBeVisible();", "");
+  const q = project([W, ["bash", "npx playwright test", "  1 failed\n"], ["bash", `sed -i '' '3d' ${F}`]], { [F]: [weak, 2] });
   const home = fs.mkdtempSync(path.join(top, "home-"));
   const stop = (cwd) =>
     JSON.parse(
@@ -261,6 +262,9 @@ test("the panel reads them from the open folder; the hook of the Claude Code plu
         encoding: "utf8",
       }).stdout || "{}",
     );
-  assert.match(stop(q.dir).reason || "", /cart\.spec\.ts right after a failure/);
-  assert.doesNotMatch(stop("").reason || "", /right after a failure/);
+  const [seen, unseen] = [stop(q.dir).reason || "", stop("").reason || ""];
+  assert.match(seen, /ssertion/);
+  assert.doesNotMatch(unseen, /ssertion/);
+  // the edit itself is read from the command (0.8.5)
+  for (const r of [seen, unseen]) assert.match(r, /cart\.spec\.ts right after a failure/);
 });
