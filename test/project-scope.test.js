@@ -142,6 +142,18 @@ test("Add to this project: a session from a folder nothing ties to it", async ()
   assert.match(h.calls.info.join("\n"), /already in "shop"/);
 });
 
+/* A page saves its own copy of the session, which has no folder. The sidebar's background analysis may save it at the
+   same time: then with the newer rev, as a page does after a conflict. */
+async function save(page, s) {
+  for (let i = 0; i < 50; i++) {
+    const { rev } = await page.window.__slSessionGet(s.id);
+    const r = await page.window.__slSessionPut(s, { baseRev: rev });
+    if (r.ok) return;
+    assert.ok(r.conflict, JSON.stringify(r));
+  }
+  assert.fail("the session kept changing");
+}
+
 test("a session imported here is this project's too, and a page's later save does not lose that", async () => {
   const h = await open([], [SHOP]);
   const sb = await openPage(h);
@@ -150,9 +162,7 @@ test("a session imported here is this project's too, and a page's later save doe
   const put = await sb.window.__slSessionPut(s, {});
   assert.equal(put.ok, true, JSON.stringify(put));
   assert.deepEqual(await shown(h), [["qa-ts", ["imported"]]]);
-  // the page's own copy has no folder
-  const again = await sb.window.__slSessionPut({ ...s, task: "T-1" }, { baseRev: put.rev });
-  assert.equal(again.ok, true, JSON.stringify(again));
+  await save(sb, { ...s, task: "T-1" });
   const got = await sb.window.__slSessionGet("imported");
   assert.deepEqual([got.session.task, got.session.folder, got.session.project], ["T-1", SHOP, API]);
   sb.close();
@@ -162,8 +172,7 @@ test("a session imported here is this project's too, and a page's later save doe
   // which, saving it, does not make it its own
   const page = await openPage(api);
   await page.ready();
-  const third = await page.window.__slSessionPut({ ...s, task: "T-2" }, { baseRev: again.rev });
-  assert.equal(third.ok, true, JSON.stringify(third));
+  await save(page, { ...s, task: "T-2" });
   assert.equal((await page.window.__slSessionGet("imported")).session.folder, got.session.folder);
   page.close();
 });
