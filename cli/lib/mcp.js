@@ -327,7 +327,7 @@ function createServer(opts) {
           /* a name the orchestrator did not give: the time it handed the session over too, as two runs of one agent
              (stopped at its plan, then done) are two sessions in the panel under the same name (0.1.147) */
           const name = str(a, "name") ? r.s.name : `${r.s.name} · ${clock(new Date())}`;
-          out.panel = { inbox: Inbox.put(home, { name, task: r.s.task, profile: cfg.profile, spec, text: r.text, file: file || undefined }).id };
+          out.panel = { inbox: Inbox.put(home, { name, task: r.s.task, profile: cfg.profile, spec, text: r.text, file: file || undefined, folder: cwd }).id };
         } catch (e) {
           throw new ToolError(`the review is done, but the session could not go to the panel: ${e.message}`);
         }

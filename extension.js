@@ -2529,18 +2529,54 @@ function inboxOn() {
 }
 // one pass after another: a timer and a focus at once would take each item once anyway (the rename), not list twice
 let inboxQueue = Promise.resolve([]);
-function takeInbox(why) {
+function takeInbox(why, now) {
   inboxQueue = inboxQueue.then(
-    () => takeInboxNow(why),
-    () => takeInboxNow(why),
+    () => takeInboxNow(why, now),
+    () => takeInboxNow(why, now),
   );
   return inboxQueue;
 }
-async function takeInboxNow(why) {
+/* Whose an item is (0.8.5). Every window looks into the one inbox, so the first to look took the session and showed its
+   message: in the owner's case the window of another project. A window takes at once the items of a folder it has open:
+   the one the orchestrator's server runs in, or the one the session ran in. The others it leaves for that window, which
+   looks every 20 seconds, and takes after OTHERS_MS: the project may not be open at all. An item that says neither
+   folder is anybody's. */
+const OTHERS_MS = 30000;
+function wantsItem(item, age) {
+  if (age >= OTHERS_MS) return true;
+  const ran = item && typeof item.text === "string" ? Lens.transcriptOrigin(item.text, {}).project : "";
+  const of = [item && item.folder, ran]
+    .filter((p) => typeof p === "string" && p)
+    .map((p) => p.replace(/^~(?=[\\/]|$)/, os.homedir()))
+    .filter((p) => path.isAbsolute(p));
+  if (!of.length) return true;
+  const open = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
+  // the same folder, one inside the open one, or around it (the open folder is a part of the project)
+  return open.some((f) => of.some((p) => V.isInside(f, path.join(p, "x")) || V.isInside(p, f)));
+}
+/* What another window wrote into the store since this one looked: its list is read again, so a session that window took
+   is here too, and not only once this window comes into focus (0.8.5). */
+let resultsSeen = 0;
+async function seeOtherWindows() {
+  let at = 0;
+  try {
+    at = fs.statSync(Inbox.resultsDir(inboxHome())).mtimeMs; // each change to a session of the inbox writes its result
+  } catch {
+    return; // none yet
+  }
+  if (at === resultsSeen || !host.storeOpen) return;
+  resultsSeen = at;
+  const changed = await host.store.refreshIfChanged();
+  // one by one, not "index": that draws an open session again, and a note the person is typing there would be lost
+  for (const id of changed) broadcastRefresh(null, { scope: "session", sessionId: id, meta: host.store.meta(id) || null });
+  if (changed.length && sessionsTreeProvider) sessionsTreeProvider.refresh();
+}
+async function takeInboxNow(why, now = Date.now()) {
   if (!inboxOn() || !fs.existsSync(Inbox.inboxDir(inboxHome()))) return [];
   await host.ready;
   const made = [];
-  for (const t of Inbox.claim(inboxHome(), `${editorTag()}-${process.pid}`)) {
+  await seeOtherWindows();
+  for (const t of Inbox.claim(inboxHome(), `${editorTag()}-${process.pid}`, now, wantsItem)) {
     try {
       const s = sessionFromInbox(t.item);
       const r = await host.store.put(s, { analyzedGen: "" });
@@ -2554,7 +2590,7 @@ async function takeInboxNow(why) {
       host.log(`inbox: ${t.id} could not be imported and is kept as ${t.id}.bad: ${String((e && e.message) || e)}`);
     }
   }
-  await takeSuggestions(why);
+  await takeSuggestions(why, now);
   if (!made.length) return made;
   broadcastRefresh(null, { scope: "index" });
   if (sessionsTreeProvider) sessionsTreeProvider.refresh();
@@ -2577,8 +2613,11 @@ async function takeInboxNow(why) {
 }
 /* 0.1.148, path B: the verdicts an orchestrator suggested (suggest_verdicts, inbox/suggest/<id>.json) into the session
    of its inbox item, next to a model's (LensSuggest.fromKeys, merge): only by the editor that took the item, so VS Code
-   and Cursor open at once do not race. A session not taken yet keeps the file; one deleted, or gone, drops it. */
-async function takeSuggestions(why) {
+   and Cursor open at once do not race. A session not taken yet keeps the file; one deleted, or gone, drops it. Another
+   window of this editor may have taken the session after this one read its list (0.8.5: the owner's suggestions were
+   dropped so): seeOtherWindows() reads it again first, and a session that is not there keeps the file for a while. */
+const SUGGEST_WAIT_MS = 10 * 60000;
+async function takeSuggestions(why, now = Date.now()) {
   const home = inboxHome();
   for (const w of Inbox.pendingSuggestions(home)) {
     const at = Inbox.stateOf(home, w.id);
@@ -2586,6 +2625,7 @@ async function takeSuggestions(why) {
     if (at && at.result && at.result.editor && at.result.editor !== editorTag()) continue; // the other editor's
     const id = at && at.state !== "deleted" ? await sessionOfInbox(w.id) : null;
     if (!id) {
+      if (!(at && at.state === "deleted") && now - Date.parse(w.body.at) < SUGGEST_WAIT_MS) continue;
       fs.rmSync(w.file, { force: true });
       host.log(`inbox: suggestions for ${w.id}, whose session is not here, dropped`);
       continue;
@@ -2949,7 +2989,8 @@ module.exports = {
     setInboxHome(fn) {
       inboxHome = fn;
     },
-    takeInbox: (why) => takeInbox(why || "test"),
+    takeInbox: (why, now) => takeInbox(why || "test", now),
+    store: () => host.store,
     writeVerdictCounts: () => writeVerdictCountsNow(),
     writeInboxResult: (s, analyzed, state) => writeInboxResult(s, analyzed, state),
     dev: () => dev,

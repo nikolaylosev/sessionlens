@@ -11,6 +11,15 @@
   the command does not name for sure do not count. On 216 real sessions this adds findings to 7, and no other check
   changes.
 
+- **Two windows open: a session from the orchestrator comes to the window of its project.** Every window looks into the
+  same inbox, and the first to look took the session and showed its message, also when another project was open in it.
+  Now the window that has the project's folder open takes it; another one does only after half a minute, when no window
+  has it. The other windows list the session within 20 seconds, not only when they come into focus.
+
+- **The orchestrator's suggestions are no longer dropped when another window took the session.** A window that had not
+  read the list of sessions again removed them with "whose session is not here, dropped". Now it reads the list first,
+  and suggestions whose session is not there yet wait for it for ten minutes.
+
 ## 0.8.4
 
 ### Fixed

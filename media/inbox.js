@@ -43,8 +43,10 @@ function writeAtomic(/** @type {string} */ file, /** @type {string} */ text) {
 }
 
 /* file (0.1.147): the log's absolute path, when the orchestrator gave one; the session keeps it (source_file), so that
-   Import again reads the log again, with what was added to it since, without a dialog */
-/** @param {string} home @param {{ name?: string, task?: string, profile: string, spec?: string, text: string, file?: string }} item */
+   Import again reads the log again, with what was added to it since, without a dialog.
+   folder (0.8.5): the folder the orchestrator's server runs in, the project's: a window that has it open takes the item
+   first */
+/** @param {string} home @param {{ name?: string, task?: string, profile: string, spec?: string, text: string, file?: string, folder?: string }} item */
 function put(home, item) {
   const id = newId();
   const file = path.join(inboxDir(home), id + ".json");
@@ -57,6 +59,7 @@ function put(home, item) {
     profile: String(item.profile),
     spec: String(item.spec || ""),
     ...(typeof item.file === "string" && path.isAbsolute(item.file) ? { file: item.file } : {}),
+    ...(typeof item.folder === "string" && path.isAbsolute(item.folder) ? { folder: item.folder } : {}),
     text: String(item.text),
   };
   writeAtomic(file, JSON.stringify(body));
@@ -73,8 +76,10 @@ const alive = (/** @type {number} */ pid) => {
 };
 
 /* Every item waiting, taken for this editor: → [{ id, item, file }], file being the .taken one. tag: "<editor>-<pid>".
-   now: the clock, for a test. */
-function claim(/** @type {string} */ home, /** @type {string} */ tag, now = Date.now()) {
+   now: the clock, for a test. wants(item, age in ms): whether this window takes it now; one it leaves stays in the
+   inbox, under its name (0.8.5). */
+/** @param {string} home @param {string} tag @param {number} [now] @param {((item: any, age: number) => boolean) | null} [wants] */
+function claim(home, tag, now = Date.now(), wants = null) {
   const dir = inboxDir(home);
   let names;
   try {
@@ -97,6 +102,17 @@ function claim(/** @type {string} */ home, /** @type {string} */ tag, now = Date
   for (const n of fs.readdirSync(dir).sort()) {
     const m = /^([a-z0-9-]+)\.json$/.exec(n);
     if (!m || !ID_RX.test(m[1])) continue;
+    if (wants) {
+      let leave = false;
+      try {
+        const p = path.join(dir, n);
+        const st = fs.statSync(p);
+        leave = st.size <= MAX_ITEM && !wants(JSON.parse(fs.readFileSync(p, "utf8")), now - st.mtimeMs);
+      } catch {
+        // gone, or not an item: what follows says which
+      }
+      if (leave) continue;
+    }
     const taken = path.join(dir, `${m[1]}.${tag}.taken`);
     try {
       fs.renameSync(path.join(dir, n), taken);
