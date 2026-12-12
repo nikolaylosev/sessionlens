@@ -116,9 +116,12 @@ test("Show this project only from the list's title reaches the open panel; a cha
   r.session.task = "T-9";
   const other = await openPage(h, { sessionId: "api1" });
   await other.ready();
-  const got = await other.window.__slSessionGet("api1");
+  let got, put;
+  do {
+    got = await other.window.__slSessionGet("api1");
+    put = await other.window.__slSessionPut(r.session, { baseRev: got.rev, analyzedGen: got.meta.analyzedGen });
+  } while (put.conflict); // the page's own analysis saved it in between
   assert.equal(got.meta.elsewhere, true);
-  const put = await other.window.__slSessionPut(r.session, { baseRev: got.rev, analyzedGen: got.meta.analyzedGen });
   assert.equal(put.meta.elsewhere, true);
   await p.idle();
   assert.doesNotMatch($("#rules").textContent, /api1/);
