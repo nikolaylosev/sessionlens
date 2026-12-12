@@ -4,11 +4,15 @@
 
 ### Added
 - **A window shows the sessions of its project.** With a folder open, the Sessions list has the sessions of that project
-  only, and its first row says how many are of other ones. Click it, or the button in the list's title, to see all; the
+  only (or of its group, or all of them: see below), and its first row says how many are of other ones. Click it, or the button in the list's title, to see all; the
   choice is kept for the workspace. A session is of the project the agent worked in, and of the one it came in with: the
   folder the orchestrator's server runs in, or the one open where you imported it. Pasted text and the like are under
   **No project**. **Add to this project** in a session's menu puts one here by hand. With no folder open, every session
   is shown, as before.
+
+- **Choose what a window shows: its project, a group of projects, or everything.** **Projects shown…** in the menu of
+  the Sessions list's title (settings `sessionlens.sessionsScope` and `sessionlens.projectGroups`). A group is a name and
+  the projects you tick; the windows of its projects show each other's sessions. **All projects** is how it was before.
 
 - **The panel counts the project's sessions too.** The confirmed findings and the rules made of them, the effect of a
   moved rule, Generate skill, Export verdicts.json and the statistics of the sessions are of the project the window

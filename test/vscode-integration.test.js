@@ -156,8 +156,10 @@ test("package.json: activation, views, commands and menus", async () => {
       ["sessionlens.newGroup", "view == sessionlensSessionsTree", "navigation@3"],
       ["sessionlens.groupSessions", "view == sessionlensSessionsTree", "navigation@4"],
       // 0.8.5: one of the two, with a folder open
-      ["sessionlens.showAllProjects", "view == sessionlensSessionsTree && sessionlens.projectScope == 'this'", "navigation@5"],
+      ["sessionlens.showAllProjects", "view == sessionlensSessionsTree && sessionlens.projectScope =~ /^(this|group)$/", "navigation@5"],
       ["sessionlens.showThisProject", "view == sessionlensSessionsTree && sessionlens.projectScope == 'all'", "navigation@5"],
+      // in the title's "…" menu
+      ["sessionlens.chooseProjects", "view == sessionlensSessionsTree", "2_projects@1"],
     ],
   );
   // in a checkout: .vscodeignore keeps package.nls.json in the package; in the unpacked .vsix it is not there, but the

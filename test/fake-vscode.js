@@ -43,6 +43,8 @@ function fakeVscode(opts = {}) {
       "sessionlens.lint",
       "sessionlens.rulesTarget",
       "sessionlens.sessionsGroupBy",
+      "sessionlens.sessionsScope",
+      "sessionlens.projectGroups",
     ],
   );
   class EventEmitter {
@@ -336,9 +338,10 @@ function fakeVscode(opts = {}) {
           update: async (k, v, target) => {
             if (opts.configFails) throw new Error("cannot write settings");
             calls.configUpdates.push([full(k), v, target]);
+            const same = JSON.stringify(config.global[full(k)]) === JSON.stringify(v);
             if (v === undefined) delete config.global[full(k)];
             else config.global[full(k)] = v;
-            fireConfig([full(k)]);
+            if (!same) fireConfig([full(k)]); // as VS Code: a value written again changes nothing
           },
         };
       },

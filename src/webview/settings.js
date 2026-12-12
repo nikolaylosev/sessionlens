@@ -219,7 +219,8 @@ export function initSettings() {
     // a window shows its project's sessions (0.8.5): only those go, and what all projects share stays
     const at = await window.__slSessionScope();
     if (at && at.elsewhere > 0) {
-      if (!(await confirmDialog(T("s_reset_here_confirm", { p: at.project, n: at.here, m: at.elsewhere })))) return;
+      const n = { p: at.project, n: at.here, m: at.elsewhere, list: (at.folders || []).join(", ") };
+      if (!(await confirmDialog(T(at.scope === "group" ? "s_reset_group_confirm" : "s_reset_here_confirm", n)))) return;
       await sessionStore.clear();
       Object.assign(state, { loaded: {}, revs: {}, gens: {}, current: null });
       await loadIndex();

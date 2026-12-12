@@ -459,7 +459,8 @@ Key points:
   folder the agent worked in), which the import now stores on the session, and `openCount`, the findings without a
   verdict, and `group`, the person's own group for "My groups" in the Sessions tree. `folder` (0.8.5) is the project a session
   came in with, set by the host: the folder of the orchestrator's server, or the one open in the window of the import.
-  With `project` it says whose the session is (`isHere()` in `extension.js`), and so what a window lists and what
+  With `project` it says whose the session is (`isHere()` in `extension.js`, against the folders `shownFolders()`
+  gives: the open ones, with those of the project's group when `sessionsScope` is `group`), and so what a window lists and what
   **Delete everything** takes. The pages get another project's summary marked `elsewhere` (`forPage()`, not stored):
   `shownMetas()` leaves those out, `metas()` has them, as the calibration counts every project. `open()` rebuilds a summary of an
   older schema once.
@@ -982,7 +983,7 @@ flowchart TD
 |---|---|---|
 | Sessions | `globalStorage/sessions/<name>.json` + `<name>.meta.json` | atomic write (temp file, rename), repair on open, retry on Windows locks (RA §15) |
 | Settings of the page, rule overrides, calibration log, results of compress/skill | `globalState`, keys in `STORAGE_KEYS` | the page reads and writes only these keys |
-| Ten user settings | VS Code configuration `sessionlens.*` | the three CLI paths; `minGapMs`, `maxCode`, `verify`, `lint`, `rulesTarget` in two-way sync with the ⚙ tab (RA §16.1); `sessionsGroupBy`, set by the Sessions tree's title button; `tokenPrices`, edited in `settings.json` only and read by the page (0.1.130) |
+| User settings | VS Code configuration `sessionlens.*` | the three CLI paths; `minGapMs`, `maxCode`, `verify`, `lint`, `rulesTarget` in two-way sync with the ⚙ tab (RA §16.1); `sessionsGroupBy`, set by the Sessions tree's title button; `sessionsScope` and `projectGroups` (0.8.5), set by **Projects shown…**; `tokenPrices`, edited in `settings.json` only and read by the page (0.1.130) |
 | The person's own groups | `globalStorage/groups.json` (0.1.127) | an empty group of "My groups" lives there, shared by all windows |
 | Cursor hook logs | `~/.cursor/sessionlens/log/<chat id>.jsonl` (0.1.130) | written by the hook only after **Record Cursor agent runs**; removed after 30 days |
 | API keys | SecretStorage | never in `globalState`, never in a webview (RA §14) |
