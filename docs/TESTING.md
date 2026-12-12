@@ -51,7 +51,7 @@ env -u ELECTRON_RUN_AS_NODE npm run test:integration    # integration tests from
 extension's `sl-global-…`, homes, stores) when each test file's process ends; `npm test` loads it. A file run alone
 with `node --test` leaves them: add `--import ./test/tmp-cleanup.js` to clean up there too.
 
-At v0.8.4 `npm test` runs 1288 tests in 182 files. Off Windows, `cli.test.js` skips its `.cmd` case. On Windows that
+At v0.8.4 `npm test` runs 1289 tests in 182 files. Off Windows, `cli.test.js` skips its `.cmd` case. On Windows that
 case runs, and the file skips five POSIX cases instead: the `runClaude` prompt, both `runCursor` cases,
 `cursorSocketDir` and `checkCursor`. `transcript-dialog.test.js` skips its symlink case on Windows too.
 

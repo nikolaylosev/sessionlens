@@ -3121,8 +3121,11 @@ var require_lens = __commonJS({
                 for (const d of [...diffs, ...left]) {
                   const full = d && typeof d.filePath === "string" ? d.filePath : "";
                   const whole2 = d && typeof d.whole === "string" ? d.whole : null;
-                  if (!full || SCRATCH_FILE.test(full) || whole2 == null && (!Array.isArray(d.hunks) || !d.hunks.length)) continue;
-                  if (whole2 == null && !commandOwns(full, sh.cmd, sh.dir)) continue;
+                  if (!full) continue;
+                  if (whole2 == null) {
+                    if (SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
+                    if (!commandOwns(full, sh.cmd, sh.dir)) continue;
+                  }
                   const h = heredocs.find((y) => y.file === full);
                   const made2 = whole2 == null && d.hunks.every((k) => !k.oldStart && !k.oldLines);
                   const o0 = made2 ? null : h ? h.before : base(full);

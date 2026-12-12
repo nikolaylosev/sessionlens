@@ -226,6 +226,13 @@ test("nothing to read: the text is the same; a stored session's steps ask for no
   assert.equal(reviewText(whole, { file: e.log, label: "log", cfg, cwd: e.dir }).text, whole, "read once");
 });
 
+test("a project in /tmp: its files are the project's, not the agent's temporary scripts", () => {
+  const p = project([W, SED], {});
+  const cwd = p.dir.replace(/\\/g, "/");
+  const text = Lens.joinFiles(p.text.split(cwd).join("/tmp/shop"), [{ toolUseId: "t1", path: `/tmp/shop/${F}`, text: CODE("New") }]);
+  assert.equal(Lens.importAny(text, cfg).filter((e) => e.at_end && e.file === F).length, 1);
+});
+
 async function picked(file, folder) {
   const { vscode, registered } = fakeVscode({ openDialogAnswer: [{ scheme: "file", fsPath: file, toString: () => "file://" + file }] });
   vscode.workspace.workspaceFolders = folder

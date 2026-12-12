@@ -2107,8 +2107,11 @@
             for (const d of [...diffs, ...left]) {
               const full = d && typeof d.filePath === "string" ? d.filePath : "";
               const whole = d && typeof d.whole === "string" ? d.whole : null; // read from the disk, not a diff
-              if (!full || SCRATCH_FILE.test(full) || (whole == null && (!Array.isArray(d.hunks) || !d.hunks.length))) continue;
-              if (whole == null && !commandOwns(full, sh.cmd, sh.dir)) continue; // changed meanwhile by something else, not by this command
+              if (!full) continue;
+              if (whole == null) {
+                if (SCRATCH_FILE.test(full) || !Array.isArray(d.hunks) || !d.hunks.length) continue;
+                if (!commandOwns(full, sh.cmd, sh.dir)) continue; // changed meanwhile by something else, not by this command
+              }
               const h = heredocs.find((y) => y.file === full);
               const made = whole == null && d.hunks.every((k) => !k.oldStart && !k.oldLines);
               // the text before; null when the session does not know it, or knows another one than the diff was made on
