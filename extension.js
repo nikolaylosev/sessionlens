@@ -22,7 +22,7 @@ const V = require("./validate.js");
 const PresetWrite = require("./presetwrite.js");
 const LensLint = require("./media/lint.js"); // its rule maps: an editor diagnostic → a check (0.1.158)
 const LensChecks = require("./media/checks.js");
-const { createStore } = require("./store.js");
+const { createStores, storeDir } = require("./stores.js");
 const DevLog = require("./devlog.js");
 const { createUsageLog, summarize: summarizeUsage, KEEP_MONTHS } = require("./usage.js");
 
@@ -1522,6 +1522,205 @@ function showScope() {
   if (sessionsTreeProvider) sessionsTreeProvider.refresh();
   broadcastRefresh(null, { scope: "projects" });
 }
+/* Where a project's sessions are kept (0.8.5, the owner's wish of 13 Dec 2026): the setting sessionlens.storageFolders, a
+   project's folder → a folder whose SUBFOLDER holds its sessions (stores.js). It says where the files are, not what a
+   window shows. It is the machine's own: no workspace can send the sessions elsewhere. */
+function storagePlaces() {
+  const v = scopeConfig("storageFolders");
+  return Object.entries(v && typeof v === "object" && !Array.isArray(v) ? v : {})
+    .filter(([root, folder]) => typeof folder === "string" && path.isAbsolute(fromHome(root)) && path.isAbsolute(fromHome(folder)))
+    .map(([root, folder]) => ({ root: path.resolve(fromHome(root)), folder: path.resolve(fromHome(folder)) }));
+}
+/* The folders that were in the setting once, so that sessions left in one taken out by hand are not forgotten. Kept in
+   globalState; one with no session in it any more goes. */
+const KNOWN_STORAGE_KEY = "storageFoldersSeen";
+const hasSessions = (folder) => {
+  try {
+    return fs.readdirSync(storeDir(folder)).some((n) => n.endsWith(".meta.json"));
+  } catch {
+    return false;
+  }
+};
+const knownStorage = () => {
+  const v = sessionsTreeProvider && sessionsTreeProvider.context.globalState.get(KNOWN_STORAGE_KEY);
+  return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+};
+function leftBehind() {
+  const now = new Set(storagePlaces().map((p) => p.folder));
+  return knownStorage().filter((f) => !now.has(f) && hasSessions(f));
+}
+// the setting or the disk changed: the store looks again, and the list and the pages with it
+async function syncStorage() {
+  await host.ready;
+  if (!host.storeOpen) return;
+  const changed = await host.store.sync();
+  const now = storagePlaces().map((p) => p.folder);
+  const known = knownStorage();
+  const next = [...new Set([...known.filter((f) => now.includes(f) || hasSessions(f)), ...now])];
+  if (JSON.stringify(next) !== JSON.stringify(known)) await sessionsTreeProvider.context.globalState.update(KNOWN_STORAGE_KEY, next);
+  if (changed) broadcastRefresh(null, { scope: "projects" });
+  if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+}
+async function writeStorageFolders(next) {
+  try {
+    await vscode.workspace.getConfiguration(CONFIG).update("storageFolders", next, vscode.ConfigurationTarget.Global);
+  } catch (e) {
+    host.log("could not write the setting sessionlens.storageFolders: " + String((e && e.message) || e));
+    vscode.window.showErrorMessage(t("SessionLens: the storage folder could not be saved in the settings. Nothing was moved."));
+    return false;
+  }
+  await syncStorage();
+  return true;
+}
+// moves them and says what came of it; what could not be moved stays where it was
+async function moveSessions(ids, opts, where) {
+  const r = await host.store.move(ids, opts);
+  broadcastRefresh(null, { scope: "projects" });
+  if (sessionsTreeProvider) sessionsTreeProvider.refresh();
+  if (r.failed.length)
+    vscode.window.showWarningMessage(
+      t(
+        "SessionLens: {0} moved to {1}; {2} could not be moved and stay where they were. The Output channel says why.",
+        counted(r.moved, "session"),
+        where,
+        r.failed.length,
+      ),
+    );
+  else if (r.moved) vscode.window.showInformationMessage(t("SessionLens: {0} moved to {1}", counted(r.moved, "session"), where));
+  return r;
+}
+const common = () => t("the common storage");
+/* Storage folder…, in the menu of the list's title and in the palette: for the project open here, or its group. Nothing
+   is written or moved before the person said yes to how many sessions go where. */
+async function chooseStorage() {
+  await host.ready;
+  if (!host.storeOpen) return;
+  const here = openFolders().map((f) => path.resolve(f));
+  if (!here.length) {
+    vscode.window.showInformationMessage(t("SessionLens: open the project's folder first; its sessions can then be kept in a folder of their own."));
+    return;
+  }
+  const places = storagePlaces();
+  const cur = places.filter((p) => here.includes(p.root));
+  const group = groupHere();
+  /** @type {Array<import("vscode").QuickPickItem & { roots: string[], back?: boolean }>} */
+  const items = [{ label: "$(folder-opened) " + t('Keep the sessions of "{0}" in a folder of their own…', projectName()), roots: here }];
+  if (group)
+    items.push({
+      label: "$(folder-opened) " + t('Keep the sessions of the group "{0}" in one folder…', group.name),
+      description: groupFolders(group),
+      roots: [...new Set([...here, ...group.folders.map((p) => path.resolve(fromHome(p)))])],
+    });
+  if (cur.length)
+    items.push({ label: "$(discard) " + t("Back to the common storage"), description: cur.map((p) => toHome(p.folder)).join(", "), roots: here, back: true });
+  const pick = await vscode.window.showQuickPick(items, {
+    title: t("SessionLens: where the sessions are kept"),
+    placeHolder: t("Now: {0}", cur.length ? cur.map((p) => toHome(p.folder)).join(", ") : common()),
+  });
+  if (!pick) return;
+  const rest = places.filter((p) => !pick.roots.includes(p.root));
+  const asSetting = (list) => Object.fromEntries(list.map((p) => [toHome(p.root), toHome(p.folder)]));
+  // of one of these projects, by the place it would have
+  const theirs = (m) =>
+    [m.project, m.folder].some(
+      (p) => typeof p === "string" && p && pick.roots.some((r) => (path.isAbsolute(fromHome(p)) ? within(r, fromHome(p)) : cursorProjectSlug(r) === p)),
+    );
+  if (pick.back) {
+    const ids = host.store
+      .list()
+      .filter((m) => cur.some((p) => p.folder === host.store.folderOf(m.id)) && theirs(m))
+      .map((m) => m.id);
+    const away = host.store.unavailable().filter((f) => cur.some((p) => p.folder === f));
+    if (away.length) {
+      vscode.window.showErrorMessage(t("SessionLens: {0} is not available. Its sessions can be moved back when it is.", away.map(toHome).join(", ")));
+      return;
+    }
+    const yes = t("Move back");
+    const ok = await vscode.window.showWarningMessage(
+      t("SessionLens: keep the sessions of this project in the common storage again?"),
+      { modal: true, detail: t("{0} will be moved from {1}.", counted(ids.length, "session"), cur.map((p) => toHome(p.folder)).join(", ")) },
+      yes,
+    );
+    if (ok !== yes) return;
+    // moved first: with the setting gone, that folder is no longer open
+    const r = ids.length ? await moveSessions(ids, { toMain: true }, common()) : { failed: [] };
+    if (!r.failed.length) await writeStorageFolders(asSetting(rest));
+    return;
+  }
+  const got = await vscode.window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: t("Keep the sessions here"),
+  });
+  const folder = got && got[0] ? path.resolve(got[0].fsPath) : "";
+  if (!folder) return;
+  if (within(path.dirname(host.store.dir), folder)) {
+    vscode.window.showErrorMessage(t("SessionLens: that is the extension's own storage. Choose another folder."));
+    return;
+  }
+  const ids = host.store
+    .list()
+    .filter((m) => theirs(m) && host.store.folderOf(m.id) !== folder)
+    .map((m) => m.id);
+  const inProject = pick.roots.some((r) => within(r, folder));
+  const yes = ids.length ? t("Move") : t("Use this folder");
+  const ok = await vscode.window.showWarningMessage(
+    t("SessionLens: keep the sessions in {0}?", toHome(folder)),
+    {
+      modal: true,
+      detail:
+        (ids.length
+          ? t("{0} will be moved there, and new ones of the project go there too.", counted(ids.length, "session"))
+          : t("New sessions of the project go there.")) +
+        " " +
+        t(
+          "What a session's result tells an orchestrator (~/.sessionlens), the rules, the model's saved replies and the statistics of requests stay where they are.",
+        ) +
+        (inProject ? "\n\n" + t("The folder is inside the project: keep it out of the repository.") : ""),
+    },
+    yes,
+  );
+  if (ok !== yes) return;
+  if (!(await writeStorageFolders(asSetting([...rest, ...pick.roots.map((root) => ({ root, folder }))])))) return;
+  if (ids.length) await moveSessions(ids, {}, toHome(folder));
+}
+// the row "not in the storage folder": the ones this window shows
+async function moveToStorage() {
+  await host.ready;
+  if (!host.storeOpen) return;
+  const shown = new Set(visibleSessions().map((m) => m.id));
+  const list = host.store.misplaced().filter((m) => shown.has(m.id));
+  if (!list.length) return;
+  const to = [...new Set(list.map((m) => (host.store.placeOf(m) ? toHome(host.store.placeOf(m).folder) : common())))].join(", ");
+  const yes = t("Move");
+  const ok = await vscode.window.showWarningMessage(t("SessionLens: move {0} to {1}?", counted(list.length, "session"), to), { modal: true }, yes);
+  if (ok === yes)
+    await moveSessions(
+      list.map((m) => m.id),
+      {},
+      to,
+    );
+}
+/* The row "in a folder no longer in the setting": the folder is named again for as long as its sessions are moved to the
+   common storage, by a store of its own, so the setting is not written. */
+async function bringBackStorage() {
+  await host.ready;
+  if (!host.storeOpen) return;
+  for (const folder of leftBehind()) {
+    const yes = t("Bring back");
+    const ok = await vscode.window.showWarningMessage(
+      t("SessionLens: bring the sessions in {0} back into the common storage?", toHome(folder)),
+      { modal: true },
+      yes,
+    );
+    if (ok !== yes) continue;
+    const ids = await host.store.adopt(folder);
+    await moveSessions(ids, { toMain: true }, common());
+  }
+  await syncStorage();
+}
+
 /* Add to this project, from a session's menu: for one that ran in a folder nothing ties to the project (a worktree in a
    temporary folder), or in none. */
 async function addToProject(arg, selected) {
@@ -1536,6 +1735,8 @@ async function addToProject(arg, selected) {
     return true;
   });
   const name = projectName();
+  const off = host.store.misplaced().filter((m) => ids.includes(m.id));
+  if (off.length) await host.store.move(off.map((m) => m.id)); // the project has a storage folder: now these are its too
   vscode.window.showInformationMessage(n ? t('SessionLens: {0} added to "{1}"', counted(n, "session"), name) : t('SessionLens: already in "{0}"', name));
 }
 
@@ -1728,6 +1929,7 @@ class SessionsTreeProvider {
       item.id = id;
       return item;
     };
+    rows.push(...this.storageRows(list));
     if (!list.length) return rows.concat(none("project\nnone", t("No session of this project yet")));
     const shown = filterActive() ? list.filter((m) => matchesFilter(m, sessionFilter)) : list;
     if (filterActive()) rows.push(this.toFilterRow(shown.length, list.length));
@@ -1752,6 +1954,54 @@ class SessionsTreeProvider {
       nowMs(),
     );
     return loose.length ? [...groups, { key: LOOSE, label: t("No project"), items: loose }] : groups;
+  }
+  // what is not as the setting of the storage folders says (0.8.5): each row says it and leads to the way out
+  storageRows(list) {
+    const row = (id, label, description, tooltip, command, icon) => {
+      const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
+      Object.assign(item, { id: "storage\n" + id, description, tooltip, iconPath: new vscode.ThemeIcon(icon), contextValue: "sessionlensStorage" });
+      item.command = { command: "sessionlens." + command, title: label };
+      return item;
+    };
+    const out = [];
+    const away = host.store.unavailable();
+    if (away.length)
+      out.push(
+        row(
+          "away",
+          t("Storage folder not available"),
+          away.map(toHome).join(", "),
+          t("The sessions kept there are not in the list, and new ones of that project cannot be saved until the folder is back. Click to look again."),
+          "checkStorage",
+          "warning",
+        ),
+      );
+    const shown = new Set(list.map((m) => m.id));
+    const n = host.store.misplaced().filter((m) => shown.has(m.id)).length;
+    if (n)
+      out.push(
+        row(
+          "move",
+          t("{0} not in the storage folder of the project", counted(n, "session")),
+          t("Move…"),
+          t("The setting sessionlens.storageFolders says where this project's sessions are kept. Click to move these there."),
+          "moveToStorage",
+          "archive",
+        ),
+      );
+    const left = leftBehind();
+    if (left.length)
+      out.push(
+        row(
+          "left",
+          t("Sessions in a folder no longer in the setting"),
+          left.map((x) => toHome(x)).join(", "),
+          t("They are not in the list. Click to bring them back into the common storage."),
+          "bringBackStorage",
+          "archive",
+        ),
+      );
+    return out;
   }
   toProjectRow(hidden) {
     const group = projectScope() === "group" ? groupHere() : null;
@@ -2832,9 +3082,14 @@ function takeInbox(why, now) {
    looks every 20 seconds, and takes after OTHERS_MS: the project may not be open at all. An item that says neither
    folder is anybody's. */
 const OTHERS_MS = 30000;
+const ranIn = (item) => (item && typeof item.text === "string" ? Lens.transcriptOrigin(item.text, {}).project : "");
 function wantsItem(item, age) {
+  /* its project's storage folder is not there (0.8.5): the session waits in the inbox until it is, rather than being kept
+     elsewhere or set aside as one that cannot be read */
+  const at = host.store.placeOf({ project: ranIn(item), folder: item && item.folder });
+  if (at && host.store.unavailable().includes(at.folder)) return false;
   if (age >= OTHERS_MS) return true;
-  const ran = item && typeof item.text === "string" ? Lens.transcriptOrigin(item.text, {}).project : "";
+  const ran = ranIn(item);
   return isHere({ folder: item && item.folder, project: ran }) !== false;
 }
 /* What another window wrote into the store since this one looked: its list is read again, so a session that window took
@@ -2857,6 +3112,7 @@ async function seeOtherWindows() {
 async function takeInboxNow(why, now = Date.now()) {
   if (!inboxOn() || !fs.existsSync(Inbox.inboxDir(inboxHome()))) return [];
   await host.ready;
+  if (host.storeOpen && host.store.unavailable().length) await syncStorage(); // a disk that is back
   const made = [];
   await seeOtherWindows();
   for (const t of Inbox.claim(inboxHome(), `${editorTag()}-${process.pid}`, now, wantsItem)) {
@@ -3110,7 +3366,13 @@ function activate(context) {
     Promise.resolve(context.globalState.update(SOURCE_KEY, sourceKey)).catch(() => {});
   }
   host.storeOpen = false;
-  host.store = createStore({ dir: path.join(context.globalStorageUri.fsPath, "sessions"), log: (m) => host.log("store: " + m) });
+  host.store = createStores({
+    dir: path.join(context.globalStorageUri.fsPath, "sessions"),
+    places: storagePlaces,
+    isIn: (p, root) => (path.isAbsolute(fromHome(p)) ? within(root, fromHome(p)) : cursorProjectSlug(root) === p),
+    projectOf: (s) => Lens.sessionSummary(s), // where it ran and what it came in with, as the list will have them
+    log: (m) => host.log("store: " + m),
+  });
   groupsFile = path.join(context.globalStorageUri.fsPath, "groups.json");
   host.usage = createUsageLog({
     dir: path.join(context.globalStorageUri.fsPath, "usage"),
@@ -3175,6 +3437,10 @@ function activate(context) {
     vscode.commands.registerCommand("sessionlens.showAllProjects", () => setAllProjects(true)),
     vscode.commands.registerCommand("sessionlens.showThisProject", () => setAllProjects(false)),
     vscode.commands.registerCommand("sessionlens.chooseProjects", () => chooseProjects()),
+    vscode.commands.registerCommand("sessionlens.chooseStorage", () => chooseStorage()),
+    vscode.commands.registerCommand("sessionlens.moveToStorage", () => moveToStorage()),
+    vscode.commands.registerCommand("sessionlens.bringBackStorage", () => bringBackStorage()),
+    vscode.commands.registerCommand("sessionlens.checkStorage", () => syncStorage()),
     vscode.commands.registerCommand("sessionlens.addToProject", (arg, selected) => addToProject(arg, selected)),
     vscode.commands.registerCommand("sessionlens.clearSessionFilter", () => setSessionFilter({ text: "", red: false, open: false })),
     vscode.commands.registerCommand("sessionlens.recordCursorRuns", () => recordCursorRuns(context)),
@@ -3188,6 +3454,8 @@ function activate(context) {
   applyDevLog("start of the window");
   inboxContext = context;
   takeInbox("start").catch(() => {});
+  // which storage folders the setting names now: one taken out while no window was open is remembered (0.8.5)
+  syncStorage().catch((e) => host.log("storage folders: " + String((e && e.message) || e)));
   {
     const timer = setInterval(() => takeInbox("timer").catch(() => {}), INBOX_EVERY_MS);
     if (timer.unref) timer.unref();
@@ -3209,6 +3477,7 @@ function activate(context) {
         if (e.affectsConfiguration(CONFIG + ".sessionsScope"))
           setScopeChoice(""); // the setting holds the choice now
         else if (e.affectsConfiguration(CONFIG + ".projectGroups")) showScope();
+        if (e.affectsConfiguration(CONFIG + ".storageFolders")) syncStorage().catch((x) => host.log("storage folders: " + String((x && x.message) || x)));
         if (e.affectsConfiguration(CONFIG + ".sessionsGroupBy")) {
           groupByPicked = null; // the setting holds the choice now (this window's write, or one from elsewhere)
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();

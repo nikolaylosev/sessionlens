@@ -117,6 +117,7 @@ Who owns what:
 ```
 extension.js          host: activation, views, commands, message handler, migrations, settings
 store.js              host: sessions on disk (two files per session, atomic writes, repair)
+stores.js             host: that store over several folders, a project's sessions in one of its own (0.8.5)
 validate.js           host: the check every webview message passes first
 secrets.js            host: API keys in SecretStorage, migration out of settings
 providers.js          host: HTTP transport to model providers (node:http/https)
@@ -981,9 +982,9 @@ flowchart TD
 
 | Data | Where | Notes |
 |---|---|---|
-| Sessions | `globalStorage/sessions/<name>.json` + `<name>.meta.json` | atomic write (temp file, rename), repair on open, retry on Windows locks (RA §15) |
+| Sessions | `globalStorage/sessions/<name>.json` + `<name>.meta.json`, or `<folder>/sessionlens-sessions/` for a project named in `storageFolders` (0.8.5, `stores.js`) | atomic write (temp file, rename), repair on open, retry on Windows locks (RA §15) |
 | Settings of the page, rule overrides, calibration log, results of compress/skill | `globalState`, keys in `STORAGE_KEYS` | the page reads and writes only these keys |
-| User settings | VS Code configuration `sessionlens.*` | the three CLI paths; `minGapMs`, `maxCode`, `verify`, `lint`, `rulesTarget` in two-way sync with the ⚙ tab (RA §16.1); `sessionsGroupBy`, set by the Sessions tree's title button; `sessionsScope` and `projectGroups` (0.8.5), set by **Projects shown…**; `tokenPrices`, edited in `settings.json` only and read by the page (0.1.130) |
+| User settings | VS Code configuration `sessionlens.*` | the three CLI paths; `minGapMs`, `maxCode`, `verify`, `lint`, `rulesTarget` in two-way sync with the ⚙ tab (RA §16.1); `sessionsGroupBy`, set by the Sessions tree's title button; `sessionsScope` and `projectGroups` (0.8.5), set by **Projects shown…**; `storageFolders` (0.8.5, machine scope), set by **Storage folder…**; `tokenPrices`, edited in `settings.json` only and read by the page (0.1.130) |
 | The person's own groups | `globalStorage/groups.json` (0.1.127) | an empty group of "My groups" lives there, shared by all windows |
 | Cursor hook logs | `~/.cursor/sessionlens/log/<chat id>.jsonl` (0.1.130) | written by the hook only after **Record Cursor agent runs**; removed after 30 days |
 | API keys | SecretStorage | never in `globalState`, never in a webview (RA §14) |

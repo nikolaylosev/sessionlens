@@ -123,10 +123,13 @@ test("package.json: activation, views, commands and menus", async () => {
   // the dev log's menu is the status bar item's (0.1.141); its four commands are in the palette
   assert.deepEqual(hidden, [
     "sessionlens.addToProject",
+    "sessionlens.bringBackStorage", // the three of the storage folder are the rows' in the Sessions tree
+    "sessionlens.checkStorage",
     "sessionlens.deleteGroup",
     "sessionlens.deleteSession",
     "sessionlens.devLogMenu",
     "sessionlens.moveToGroup",
+    "sessionlens.moveToStorage",
     "sessionlens.openSessionFromTree",
     "sessionlens.renameGroup",
     "sessionlens.renameSession",
@@ -160,6 +163,7 @@ test("package.json: activation, views, commands and menus", async () => {
       ["sessionlens.showThisProject", "view == sessionlensSessionsTree && sessionlens.projectScope == 'all'", "navigation@5"],
       // in the title's "…" menu
       ["sessionlens.chooseProjects", "view == sessionlensSessionsTree", "2_projects@1"],
+      ["sessionlens.chooseStorage", "view == sessionlensSessionsTree && sessionlens.projectScope", "2_projects@2"],
     ],
   );
   // in a checkout: .vscodeignore keeps package.nls.json in the package; in the unpacked .vsix it is not there, but the
