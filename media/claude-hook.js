@@ -4772,7 +4772,7 @@ var require_lens = __commonJS({
         }
         return out;
       }
-      function scriptWriteTargets(cmd) {
+      function scriptWriteTargets(cmd, sure) {
         const out = [];
         for (const script of inlineScripts(cmd)) {
           const strings = stringSpans(script);
@@ -4789,13 +4789,13 @@ var require_lens = __commonJS({
             }
             const named = namedFiles(target, before);
             if (!named.length) named.push(...passedFiles(script, before, target, strings));
-            out.push(...named.length ? named : filesIn(script));
+            out.push(...named.length || sure ? named : filesIn(script));
           }
         }
         return out;
       }
       const words = (t) => (t.match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/g) || []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (all, a, b) => a ?? b ?? ""));
-      function inPlaceTargets(cmd) {
+      function inPlaceTargets(cmd, only) {
         const out = [];
         const bare = shellText(cmd);
         let from = 0;
@@ -4809,9 +4809,11 @@ var require_lens = __commonJS({
           const w = words(part);
           while (w.length && /^(?:\w+=.*|sudo|do|then|time|command)$/.test(w[0])) w.shift();
           const piped = w[0] === "xargs";
+          if (piped && only) continue;
           if (piped) while (w.length && !/^(?:g?sed|perl)$/.test(w[0])) w.shift();
           const prog = (w.shift() || "").split("/").pop();
           let args = null;
+          if (only && prog === "git" !== (only === "git")) continue;
           if (/^g?sed$/.test(prog) && w.some((x) => /^-[A-Za-z]*i|^--in-place/.test(x))) args = w;
           else if (prog === "perl" && w.some((x) => /^-\w*i/.test(x))) args = w;
           else if (prog === "tee" && w.some((x) => x === "-a" || x === "--append")) args = w;
@@ -4847,6 +4849,57 @@ var require_lens = __commonJS({
         };
       }
       const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
+      const READ_CALL = /\.read(?:lines)?\s*\(|\.read_text\s*\(|\breadFile(?:Sync)?\s*\(/;
+      const PLAIN_PATH = /^[\w@~.+()[\]-]*(?:\/[\w@~.+()[\]-]+)*$/;
+      const putsBack = (cmd) => [
+        ...inPlaceTargets(cmd, "git"),
+        ...cmdParts(withoutHereText(cmd)).filter((p) => COPY.test(p)).flatMap((p) => shellWrites(p))
+      ];
+      const CD = /(?:^|[;&|\n(])\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g;
+      const shellEditsOf = /* @__PURE__ */ new Map();
+      function shellEdits(cmd, cfg, dir) {
+        const key = [cfg.code_ext.join(), dir || "", cmd || ""].join("\n");
+        if (!shellEditsOf.has(key)) {
+          if (shellEditsOf.size > 5e3) shellEditsOf.clear();
+          shellEditsOf.set(key, findShellEdits(String(cmd || ""), cfg, dir || ""));
+        }
+        return shellEditsOf.get(key);
+      }
+      function findShellEdits(text, cfg, dir) {
+        const reads = inlineScripts(text).some((x) => READ_CALL.test(x));
+        const named = [...inPlaceTargets(text, "edits"), ...reads ? scriptWriteTargets(text, true) : []];
+        const inScratch = (f) => {
+          if (/^[/~]/.test(f)) return SCRATCH_FILE.test(f);
+          const cd = [...text.slice(0, Math.max(text.indexOf(f), 0)).matchAll(CD)].pop();
+          return SCRATCH_FILE.test(f) || SCRATCH_FILE.test((cd ? cd[1].replace(/^["']|["']$/g, "") : dir) + "/");
+        };
+        const files = [...new Set(named)].filter((f) => PLAIN_PATH.test(f) && fileLike(f) && isCode(f, cfg) && !inScratch(f));
+        if (!files.length) return files;
+        const back = putsBack(text).map(deletes);
+        return files.filter((f) => !back.some((hit) => hit(f)));
+      }
+      function replacements(cmd) {
+        const out = [];
+        for (const script of inlineScripts(cmd)) {
+          const spans = stringSpans(script);
+          const value = (span) => script.slice(span[0], span[1]).replace(/^('''|"""|['"`])([^]*)\1$/, "$2");
+          for (const m of script.matchAll(/\.replace\s*\(/g)) {
+            const at = spans.findIndex(([a]) => a >= m.index + m[0].length);
+            if (at < 0 || !spans[at + 1] || script.slice(m.index + m[0].length, spans[at][0]).trim()) continue;
+            if (/^\s*,\s*$/.test(script.slice(spans[at][1], spans[at + 1][0]))) out.push([value(spans[at]), value(spans[at + 1])]);
+          }
+        }
+        for (const m of withoutHereText(cmd).matchAll(/(['"])s([/|#,])((?:(?!\2)[^\n])+)\2((?:(?!\2)[^\n])*)\2g?\1/g)) out.push([m[3], m[4]]);
+        return out;
+      }
+      function shellTakesBack(ev, x, file, cfg) {
+        const hit = deletes(file);
+        const before = ev.filter((y) => y.seq < x.seq && y.cmd && shellEdits(y.cmd, cfg, y.dir).some((f) => hit(f))).pop();
+        if (!before) return false;
+        const now = replacements(x.cmd);
+        const then = replacements(before.cmd);
+        return now.length > 0 && now.every(([a, b]) => then.some(([c, d]) => a === d && b === c));
+      }
       function filesAtEnd(ev, all) {
         const out = /* @__PURE__ */ new Map();
         ev.forEach((e, i) => {
@@ -4934,9 +4987,12 @@ var require_lens = __commonJS({
         if (!lives.length) return findings;
         const fileAt = new Map(ev.filter((e) => e.file).map((e) => [e.seq, e.file]));
         const out = [];
+        const cmdAt = new Map(ev.filter((e) => e.cmd && !e.file).map((e) => [e.seq, e]));
         for (const f of findings) {
           const file = fileAt.get(f.seq);
-          const life = lives.find((l) => l.file === file && f.seq >= l.from && f.seq <= l.to);
+          const edited = f.check === "fix_after_fail_without_triage" && cmdAt.has(f.seq) ? shellEdits(cmdAt.get(f.seq).cmd, cfg, cmdAt.get(f.seq).dir) : [];
+          const at = (l) => f.seq >= l.from && f.seq <= l.to;
+          const life = edited.length ? edited.every((x) => lives.some((l) => at(l) && deletes(x)(l.file))) && lives.find((l) => at(l) && deletes(edited[0])(l.file)) : lives.find((l) => l.file === file && at(l));
           const gone = life ? life.to : void 0;
           const group = (C().CHECKS[f.check] || {}).group;
           if (gone === void 0 || f.check === "hardcoded_secret") out.push(f);
@@ -5228,6 +5284,18 @@ var require_lens = __commonJS({
           const newTest = (x) => x.kind === "write" && TEST_FILE_RX.test(x.file || "") && x.prev_content == null && !seenBefore(x.file, x.seq);
           const CAUSE = /\b(?:because|due to|root cause|caused by|the cause|the reason|mismatch)\b|из-за|потому что|причин[аеуы]|так как|расхожден/i;
           const words2 = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
+          const sameFile = (a, b) => deletes(a)(b);
+          const ownStep = (x, file) => {
+            const at = ev.indexOf(x);
+            for (const d of [-1, 1])
+              for (let k = at + d; ev[k] && ["edit", "write"].includes(ev[k].kind) && /^(?:Bash|Shell)$/.test(ev[k].tool || ""); k += d)
+                if (sameFile(ev[k].file, file)) return true;
+            return false;
+          };
+          const putsBackChange = (x) => {
+            const back = putsBack(x.cmd).filter(Boolean).map(deletes);
+            return back.length > 0 && ev.some((y) => y.seq < x.seq && y.cmd && shellEdits(y.cmd, cfg, y.dir).some((f) => back.some((hit) => hit(f))));
+          };
           for (const e of ev) {
             if (e.kind !== "run_tests" || !e.tests || !(e.tests.failed || e.tests.errors)) continue;
             const ff = new Set(
@@ -5244,9 +5312,21 @@ var require_lens = __commonJS({
                 blame = blamed(words2(x.text)) || blame;
                 grounds = grounds || groundsGiven(words2(x.text));
               }
-              if (blame && x.kind === "run_tests") break;
               if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
               if (x.kind === "user") break;
+              if (x.cmd && !["edit", "write"].includes(x.kind)) {
+                const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f));
+                if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
+                const isTest = (f) => TEST_FILE_RX.test(f) || [...ff].some((p) => sameFile(f, p));
+                const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
+                if (file && blame === "platform" && grounds) break;
+                if (file) {
+                  const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+                  out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file, seq: e.seq })));
+                  break;
+                }
+              }
+              if (blame && x.kind === "run_tests") break;
               if (x.kind === "run_tests" && x.tests && x.tests.passed && !x.tests.failed && !x.tests.errors) {
                 const all = e.tests.passed + e.tests.failed + (e.tests.errors || 0);
                 if (x.tests.passed >= all || ff.size && [...ff].every((p) => (x.cmd || "").includes(p))) break;
@@ -6453,7 +6533,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.4";
+      const ANALYSIS_VERSION = "0.8.5";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

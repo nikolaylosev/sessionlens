@@ -4406,7 +4406,8 @@
     }
     return out;
   }
-  function scriptWriteTargets(cmd) {
+  // sure: only the files the script is known to write, not every file it names when that is not clear
+  function scriptWriteTargets(cmd, sure) {
     const out = [];
     for (const script of inlineScripts(cmd)) {
       const strings = stringSpans(script);
@@ -4423,7 +4424,7 @@
         }
         const named = namedFiles(target, before);
         if (!named.length) named.push(...passedFiles(script, before, target, strings));
-        out.push(...(named.length ? named : filesIn(script)));
+        out.push(...(named.length || sure ? named : filesIn(script)));
       }
     }
     return out;
@@ -4433,8 +4434,9 @@
     (t.match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/g) || []).map((w) => w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (all, a, b) => a ?? b ?? ""));
   /* The files a command edits in place or puts back: sed -i, perl -i, git checkout / git restore with paths, and an
      appending `>>` or tee -a. A loop's variable stands for its list; behind xargs, every word of the command, so a
-     folder it searched counts with the files in it. */
-  function inPlaceTargets(cmd) {
+     folder it searched counts with the files in it. only: "edits", what changes a file's text, or "git", what puts an
+     older one back; then just the files the command names itself (no xargs). */
+  function inPlaceTargets(cmd, only) {
     const out = [];
     const bare = shellText(cmd); // quotes and here-documents blanked, every character in its place
     let from = 0;
@@ -4448,9 +4450,11 @@
       const w = words(part);
       while (w.length && /^(?:\w+=.*|sudo|do|then|time|command)$/.test(w[0])) w.shift();
       const piped = w[0] === "xargs";
+      if (piped && only) continue;
       if (piped) while (w.length && !/^(?:g?sed|perl)$/.test(w[0])) w.shift();
       const prog = (w.shift() || "").split("/").pop();
       let args = null;
+      if (only && (prog === "git") !== (only === "git")) continue;
       if (/^g?sed$/.test(prog) && w.some((x) => /^-[A-Za-z]*i|^--in-place/.test(x))) args = w;
       else if (prog === "perl" && w.some((x) => /^-\w*i/.test(x))) args = w;
       else if (prog === "tee" && w.some((x) => x === "-a" || x === "--append")) args = w;
@@ -4488,6 +4492,68 @@
     };
   }
   const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
+  /* The code files a command edits where they are (0.8.5): sed -i, perl -i, >>, or a script that reads a file and
+     writes it (`python3 - <<EOF … s = open(p).read() … open(p, "w").write(s)`). Only a file it names for sure. Not a
+     file it puts back as well (git checkout / git restore, cp or mv over it): a change tried and undone in one command;
+     nor one of a temporary folder, given by its path or by the `cd` before it (`cd $TMP && python3 - <<EOF`). dir: the
+     shell's folder, when it is not the session's. */
+  const READ_CALL = /\.read(?:lines)?\s*\(|\.read_text\s*\(|\breadFile(?:Sync)?\s*\(/;
+  const PLAIN_PATH = /^[\w@~.+()[\]-]*(?:\/[\w@~.+()[\]-]+)*$/;
+  // what puts an older text of a file back: git checkout / git restore with paths, and cp or mv over it
+  const putsBack = (cmd) => [
+    ...inPlaceTargets(cmd, "git"),
+    ...cmdParts(withoutHereText(cmd))
+      .filter((p) => COPY.test(p))
+      .flatMap((p) => shellWrites(p)),
+  ];
+  const CD = /(?:^|[;&|\n(])\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g;
+  const shellEditsOf = new Map(); // a session's commands are asked about once per failed run
+  function shellEdits(cmd, cfg, dir) {
+    const key = [cfg.code_ext.join(), dir || "", cmd || ""].join("\n");
+    if (!shellEditsOf.has(key)) {
+      if (shellEditsOf.size > 5000) shellEditsOf.clear();
+      shellEditsOf.set(key, findShellEdits(String(cmd || ""), cfg, dir || ""));
+    }
+    return shellEditsOf.get(key);
+  }
+  function findShellEdits(text, cfg, dir) {
+    const reads = inlineScripts(text).some((x) => READ_CALL.test(x));
+    const named = [...inPlaceTargets(text, "edits"), ...(reads ? scriptWriteTargets(text, true) : [])];
+    const inScratch = (f) => {
+      if (/^[/~]/.test(f)) return SCRATCH_FILE.test(f);
+      const cd = [...text.slice(0, Math.max(text.indexOf(f), 0)).matchAll(CD)].pop();
+      return SCRATCH_FILE.test(f) || SCRATCH_FILE.test((cd ? cd[1].replace(/^["']|["']$/g, "") : dir) + "/");
+    };
+    const files = [...new Set(named)].filter((f) => PLAIN_PATH.test(f) && fileLike(f) && isCode(f, cfg) && !inScratch(f));
+    if (!files.length) return files;
+    const back = putsBack(text).map(deletes);
+    return files.filter((f) => !back.some((hit) => hit(f)));
+  }
+  /* What a command puts in place of what, as [old, new] pairs: .replace("a", "b") in a script, s/a/b/ of sed and perl */
+  function replacements(cmd) {
+    const out = [];
+    for (const script of inlineScripts(cmd)) {
+      const spans = stringSpans(script);
+      const value = (span) => script.slice(span[0], span[1]).replace(/^('''|"""|['"`])([^]*)\1$/, "$2");
+      for (const m of script.matchAll(/\.replace\s*\(/g)) {
+        const at = spans.findIndex(([a]) => a >= m.index + m[0].length);
+        if (at < 0 || !spans[at + 1] || script.slice(m.index + m[0].length, spans[at][0]).trim()) continue;
+        if (/^\s*,\s*$/.test(script.slice(spans[at][1], spans[at + 1][0]))) out.push([value(spans[at]), value(spans[at + 1])]);
+      }
+    }
+    for (const m of withoutHereText(cmd).matchAll(/(['"])s([/|#,])((?:(?!\2)[^\n])+)\2((?:(?!\2)[^\n])*)\2g?\1/g)) out.push([m[3], m[4]]);
+    return out;
+  }
+  /* The command x undoes what a command before it did to the file: it puts the file back, or swaps the same texts the
+     other way round. The shell's counterpart of takesBackChange: a test proven to fail, then repaired. */
+  function shellTakesBack(ev, x, file, cfg) {
+    const hit = deletes(file);
+    const before = ev.filter((y) => y.seq < x.seq && y.cmd && shellEdits(y.cmd, cfg, y.dir).some((f) => hit(f))).pop();
+    if (!before) return false;
+    const now = replacements(x.cmd);
+    const then = replacements(before.cmd);
+    return now.length > 0 && now.every(([a, b]) => then.some(([c, d]) => a === d && b === c));
+  }
   /* Each file the session wrote, as it left it: → [{ file, last, changed, gone, moved }]. last: its last version the log
      shows; changed: the later commands that write the file and whose result the log does not show, so its text at the
      end is not known; gone: the later step that deleted it or moved it to a temporary folder, or null; moved: its name
@@ -4627,9 +4693,15 @@
     if (!lives.length) return findings;
     const fileAt = new Map(ev.filter((e) => e.file).map((e) => [e.seq, e.file]));
     const out = [];
+    const cmdAt = new Map(ev.filter((e) => e.cmd && !e.file).map((e) => [e.seq, e]));
     for (const f of findings) {
       const file = fileAt.get(f.seq);
-      const life = lives.find((l) => l.file === file && f.seq >= l.from && f.seq <= l.to);
+      // a command's edit (0.8.5) has no file on its step: every file it edits is a temporary one
+      const edited = f.check === "fix_after_fail_without_triage" && cmdAt.has(f.seq) ? shellEdits(cmdAt.get(f.seq).cmd, cfg, cmdAt.get(f.seq).dir) : [];
+      const at = (l) => f.seq >= l.from && f.seq <= l.to;
+      const life = edited.length
+        ? edited.every((x) => lives.some((l) => at(l) && deletes(x)(l.file))) && lives.find((l) => at(l) && deletes(edited[0])(l.file))
+        : lives.find((l) => l.file === file && at(l));
       const gone = life ? life.to : undefined;
       const group = (C().CHECKS[f.check] || {}).group;
       if (gone === undefined || f.check === "hardcoded_secret") out.push(f);
@@ -4990,6 +5062,20 @@
       const newTest = (x) => x.kind === "write" && TEST_FILE_RX.test(x.file || "") && x.prev_content == null && !seenBefore(x.file, x.seq);
       const CAUSE = /\b(?:because|due to|root cause|caused by|the cause|the reason|mismatch)\b|из-за|потому что|причин[аеуы]|так как|расхожден/i;
       const words = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
+      const sameFile = (a, b) => deletes(a)(b);
+      // the command's edit of the file has a step of its own next to it: Claude Code's diff, or a here-document's text
+      const ownStep = (x, file) => {
+        const at = ev.indexOf(x);
+        for (const d of [-1, 1])
+          for (let k = at + d; ev[k] && ["edit", "write"].includes(ev[k].kind) && /^(?:Bash|Shell)$/.test(ev[k].tool || ""); k += d)
+            if (sameFile(ev[k].file, file)) return true;
+        return false;
+      };
+      // the command puts back a file an earlier command of the session edited
+      const putsBackChange = (x) => {
+        const back = putsBack(x.cmd).filter(Boolean).map(deletes);
+        return back.length > 0 && ev.some((y) => y.seq < x.seq && y.cmd && shellEdits(y.cmd, cfg, y.dir).some((f) => back.some((hit) => hit(f))));
+      };
       for (const e of ev) {
         if (e.kind !== "run_tests" || !e.tests || !(e.tests.failed || e.tests.errors)) continue;
         // pytest: path::test ; playwright: path:line:col › title — keep the path either way
@@ -5016,9 +5102,24 @@
             blame = blamed(words(x.text)) || blame;
             grounds = grounds || groundsGiven(words(x.text));
           }
-          if (blame && x.kind === "run_tests") break; // run again: a later failure is triaged on its own
           if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
           if (x.kind === "user") break;
+          /* a command that edits a code file where it is (0.8.5), with no step of its own for the edit: a subagent's log
+             has no diff of it. Before the rules on a run: `python3 - <<EOF … EOF; npx playwright test` is a fix and the
+             run after it */
+          if (x.cmd && !["edit", "write"].includes(x.kind)) {
+            const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f));
+            if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
+            const isTest = (f) => TEST_FILE_RX.test(f) || [...ff].some((p) => sameFile(f, p));
+            const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
+            if (file && blame === "platform" && grounds) break;
+            if (file) {
+              const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+              out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file, seq: e.seq })));
+              break;
+            }
+          }
+          if (blame && x.kind === "run_tests") break; // run again: a later failure is triaged on its own
           /* a green run of the failed tests after it: that failure is over, and a later edit is no fix of it (0.1.127).
              The failed files in its command, or as many tests as the failed run had; a run of another test does not
              (a healer runs one test it trusts first: 1 passed, after 17 of 19 failed) */
@@ -6496,7 +6597,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.4";
+  const ANALYSIS_VERSION = "0.8.5";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
