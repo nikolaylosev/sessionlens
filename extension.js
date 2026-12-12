@@ -679,7 +679,7 @@ function wireMessages(
         if ("external" in values) writeVerdictCounts(); // verdicts imported without a session count too
       } else if (msg.type === "session:list") {
         await host.ready;
-        reply({ items: host.store.list().map(forPage), project: projectScope() === "this" ? projectName() : "" });
+        reply({ items: host.store.list().map(forPage), project: narrowed() ? scopeName() : "" });
       } else if (msg.type === "session:get") {
         await host.ready;
         const r = await host.store.get(msg.payload.id);
@@ -1315,54 +1315,206 @@ function projectLabel(items) {
    window where the person imported it, or put it with Add to this project). Of the open folder is a path that is it,
    lies in it (a worktree, a package), or is around it (the window has a part of the project open), but not the home
    folder or one above it, which are around everything. A Cursor transcript names its folder as a slug: that folder only.
-   With no folder open, or after Show all projects (kept for the workspace), every session is shown, as before. */
-let allProjects = false;
-const ALL_PROJECTS_KEY = "sessionlens.allProjects";
+   With no folder open every session is shown, as before.
+   What a window shows is the setting sessionlens.sessionsScope: the open project's sessions, those of its group of
+   projects (sessionlens.projectGroups; a project in none: its own), or all of them, as before 0.8.5. The button in the
+   list's title turns from it in one workspace: "all", or "narrow" where the setting is all. */
+const SCOPES = ["project", "group", "all"];
+const SCOPE_CHOICE_KEY = "sessionlens.scopeChoice";
+let scopeChoice = ""; // "" follows the setting
 const openFolders = () => (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file").map((f) => f.uri.fsPath);
-const projectScope = () => (openFolders().length ? (allProjects ? "all" : "this") : "");
+const scopeConfig = (key) => {
+  try {
+    return vscode.workspace.getConfiguration(CONFIG).get(key);
+  } catch {
+    return undefined;
+  }
+};
+const scopeSetting = () => (SCOPES.includes(scopeConfig("sessionsScope")) ? scopeConfig("sessionsScope") : "project");
+// → [{ name, folders }] of the setting, written by hand or by Projects shown…: what is not a list of paths is left out
+function projectGroups() {
+  const v = scopeConfig("projectGroups");
+  return Object.entries(v && typeof v === "object" && !Array.isArray(v) ? v : {})
+    .map(([name, folders]) => ({ name, folders: (Array.isArray(folders) ? folders : []).filter((p) => typeof p === "string" && path.isAbsolute(fromHome(p))) }))
+    .filter((g) => g.name.trim() && g.folders.length);
+}
+// the group the open project is in: the first one with a folder that is it, or related to it as a session's is
+const groupHere = () => projectGroups().find((g) => g.folders.some((p) => openFolders().some((f) => related(f, fromHome(p))))) || null;
+// "" with no folder open, "all", or what the window narrows to: "this" project or its "group"
+function projectScope() {
+  if (!openFolders().length) return "";
+  const set = scopeSetting();
+  if (scopeChoice === "all" || (set === "all" && scopeChoice !== "narrow")) return "all";
+  return set === "group" && groupHere() ? "group" : "this";
+}
+const narrowed = () => ["this", "group"].includes(projectScope());
 const fromHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
 // the way back, for what is kept: no name of the person's in a session's file
 const toHome = (p) => (p && V.isInside(os.homedir(), p) ? "~" + p.slice(os.homedir().length) : p);
-function pathIsHere(p) {
+// a path inside a folder: V.isInside; the folder itself counts too
+const within = (root, p) => V.isInside(root, path.join(p, "x"));
+const related = (root, p) => within(root, p) || (within(p, root) && !within(p, os.homedir()));
+function pathIsIn(p, roots) {
   const abs = fromHome(p);
-  const open = openFolders();
-  if (!path.isAbsolute(abs)) return open.some((f) => cursorProjectSlug(f) === p);
-  // a path inside a folder: V.isInside; the folder itself counts too
-  const within = (root, x) => V.isInside(root, path.join(x, "x"));
-  return open.some((f) => within(f, abs) || (within(abs, f) && !within(abs, os.homedir())));
+  return path.isAbsolute(abs) ? roots.some((f) => related(f, abs)) : roots.some((f) => cursorProjectSlug(f) === p);
 }
-// true: of the project open here; false: of another one; null: nothing says whose it is (pasted text, a claude.ai export)
-function isHere(m) {
+/* true: of one of the folders (the open ones); false: of another project; null: nothing says whose it is (pasted text, a
+   claude.ai export) */
+function isHere(m, roots = openFolders()) {
   if (m.id === DEMO_ID) return true;
   const of = [m.folder, m.project].filter((p) => typeof p === "string" && p);
-  return of.length ? of.some(pathIsHere) : null;
+  return of.length ? of.some((p) => pathIsIn(p, roots)) : null;
 }
-// the sessions this window shows: its project's and nobody's
+// the folders whose sessions the window shows: the open ones, with the group's
+function shownFolders() {
+  const g = projectScope() === "group" ? groupHere() : null;
+  return [...openFolders(), ...(g ? g.folders.map(fromHome) : [])];
+}
+// the sessions this window shows: its project's or its group's, and nobody's
 function visibleSessions() {
   const list = host.storeOpen ? host.store.list() : [];
-  return projectScope() === "this" ? list.filter((m) => isHere(m) !== false) : list;
+  if (!narrowed()) return list;
+  const roots = shownFolders();
+  return list.filter((m) => isHere(m, roots) !== false);
 }
 function projectName() {
   const open = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri && f.uri.scheme === "file");
   return open.length > 1 ? t("{0} folders", open.length) : open.length ? open[0].name || path.basename(open[0].uri.fsPath) : "";
 }
-// what the panel says before it deletes: the project, the sessions shown, the others'
+// whose sessions the window shows, by name: the project's or the group's
+const scopeName = () => (projectScope() === "group" ? groupHere().name : projectName());
+// what the panel says before it deletes: the project or the group with its folders, the sessions shown, the others'
 function sessionScope() {
   const here = visibleSessions().length;
-  return { scope: projectScope(), project: projectName(), here, elsewhere: (host.storeOpen ? host.store.list().length : 0) - here };
+  const group = projectScope() === "group" ? groupHere() : null;
+  return {
+    scope: projectScope(),
+    project: scopeName(),
+    folders: group ? group.folders.map(toHome) : [],
+    here,
+    elsewhere: (host.storeOpen ? host.store.list().length : 0) - here,
+  };
 }
 /* A summary as the pages get it: one of another project is marked, so the sidebar leaves it out of the confirmed
    findings, the statistics and the exports (0.8.5). The calibration counts it all the same: how reliable a check is does
    not depend on the project. */
-const forPage = (meta) => (meta && projectScope() === "this" && isHere(meta) === false ? Object.assign({}, meta, { elsewhere: true }) : meta);
+const forPage = (meta) => (meta && narrowed() && isHere(meta, shownFolders()) === false ? Object.assign({}, meta, { elsewhere: true }) : meta);
+// the button in the list's title: away from the setting, or back to it
 async function setAllProjects(on) {
-  allProjects = !!on;
+  const all = scopeSetting() === "all";
+  await setScopeChoice(on ? (all ? "" : "all") : all ? "narrow" : "");
+}
+async function setScopeChoice(choice) {
+  scopeChoice = choice;
   showScope();
   try {
-    if (sessionsTreeProvider) await sessionsTreeProvider.context.workspaceState.update(ALL_PROJECTS_KEY, allProjects || undefined);
+    if (sessionsTreeProvider) await sessionsTreeProvider.context.workspaceState.update(SCOPE_CHOICE_KEY, choice || undefined);
   } catch (e) {
     host.log("could not keep the choice of projects: " + String((e && e.message) || e));
   }
+}
+async function writeScopeSettings(values) {
+  try {
+    for (const [k, v] of Object.entries(values)) await vscode.workspace.getConfiguration(CONFIG).update(k, v, vscode.ConfigurationTarget.Global);
+  } catch (e) {
+    const why = String((e && e.message) || e);
+    host.log("could not write the setting of the projects shown: " + why);
+    vscode.window.showErrorMessage(t("SessionLens: the choice of projects could not be saved. Reload the window and try again."));
+    return false;
+  }
+  await setScopeChoice(""); // what was just chosen, not an earlier turn away from the setting
+  return true;
+}
+/* Projects shown… (0.8.5), in the menu of the list's title and in the palette: whose sessions the windows show, for all
+   of them (the setting), and the group of the project open here. */
+const groupFolders = (g) => g.folders.map((p) => path.basename(fromHome(p))).join(", ");
+async function chooseProjects() {
+  await host.ready;
+  const cur = scopeSetting(),
+    group = groupHere(),
+    open = openFolders().length > 0;
+  const tick = (v) => (v === cur ? "$(check) " : "");
+  /** @type {Array<import("vscode").QuickPickItem & { action: string }>} */
+  const items = [
+    { label: tick("project") + t("This project"), description: t("the project open in the window"), action: "project" },
+    {
+      label: tick("group") + t("Project group"),
+      description: group
+        ? `"${group.name}": ${groupFolders(group)}`
+        : open
+          ? t("this project is in no group yet: make one")
+          : t("the group of the project open in the window"),
+      action: "group",
+    },
+    { label: tick("all") + t("All projects"), description: t("every session in every window"), action: "all" },
+  ];
+  if (group) {
+    items.push({ label: "$(edit) " + t('Change the group "{0}"…', group.name), action: "edit" });
+    items.push({ label: "$(trash) " + t('Delete the group "{0}"', group.name), description: t("its sessions stay"), action: "delete" });
+  }
+  const pick = await vscode.window.showQuickPick(items, { title: t("SessionLens: sessions of which projects"), placeHolder: t("Applies to every window") });
+  if (!pick) return;
+  if (pick.action === "edit" || (pick.action === "group" && open && !group)) return editProjectGroup(group);
+  if (pick.action === "delete") {
+    const rest = Object.fromEntries(Object.entries(scopeConfig("projectGroups") || {}).filter(([name]) => name !== group.name));
+    await writeScopeSettings({ projectGroups: rest });
+    return;
+  }
+  await writeScopeSettings({ sessionsScope: pick.action });
+}
+/* A group: its name, then its projects, ticked in a list of the folders the sessions are from. The project open here is
+   always in it. A folder is in one group only: ticked here, it leaves the other. */
+async function editProjectGroup(group) {
+  const all = projectGroups();
+  const typed = await vscode.window.showInputBox({
+    title: group ? t("SessionLens: change the project group") : t("SessionLens: new project group"),
+    prompt: t("Group name"),
+    value: group ? group.name : "",
+    validateInput: (v) => {
+      const bad = checkGroupName(v);
+      if (bad) return bad;
+      return all.some((g) => (!group || g.name !== group.name) && g.name === v.trim()) ? t('There is a group "{0}" already.', v.trim()) : null;
+    },
+  });
+  const name = typed === undefined ? "" : typed.trim();
+  if (!name) return;
+  const here = openFolders();
+  const had = group ? group.folders.map(fromHome) : [];
+  // the folders of the sessions, without a worktree or a package of one that is listed, the widest first
+  const known = [];
+  const from = host.storeOpen ? host.store.list().flatMap((m) => [m.folder, m.project]) : [];
+  for (const p of [...new Set([...from, ...all.flatMap((g) => g.folders)].filter(Boolean).map(fromHome))].sort((x, y) => x.length - y.length))
+    if (path.isAbsolute(p) && ![...here, ...had, ...known].some((k) => within(k, p)) && !within(p, os.homedir())) known.push(p);
+  const others = (p) => all.find((g) => (!group || g.name !== group.name) && g.folders.some((x) => fromHome(x) === p));
+  /** @type {Array<import("vscode").QuickPickItem & { folder?: string }>} */
+  const items = [...had.filter((p) => !here.includes(p)), ...known].map((p) => ({
+    label: path.basename(p),
+    description: Lens.homeless(p) + (others(p) ? " · " + t('in "{0}"', others(p).name) : ""),
+    picked: had.includes(p),
+    folder: p,
+  }));
+  items.push({ label: "$(folder-opened) " + t("Another folder…") });
+  const picks = /** @type {any} */ (
+    await vscode.window.showQuickPick(items, {
+      title: t('SessionLens: projects of "{0}", with {1}', name, projectName()),
+      placeHolder: t("Tick the projects whose sessions the windows of this group show"),
+      canPickMany: true,
+      matchOnDescription: true,
+    })
+  );
+  if (!Array.isArray(picks)) return; // Escape
+  const more = picks.some((x) => !x.folder)
+    ? await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: true, openLabel: t("Add to the group") })
+    : [];
+  const folders = [...new Set([...here, ...picks.map((x) => x.folder).filter(Boolean), ...(more || []).map((u) => u.fsPath)])];
+  const next = {};
+  for (const g of all) {
+    if (group && g.name === group.name) continue;
+    const left = g.folders.filter((p) => !folders.includes(fromHome(p)));
+    if (left.length) next[g.name] = left;
+  }
+  next[name] = folders.map(toHome);
+  await writeScopeSettings({ projectGroups: next, sessionsScope: "group" });
 }
 let scopeShown = ""; // an unset key is "", as with no folder open
 function showScope() {
@@ -1586,14 +1738,14 @@ class SessionsTreeProvider {
      in a group of their own at the end (by project and in My groups they have their place), and a group of the person's
      that only other projects' sessions are in is not shown as an empty one. */
   groupsOf(shown, by, all) {
-    const mine = projectScope() === "this";
+    const mine = narrowed();
     if (by === "custom" && mine) {
       const seen = new Set(visibleSessions().map((m) => m.id));
       const theirs = new Set(all.filter((m) => m.group && !seen.has(m.id)).map((m) => m.group));
       return groupSessions(shown, by, nowMs()).filter((g) => g.items.length || !theirs.has(g.key));
     }
     if (by === "project" || by === "custom" || !mine) return groupSessions(shown, by, nowMs());
-    const loose = shown.filter((m) => isHere(m) === null);
+    const loose = shown.filter((m) => isHere(m) === null); // with no path at all: whatever the window shows
     const groups = groupSessions(
       shown.filter((m) => !loose.includes(m)),
       by,
@@ -1602,10 +1754,13 @@ class SessionsTreeProvider {
     return loose.length ? [...groups, { key: LOOSE, label: t("No project"), items: loose }] : groups;
   }
   toProjectRow(hidden) {
-    const item = new vscode.TreeItem(projectName(), vscode.TreeItemCollapsibleState.None);
+    const group = projectScope() === "group" ? groupHere() : null;
+    const item = new vscode.TreeItem(scopeName(), vscode.TreeItemCollapsibleState.None);
     item.id = "project\n"; // no session id has a control character (validate.js checkId)
     item.description = t("{0} in other projects — Show all", hidden);
-    item.tooltip = t("This window shows the sessions of the project open in it. Click to show every session.");
+    item.tooltip = group
+      ? t("This window shows the sessions of the project group {0}: {1}. Click to show every session.", group.name, group.folders.map(toHome).join(", "))
+      : t("This window shows the sessions of the project open in it. Click to show every session.");
     item.iconPath = new vscode.ThemeIcon("root-folder");
     item.command = { command: "sessionlens.showAllProjects", title: t("Show all projects") };
     item.contextValue = "sessionlensProject";
@@ -2986,7 +3141,7 @@ function activate(context) {
   );
   sessionsTreeProvider = new SessionsTreeProvider(context);
   // the project's sessions or every one's: the choice of this workspace (0.8.5)
-  allProjects = !!(context.workspaceState && context.workspaceState.get(ALL_PROJECTS_KEY));
+  scopeChoice = String((context.workspaceState && context.workspaceState.get(SCOPE_CHOICE_KEY)) || "");
   showScope();
   if (vscode.workspace.onDidChangeWorkspaceFolders) context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(showScope));
   // a tree view, not only a data provider: sessions are dragged onto a group of "My groups" (0.1.124)
@@ -3019,6 +3174,7 @@ function activate(context) {
     vscode.commands.registerCommand("sessionlens.filterSessions", () => pickSessionFilter()),
     vscode.commands.registerCommand("sessionlens.showAllProjects", () => setAllProjects(true)),
     vscode.commands.registerCommand("sessionlens.showThisProject", () => setAllProjects(false)),
+    vscode.commands.registerCommand("sessionlens.chooseProjects", () => chooseProjects()),
     vscode.commands.registerCommand("sessionlens.addToProject", (arg, selected) => addToProject(arg, selected)),
     vscode.commands.registerCommand("sessionlens.clearSessionFilter", () => setSessionFilter({ text: "", red: false, open: false })),
     vscode.commands.registerCommand("sessionlens.recordCursorRuns", () => recordCursorRuns(context)),
@@ -3050,6 +3206,9 @@ function activate(context) {
           applyDevLog("setting");
         }
         if (e.affectsConfiguration(CONFIG + ".watchDiagnostics")) applyDiagnostics(context);
+        if (e.affectsConfiguration(CONFIG + ".sessionsScope"))
+          setScopeChoice(""); // the setting holds the choice now
+        else if (e.affectsConfiguration(CONFIG + ".projectGroups")) showScope();
         if (e.affectsConfiguration(CONFIG + ".sessionsGroupBy")) {
           groupByPicked = null; // the setting holds the choice now (this window's write, or one from elsewhere)
           if (sessionsTreeProvider) sessionsTreeProvider.refresh();

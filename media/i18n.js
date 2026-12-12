@@ -699,6 +699,8 @@
       s_reset_all_done: "Done — everything cleared.",
       s_reset_here_confirm:
         "Delete the sessions this window shows ({p}: {n})? The sessions of other projects ({m}) and the calibration history are kept. To delete everything, choose Show all projects in the Sessions list first. This cannot be undone.",
+      s_reset_group_confirm:
+        "Delete the sessions of the project group {p} ({n} in {list})? The sessions of other projects ({m}) and the calibration history are kept. To delete everything, choose Show all projects in the Sessions list first. This cannot be undone.",
       scope_shared: "Counted over the sessions of all projects: how reliable a check is does not depend on the project.",
       scope_rules: "From the sessions of {p}; those of other projects ({n}) are left out, also of Export verdicts.json.",
       scope_stats: "The sessions of {p}; those of other projects ({n}) are left out.",

@@ -1419,6 +1419,11 @@ The panel (`app.js`) does not know about VS Code settings; it sees them inside `
 `scope: "application"`) is not one of the five: the page never sees it. Only the Sessions tree reads it (§16.3); the title button writes it to `ConfigurationTarget.Global`,
 and a change of it from anywhere redraws the tree.
 
+`sessionsScope` (0.8.5, `project | group | all`) and `projectGroups` (a name → folders) are the host's own too:
+`projectScope()` reads them for the Sessions tree and for what the pages are told (`forPage()`, §15). **Projects shown…**
+writes both; the title button turns from them in one workspace (`workspaceState`, `sessionlens.scopeChoice`), and a change
+of `sessionsScope` from anywhere drops that.
+
 `tokenPrices` (0.1.130, an object of model name or `prefix*` → prices per million tokens, `scope: "application"`) is not
 one of the five either: it is edited in the user `settings.json` only, and with editor profiles in the Default
 profile's (VS Code reads an application-scoped setting from nowhere else; the hints say so since 0.1.150). `storage:get` adds it to `settings`, normalised by

@@ -105,13 +105,13 @@ test("Show all projects and back; the choice is the workspace's", async () => {
   assert.equal(row.command.command, "sessionlens.showAllProjects");
   await h.run("showAllProjects");
   assert.deepEqual(await shown(h), [["qa-ts", ["a", "b"]]]);
-  assert.equal(h.context.workspaceState.get("sessionlens.allProjects"), true);
+  assert.equal(h.context.workspaceState.get("sessionlens.scopeChoice"), "all");
   await h.run("showThisProject");
   assert.deepEqual(await shown(h), ["shop | 1 in other projects — Show all", ["qa-ts", ["a"]]]);
-  assert.equal(h.context.workspaceState.get("sessionlens.allProjects"), undefined);
+  assert.equal(h.context.workspaceState.get("sessionlens.scopeChoice"), undefined);
   assert.deepEqual(h.keys(), ["this", "all", "this"]);
   // the next start of a workspace where all were shown
-  const later = await open([session("a", { project: SHOP }), session("b", { project: API })], [SHOP], { workspaceState: { "sessionlens.allProjects": true } });
+  const later = await open([session("a", { project: SHOP }), session("b", { project: API })], [SHOP], { workspaceState: { "sessionlens.scopeChoice": "all" } });
   assert.deepEqual([await shown(later), later.keys()], [[["qa-ts", ["a", "b"]]], ["all"]]);
 });
 

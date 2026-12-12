@@ -134,6 +134,11 @@
         "icon": "$(root-folder)"
       },
       {
+        "command": "sessionlens.chooseProjects",
+        "title": "%cmd.chooseProjects%",
+        "category": "SessionLens"
+      },
+      {
         "command": "sessionlens.addToProject",
         "title": "%cmd.addToProject%",
         "category": "SessionLens"
@@ -288,6 +293,36 @@
           "markdownDescription": "%config.sessionsGroupBy%",
           "order": 6
         },
+        "sessionlens.sessionsScope": {
+          "type": "string",
+          "default": "project",
+          "enum": [
+            "project",
+            "group",
+            "all"
+          ],
+          "enumDescriptions": [
+            "%config.sessionsScope.project%",
+            "%config.sessionsScope.group%",
+            "%config.sessionsScope.all%"
+          ],
+          "scope": "application",
+          "markdownDescription": "%config.sessionsScope%",
+          "order": 6
+        },
+        "sessionlens.projectGroups": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": "application",
+          "markdownDescription": "%config.projectGroups%",
+          "order": 6
+        },
         "sessionlens.tokenPrices": {
           "type": "object",
           "default": {},
@@ -382,7 +417,7 @@
         },
         {
           "command": "sessionlens.showAllProjects",
-          "when": "sessionlens.projectScope == 'this'"
+          "when": "sessionlens.projectScope =~ /^(this|group)$/"
         },
         {
           "command": "sessionlens.showThisProject",
@@ -473,13 +508,18 @@
         },
         {
           "command": "sessionlens.showAllProjects",
-          "when": "view == sessionlensSessionsTree && sessionlens.projectScope == 'this'",
+          "when": "view == sessionlensSessionsTree && sessionlens.projectScope =~ /^(this|group)$/",
           "group": "navigation@5"
         },
         {
           "command": "sessionlens.showThisProject",
           "when": "view == sessionlensSessionsTree && sessionlens.projectScope == 'all'",
           "group": "navigation@5"
+        },
+        {
+          "command": "sessionlens.chooseProjects",
+          "when": "view == sessionlensSessionsTree",
+          "group": "2_projects@1"
         }
       ]
     }
