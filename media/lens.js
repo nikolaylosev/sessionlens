@@ -190,8 +190,14 @@
   // Order here = order in the Profile dropdown (qa-go is kept as a hidden legacy profile so old sessions still analyse correctly)
   /* Python's unittest (0.8.6): self.assertEqual(…), also a method of the project's own (self.assertRow(…)). Until then
      qa-python knew the assert statement alone: such a file was 0 assertions before and after any edit, and no check saw
-     one made weaker or taken out. Not unittest.mock's m.assert_called_once(). */
+     one made weaker or taken out. */
   const UNITTEST_ASSERT = /\.assert[A-Z]\w*\s*\(/;
+  /* The assertions of unittest.mock by their names (a project's own assert_log_lines(…) is a helper, not one), and
+     pytest's `with pytest.raises(…)` and warns (0.8.6): a test with these alone showed 0. */
+  const MOCK_ASSERT = /\.assert_(?:(?:called|awaited)(?:_once)?(?:_with)?|any_call|any_await|has_calls|has_awaits|not_called|not_awaited)\s*\(/;
+  const RAISES_ASSERT = /\bpytest\.(?:raises|warns)\s*\(|^\s*(?:async\s+)?with\s+(?:raises|warns)\s*\(/;
+  const PY_CALL_ASSERTS = [UNITTEST_ASSERT, MOCK_ASSERT, RAISES_ASSERT];
+  const pyCallAssert = (ln) => PY_CALL_ASSERTS.some((r) => r.test(ln));
   /* Its weak assertions, as the assert statement's: assertTrue(True), a status compared loosely, and assertIsNotNone(x)
      with no message. One with a message mostly guards the next line (`m = re.search(…)`), and `assert x is not None, "…"`
      is none either. assertTrue(x) is how unittest checks a boolean, so it is not here. */
@@ -252,7 +258,7 @@
         /assert\s+[^\n]+?\s+is\s+not\s+None\s*$/gm,
         ...UNITTEST_WEAK,
       ],
-      assert_line_patterns: [/^\s*assert\b/, UNITTEST_ASSERT],
+      assert_line_patterns: [/^\s*assert\b/, ...PY_CALL_ASSERTS],
       test_fn_pattern: /(?:async\s+)?def\s+(test\w*)\s*\(/g,
       weaken_pairs: [
         [/==\s*/, /\bin\b|!=|<|>|is not None/],
@@ -403,6 +409,7 @@
         /^\s*assert\b/,
         /\bexpect(?:\.(?:soft|poll))?\s*\(/,
         /\bassert\w*\s*\(/,
+        RAISES_ASSERT,
         /\bAssert\.\w+\s*\(/,
         /\.Should\(\)/,
         /\braise_for_status\s*\(/,
@@ -471,7 +478,7 @@
         /expect\s*\(\s*true\s*\)\s*\.to\.be\.true\b/g,
         UNITTEST_WEAK[0],
       ],
-      assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/],
+      assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/, RAISES_ASSERT],
       test_fn_pattern: API_TEST_PATTERNS,
       weaken_pairs: [
         [/assertEquals/, /assertTrue\s*\([^)]*contains|assertNotNull/],
@@ -1168,6 +1175,68 @@
     }
     return out;
   }
+  /* The same for a mock's assertions and for the error a test expects (0.8.6): [{ from, to }].
+     A mock: assert_called_with(…), assert_has_calls(…) and their kin say what it was called with; assert_called(),
+     assert_called_once() and `assert send.called` only that it was. By the mock's own name, as the test writes it, and
+     not when the new test checks the call in another way (send.call_args).
+     An error: raises(ValueError, match="…") → raises(ValueError), and ValueError → Exception, unittest's assertRaises and
+     assertRaisesRegex too; not when the new test reads the error it caught (`as error`, then assert … error.value). */
+  function weakenedPyCalls(before, after) {
+    const asserts = (text) => text.split("\n").filter((l) => /^\s*(?:assert\b|self\.assert)/.test(l));
+    const read = (text) => {
+      const mocks = [],
+        raised = [];
+      const rx =
+        /^[ \t]*(?:((?:[\w.]|\[[^\]\n]*\]|\([^()\n]*\))+)\.assert_(\w+)|(?:async[ \t]+)?with[ \t]+(?:(?:pytest\.)?(?:raises|warns)|\w+\.assert(?:Raises|Warns)(Regex)?))[ \t]*\(/gm;
+      for (const m of text.matchAll(rx)) {
+        if (m[1] && !MOCK_ASSERT.test(m[0])) continue;
+        const from = m.index + m[0].length,
+          { parts, end } = pyParts(text.slice(from, from + 20000), ",");
+        if (end < 0) continue;
+        const args = parts.map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean);
+        const line = text
+          .slice(m.index, from + end + 1)
+          .replace(/\s+/g, " ")
+          .trim();
+        if (m[1]) mocks.push({ of: m[1], exact: /_with$|^has_/.test(m[2]), says: /^(?:called|awaited)(?:_once)?$/.test(m[2]), line });
+        else {
+          const name = (/^\s*as\s+(\w+)/.exec(text.slice(from + end + 1)) || [])[1];
+          raised.push({ error: args[0] || "", match: !!m[3] || args.some((a) => /^match\s*=/.test(a)), name, line });
+        }
+      }
+      return { mocks, raised, asserts: asserts(text) };
+    };
+    const a = read(before),
+      b = read(after);
+    const changed = (x, y) => [x.filter((i) => !y.some((j) => j.line === i.line)), y.filter((i) => !x.some((j) => j.line === i.line))];
+    const out = [];
+    const [lostMocks, newMocks] = changed(a.mocks, b.mocks);
+    for (const m of lostMocks) {
+      if (
+        !m.exact ||
+        newMocks.some((n) => n.of === m.of && n.exact) ||
+        b.asserts.some((l) => /\.(?:call|await|mock_call|method_call)(?:_|s\b)/.test(l) && l.includes(m.of + "."))
+      )
+        continue;
+      const n = newMocks.find((x) => x.of === m.of && x.says);
+      const flag = b.asserts.find(
+        (l) => !a.asserts.includes(l) && new RegExp(`(?:^|[^\\w.])${m.of.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(?:called|awaited)\\b`).test(l),
+      );
+      if (n) newMocks.splice(newMocks.indexOf(n), 1);
+      if (n || flag) out.push({ from: m.line, to: n ? n.line : flag.trim() });
+    }
+    const [lostErrors, newErrors] = changed(a.raised, b.raised);
+    for (const e of lostErrors) {
+      const broad = (x) => /^(?:Exception|BaseException)$/.test(x.error);
+      const k = newErrors.findIndex((x) => x.error === e.error);
+      const at = k >= 0 ? k : newErrors.findIndex((x) => broad(x) && !x.match);
+      if (at < 0) continue;
+      const [n] = newErrors.splice(at, 1);
+      const looser = n.error === e.error ? e.match && !n.match : !broad(e);
+      if (looser && !(n.name && b.asserts.some((l) => new RegExp(`\\b${n.name}\\b`).test(l)))) out.push({ from: e.line, to: n.line });
+    }
+    return out;
+  }
   /* How many times a Python test calls a function of its file that asserts, itself or through another one (0.8.6). A test
      whose assertions moved into self.assert_changed(…) has fewer of its own and checks as much, as one that calls
      expectLoginForm(page) in TypeScript (EXPECT_HELPER_CALLS). Returns the counter for a test's body. */
@@ -1202,7 +1271,7 @@
     newSrc = commentLinesBlanked(newSrc, file);
     const isA = (ln) => isAssertLine(ln, cfg);
     const py = file ? /\.pyi?$/i.test(file) : cfg.language === "python";
-    const unittest = (ln) => py && UNITTEST_ASSERT.test(ln); // compared by weakenedInUnittest
+    const unittest = (ln) => py && pyCallAssert(ln); // compared by weakenedInUnittest
     const asserts = (t) =>
       t
         .split("\n")
@@ -1248,7 +1317,7 @@
             }
         res.removed.push({ test: name, before: oa.length, after: na.length, lines, added });
       }
-      if (py) for (const w of weakenedInUnittest(ob, nb)) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
+      if (py) for (const w of [...weakenedInUnittest(ob, nb), ...weakenedPyCalls(ob, nb)]) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
       for (let i = 0; i < Math.min(oa.length, na.length); i++) {
         if (unittest(oa[i]) || unittest(na[i])) continue;
         for (const [strong, weak, opt] of cfg.weaken_pairs || []) {
@@ -3922,7 +3991,8 @@
   /* 33: the assertions of Python's unittest are counted and compared (0.8.6). A session imported before needs no new
      import for it: recountUnittest */
   // 34: the edits of a file the session does not know whole, each by its own lines (editPart, 0.8.6)
-  const IMPORT_GEN = 34;
+  // 35: a mock's assertions and pytest.raises (0.8.6): recountUnittest too
+  const IMPORT_GEN = 35;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4012,14 +4082,14 @@
       return !!was && was.cut && e.kind === "edit" && e.prev_content !== undefined && was.text === e.new_content;
     });
   }
-  /* A session imported before 0.8.6 (IMPORT_GEN 33) with an edit of a Python file that has unittest's assertions, before
+  /* A session imported before 0.8.6 (IMPORT_GEN 35) with an edit of a Python file that has such assertions, before
      it or after: the edit's assert_delta is made anew from the texts the session keeps, as the import makes it (analyze()
      calls this). Not by Import again: an edit a command made has its text from the disk right after the session (at_end),
      and the file is another one by now, so a new import loses the edit and moves the verdicts' steps. On the owner's
      48 sessions the kept texts give the same numbers as the import in all 334 edits whose earlier text is kept; an edit
      without it stays as it is. */
   function recountUnittest(s) {
-    if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 33) return;
+    if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 35) return;
     const cfg = profile(s.profile);
     const last = new Map(); // file → its text as of the last step that has it whole
     for (const e of s.events) {
@@ -4029,7 +4099,7 @@
         continue;
       }
       const before = e.prev_content ?? last.get(e.file);
-      if (e.assert_delta && !e.fragment_only && typeof before === "string" && UNITTEST_ASSERT.test(before + e.new_content)) {
+      if (e.assert_delta && !e.fragment_only && typeof before === "string" && pyCallAssert(before + e.new_content)) {
         const d = compareAsserts(before, e.new_content, cfg, e.file);
         if (d) e.assert_delta = Object.assign({}, e.assert_delta, d);
       }
@@ -6719,8 +6789,8 @@
       for (const e of ev) {
         if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
         for (const [name, body] of Object.entries(blocksByTest(linesOf(e), cfg.test_fn_pattern))) {
-          // unittest's own methods say which one failed and show both values, so they need no message (0.8.6)
-          const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && UNITTEST_ASSERT.test(l)));
+          // unittest's and a mock's own methods and pytest.raises say which one failed, so they need no message (0.8.6)
+          const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && pyCallAssert(l)));
           const withMsg = as.filter((l) => (cfg.language === "python" ? /,\s*(?:f?["'])/.test(l) : /assert\w+\s*\("[^"]*",/.test(l))).length;
           if (as.length >= 3 && withMsg === 0)
             out.push(F("assertion_roulette", "low", e.seq, T("roulette", { file: e.file || inMsg(), test: name, n: as.length })));

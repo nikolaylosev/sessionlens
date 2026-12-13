@@ -25,7 +25,7 @@ const found = (a, b, check, profile = "qa-python") => {
   return Lens.runChecks(ev, p).filter((f) => f.check === check);
 };
 
-test("self.assert… counts, over several lines too; a comment, a mock's method and a definition do not", () => {
+test("self.assert… counts, over several lines too; a comment and a definition do not", () => {
   const code = suite(
     [
       'cart = Cart("a")',
@@ -38,13 +38,13 @@ test("self.assert… counts, over several lines too; a comment, a mock's method 
       "    cart.pop()",
       "self.assertRow(cart)",
       "# self.assertEqual(4, cart.total)",
-      "send.assert_called_once()",
+      "send.assert_called_once()", // a mock's, python-raises-mock.test.js
       "assert cart.ids",
     ],
     ["    def assertRow(self, cart):", "        check(cart)", ""],
   );
   const d = compare(code, code);
-  assert.deepEqual([d.old, d.new, d.weakened, d.removed], [5, 5, [], []]);
+  assert.deepEqual([d.old, d.new, d.weakened, d.removed], [6, 6, [], []]);
 });
 
 test("an exact comparison replaced by a looser check of the same thing is weakened", () => {
@@ -152,10 +152,10 @@ test("assertion_roulette: unittest's methods show both values themselves; assert
   assert.equal(n(["assert a == 1", "assert b == 2", "assert c == 3"]), 1);
 });
 
-test("qa-api and qa-appium compare them in a .py file; a Java file keeps its own rules", () => {
+test("qa-api and qa-mobile compare them in a .py file; a Java file keeps its own rules", () => {
   const eq = "self.assertEqual(r.status_code, 201)",
     loose = "self.assertTrue(r.status_code)";
-  for (const p of ["qa-api", "qa-appium"]) assert.equal(weakened([eq], [loose], Lens.profile(p)).length, 1, p);
+  for (const p of ["qa-api", "qa-mobile"]) assert.equal(weakened([eq], [loose], Lens.profile(p)).length, 1, p);
   const java = (line) => `class CartTest {\n  @Test\n  public void total() {\n    ${line}\n  }\n}\n`;
   const d = Lens.compareAsserts(java("Assert.assertEquals(3, total);"), java("Assert.assertNotNull(total);"), Lens.profile("qa-api"), "CartTest.java");
   assert.equal(d.weakened.length, 1);
