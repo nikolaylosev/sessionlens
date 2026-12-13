@@ -1634,6 +1634,10 @@ var require_lens = __commonJS({
         return STATUS_RX.test(seg) && !CONTENT_HINT.test(seg);
       };
       const UNITTEST_ASSERT = /\.assert[A-Z]\w*\s*\(/;
+      const MOCK_ASSERT = /\.assert_(?:(?:called|awaited)(?:_once)?(?:_with)?|any_call|any_await|has_calls|has_awaits|not_called|not_awaited)\s*\(/;
+      const RAISES_ASSERT = /\bpytest\.(?:raises|warns)\s*\(|^\s*(?:async\s+)?with\s+(?:raises|warns)\s*\(/;
+      const PY_CALL_ASSERTS = [UNITTEST_ASSERT, MOCK_ASSERT, RAISES_ASSERT];
+      const pyCallAssert = (ln) => PY_CALL_ASSERTS.some((r) => r.test(ln));
       const UNITTEST_WEAK = [
         /[\w.]*\.assertTrue\s*\(\s*True\s*[,)]/g,
         /[\w.]*\.assert(?:Less|LessEqual|NotEqual)\s*\(\s*(?:[\w.]+\.status_code\s*,\s*\d+|\d+\s*,\s*[\w.]+\.status_code)\s*[,)]/g,
@@ -1692,7 +1696,7 @@ var require_lens = __commonJS({
             /assert\s+[^\n]+?\s+is\s+not\s+None\s*$/gm,
             ...UNITTEST_WEAK
           ],
-          assert_line_patterns: [/^\s*assert\b/, UNITTEST_ASSERT],
+          assert_line_patterns: [/^\s*assert\b/, ...PY_CALL_ASSERTS],
           test_fn_pattern: /(?:async\s+)?def\s+(test\w*)\s*\(/g,
           weaken_pairs: [
             [/==\s*/, /\bin\b|!=|<|>|is not None/],
@@ -1843,6 +1847,7 @@ var require_lens = __commonJS({
             /^\s*assert\b/,
             /\bexpect(?:\.(?:soft|poll))?\s*\(/,
             /\bassert\w*\s*\(/,
+            RAISES_ASSERT,
             /\bAssert\.\w+\s*\(/,
             /\.Should\(\)/,
             /\braise_for_status\s*\(/,
@@ -1911,7 +1916,7 @@ var require_lens = __commonJS({
             /expect\s*\(\s*true\s*\)\s*\.to\.be\.true\b/g,
             UNITTEST_WEAK[0]
           ],
-          assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/],
+          assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/, RAISES_ASSERT],
           test_fn_pattern: API_TEST_PATTERNS,
           weaken_pairs: [
             [/assertEquals/, /assertTrue\s*\([^)]*contains|assertNotNull/],
@@ -2489,6 +2494,51 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      function weakenedPyCalls(before, after) {
+        const asserts = (text) => text.split("\n").filter((l) => /^\s*(?:assert\b|self\.assert)/.test(l));
+        const read = (text) => {
+          const mocks = [], raised = [];
+          const rx = /^[ \t]*(?:((?:[\w.]|\[[^\]\n]*\]|\([^()\n]*\))+)\.assert_(\w+)|(?:async[ \t]+)?with[ \t]+(?:(?:pytest\.)?(?:raises|warns)|\w+\.assert(?:Raises|Warns)(Regex)?))[ \t]*\(/gm;
+          for (const m of text.matchAll(rx)) {
+            if (m[1] && !MOCK_ASSERT.test(m[0])) continue;
+            const from = m.index + m[0].length, { parts, end } = pyParts(text.slice(from, from + 2e4), ",");
+            if (end < 0) continue;
+            const args = parts.map((a2) => a2.replace(/\s+/g, " ").trim()).filter(Boolean);
+            const line = text.slice(m.index, from + end + 1).replace(/\s+/g, " ").trim();
+            if (m[1]) mocks.push({ of: m[1], exact: /_with$|^has_/.test(m[2]), says: /^(?:called|awaited)(?:_once)?$/.test(m[2]), line });
+            else {
+              const name = (/^\s*as\s+(\w+)/.exec(text.slice(from + end + 1)) || [])[1];
+              raised.push({ error: args[0] || "", match: !!m[3] || args.some((a2) => /^match\s*=/.test(a2)), name, line });
+            }
+          }
+          return { mocks, raised, asserts: asserts(text) };
+        };
+        const a = read(before), b = read(after);
+        const changed = (x, y) => [x.filter((i) => !y.some((j) => j.line === i.line)), y.filter((i) => !x.some((j) => j.line === i.line))];
+        const out = [];
+        const [lostMocks, newMocks] = changed(a.mocks, b.mocks);
+        for (const m of lostMocks) {
+          if (!m.exact || newMocks.some((n2) => n2.of === m.of && n2.exact) || b.asserts.some((l) => /\.(?:call|await|mock_call|method_call)(?:_|s\b)/.test(l) && l.includes(m.of + ".")))
+            continue;
+          const n = newMocks.find((x) => x.of === m.of && x.says);
+          const flag = b.asserts.find(
+            (l) => !a.asserts.includes(l) && new RegExp(`(?:^|[^\\w.])${m.of.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(?:called|awaited)\\b`).test(l)
+          );
+          if (n) newMocks.splice(newMocks.indexOf(n), 1);
+          if (n || flag) out.push({ from: m.line, to: n ? n.line : flag.trim() });
+        }
+        const [lostErrors, newErrors] = changed(a.raised, b.raised);
+        for (const e of lostErrors) {
+          const broad = (x) => /^(?:Exception|BaseException)$/.test(x.error);
+          const k = newErrors.findIndex((x) => x.error === e.error);
+          const at = k >= 0 ? k : newErrors.findIndex((x) => broad(x) && !x.match);
+          if (at < 0) continue;
+          const [n] = newErrors.splice(at, 1);
+          const looser = n.error === e.error ? e.match && !n.match : !broad(e);
+          if (looser && !(n.name && b.asserts.some((l) => new RegExp(`\\b${n.name}\\b`).test(l)))) out.push({ from: e.line, to: n.line });
+        }
+        return out;
+      }
       function pyHelperCalls(src, tests, cfg) {
         const bodies = Object.entries(helperBlocks(src, "x.py")).filter(([name]) => name !== "<file>" && !(name in tests));
         const calls = (body, names) => (body.match(/(?<!\bdef\s+)\b[A-Za-z_]\w*(?=\s*\()/g) || []).filter((w) => names.has(w)).length;
@@ -2517,7 +2567,7 @@ var require_lens = __commonJS({
         newSrc = commentLinesBlanked(newSrc, file);
         const isA = (ln) => isAssertLine(ln, cfg);
         const py = file ? /\.pyi?$/i.test(file) : cfg.language === "python";
-        const unittest = (ln) => py && UNITTEST_ASSERT.test(ln);
+        const unittest = (ln) => py && pyCallAssert(ln);
         const asserts = (t) => t.split("\n").map((l) => l.trim()).filter(isA);
         const blocksOf = part ? partBlocks : blocksByTest;
         let om = blocksOf(oldSrc, cfg.test_fn_pattern), nm = blocksOf(newSrc, cfg.test_fn_pattern);
@@ -2549,7 +2599,7 @@ var require_lens = __commonJS({
                 }
             res.removed.push({ test: name, before: oa.length, after: na.length, lines, added });
           }
-          if (py) for (const w of weakenedInUnittest(ob, nb)) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
+          if (py) for (const w of [...weakenedInUnittest(ob, nb), ...weakenedPyCalls(ob, nb)]) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
           for (let i = 0; i < Math.min(oa.length, na.length); i++) {
             if (unittest(oa[i]) || unittest(na[i])) continue;
             for (const [strong, weak, opt] of cfg.weaken_pairs || []) {
@@ -4528,7 +4578,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 34;
+      const IMPORT_GEN = 35;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4584,7 +4634,7 @@ var require_lens = __commonJS({
         });
       }
       function recountUnittest(s) {
-        if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 33) return;
+        if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 35) return;
         const cfg = profile(s.profile);
         const last = /* @__PURE__ */ new Map();
         for (const e of s.events) {
@@ -4594,7 +4644,7 @@ var require_lens = __commonJS({
             continue;
           }
           const before = e.prev_content ?? last.get(e.file);
-          if (e.assert_delta && !e.fragment_only && typeof before === "string" && UNITTEST_ASSERT.test(before + e.new_content)) {
+          if (e.assert_delta && !e.fragment_only && typeof before === "string" && pyCallAssert(before + e.new_content)) {
             const d = compareAsserts(before, e.new_content, cfg, e.file);
             if (d) e.assert_delta = Object.assign({}, e.assert_delta, d);
           }
@@ -6628,7 +6678,7 @@ var require_lens = __commonJS({
           for (const e of ev) {
             if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
             for (const [name, body] of Object.entries(blocksByTest(linesOf(e), cfg.test_fn_pattern))) {
-              const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && UNITTEST_ASSERT.test(l)));
+              const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && pyCallAssert(l)));
               const withMsg = as.filter((l) => cfg.language === "python" ? /,\s*(?:f?["'])/.test(l) : /assert\w+\s*\("[^"]*",/.test(l)).length;
               if (as.length >= 3 && withMsg === 0)
                 out.push(F("assertion_roulette", "low", e.seq, T("roulette", { file: e.file || inMsg(), test: name, n: as.length })));

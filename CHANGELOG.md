@@ -32,7 +32,11 @@
   weaker or taken out was not reported. Now `self.assert…(…)` counts. `assert_weakened` sees `assertEqual(error.text, "…")`
   turned into `assertTrue(error.is_displayed())`, and `weak_assert` sees `assertTrue(True)`, `assertLess(r.status_code, 500)` and
   `assertIsNotNone(x)` with no message. Arguments put the other way round, a better method or a check added before the
-  others are no weakening. The Python tests of **qa-api** and **qa-appium** are compared the same way.
+  others are no weakening. The Python tests of **qa-api** and **qa-mobile** are compared the same way.
+- **`pytest.raises` and the assertions of `unittest.mock` count too.** A Python test with these alone showed 0. `assert_weakened`
+  sees `send.assert_called_once_with("a@b.c")` turned into `send.assert_called()`, `raises(ValueError, match="empty")` that lost
+  its text, and `raises(ValueError)` turned into `raises(Exception)`. A test that reads the call or the error in another way
+  (`send.call_args`, `error.value`) is not weaker.
 - **Python assertions moved into a helper are not “fewer assertions”.** A test that now calls `self.check_cart(cart)`, a
   function of the same file that asserts, has fewer assertions of its own but checks as much. This is for pytest too.
 
