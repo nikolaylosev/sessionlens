@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.6
+
+### Fixed
+- **The assertions of Python's unittest are counted and compared.** With the profile **qa-python** SessionLens knew the
+  `assert` statement only. A test file with `self.assertEqual(…)` showed “0 → 0” under **Assertions**, and a check made
+  weaker or taken out was not reported. Now `self.assert…(…)` counts. `assert_weakened` sees `assertEqual(error.text, "…")`
+  turned into `assertTrue(error.is_displayed())`, and `weak_assert` sees `assertTrue(True)`, `assertLess(r.status_code, 500)` and
+  `assertIsNotNone(x)` with no message. Arguments put the other way round, a better method or a check added before the
+  others are no weakening. The Python tests of **qa-api** and **qa-appium** are compared the same way.
+- **Python assertions moved into a helper are not “fewer assertions”.** A test that now calls `self.check_cart(cart)`, a
+  function of the same file that asserts, has fewer assertions of its own but checks as much. This is for pytest too.
+
+Stored sessions get the right numbers by themselves when the new version analyzes them. They need no **Import again**, and
+the verdicts stay.
+
 ## 0.8.5
 
 ### Added

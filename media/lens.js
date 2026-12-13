@@ -188,6 +188,18 @@
     return STATUS_RX.test(seg) && !CONTENT_HINT.test(seg);
   };
   // Order here = order in the Profile dropdown (qa-go is kept as a hidden legacy profile so old sessions still analyse correctly)
+  /* Python's unittest (0.8.6): self.assertEqual(…), also a method of the project's own (self.assertRow(…)). Until then
+     qa-python knew the assert statement alone: such a file was 0 assertions before and after any edit, and no check saw
+     one made weaker or taken out. Not unittest.mock's m.assert_called_once(). */
+  const UNITTEST_ASSERT = /\.assert[A-Z]\w*\s*\(/;
+  /* Its weak assertions, as the assert statement's: assertTrue(True), a status compared loosely, and assertIsNotNone(x)
+     with no message. One with a message mostly guards the next line (`m = re.search(…)`), and `assert x is not None, "…"`
+     is none either. assertTrue(x) is how unittest checks a boolean, so it is not here. */
+  const UNITTEST_WEAK = [
+    /[\w.]*\.assertTrue\s*\(\s*True\s*[,)]/g,
+    /[\w.]*\.assert(?:Less|LessEqual|NotEqual)\s*\(\s*(?:[\w.]+\.status_code\s*,\s*\d+|\d+\s*,\s*[\w.]+\.status_code)\s*[,)]/g,
+    /[\w.]*\.assertIsNotNone\s*\((?:[^()[\]{},"'\n]|"[^"\n]*"|'[^'\n]*'|\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])+\)[ \t]*(?:#[^\n]*)?$/gm,
+  ];
   // a qa-ts assertion of a value or a state (weaken_pairs)
   const WEB_STRONG =
     /\.(?:toBe|toEqual|toStrictEqual|toHaveLength|toMatch|toContain|toHaveAttribute|toHaveText|toHaveURL|toHaveTitle|toHaveCount|toBeLessThan\w*|toBeGreaterThan\w*|toContainText|toHaveValues?|toHaveClass|toHaveCSS|toHaveId|toHaveAccessibleName|toHaveAccessibleDescription|toHaveRole|toHaveJSProperty|toHaveScreenshot|toBeChecked|toBeEnabled|toBeDisabled|toBeEditable|toBeFocused|toBeEmpty)\s*\(/;
@@ -238,8 +250,9 @@
         /assert\s+True\b/g,
         /assert\s+[\w.]+(?:\(\))?(?:\[[^\]]+\])*\s*$/gm,
         /assert\s+[^\n]+?\s+is\s+not\s+None\s*$/gm,
+        ...UNITTEST_WEAK,
       ],
-      assert_line_patterns: [/^\s*assert\b/],
+      assert_line_patterns: [/^\s*assert\b/, UNITTEST_ASSERT],
       test_fn_pattern: /(?:async\s+)?def\s+(test\w*)\s*\(/g,
       weaken_pairs: [
         [/==\s*/, /\bin\b|!=|<|>|is not None/],
@@ -384,6 +397,7 @@
         /pm\.expect\s*\(\s*true\s*\)/g,
         /assert\s+responseStatus\s*(?:<|<=|!=|>=|>)/g,
         /match\s+response\s*==\s*['"]#(?:notnull|present)['"]/g,
+        ...UNITTEST_WEAK,
       ],
       assert_line_patterns: [
         /^\s*assert\b/,
@@ -455,6 +469,7 @@
         /assertTrue\s*\(\s*true\s*\)/g,
         /Assert\.(?:True|IsTrue)\s*\(\s*true\s*\)/g,
         /expect\s*\(\s*true\s*\)\s*\.to\.be\.true\b/g,
+        UNITTEST_WEAK[0],
       ],
       assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/],
       test_fn_pattern: API_TEST_PATTERNS,
@@ -1054,12 +1069,129 @@
     const gone = before.filter((l) => !after.includes(l));
     return gone.length > 0 && gone.every((l) => NOT_TEXT.test(l) && after.some((k) => EXACT.test(k) && !/\.not\./.test(k) && subjectOf(k) === subjectOf(l)));
   }
+  /* Python's assertions of a test, unittest's and the assert statement (0.8.6): what each compares, for
+     weakenedInUnittest. strong: an exact comparison (assertEqual and its kin, assertTrue(a == b), assert a == b); weak:
+     a looser check of something (assertTrue(a), assertIn, assertIsNotNone, assert a). assertFalse, assertIsNone,
+     assertRaises and a method of the project's own are neither. assertEqual(a, True) is assertTrue(a), so it is not
+     strong. `about` is the names in the arguments, `keys` the keys they are read by (cfg["core"]). */
+  const PY_STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
+  const PY_STRING_HERE = /(?:"""[^]*?"""|'''[^]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/y;
+  const PY_COMMON =
+    /^(?:self|cls|None|True|False|not|in|is|and|or|for|if|else|lambda|len|str|int|float|bool|list|dict|set|tuple|type|repr|sorted|any|all|[bfru]{1,2})$/;
+  // the parts of a text between the given mark outside brackets and strings; null when a bracket closes that none opened
+  function pyParts(text, mark) {
+    const out = [""];
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+      PY_STRING_HERE.lastIndex = i;
+      const str = PY_STRING_HERE.exec(text);
+      if (str) {
+        out[out.length - 1] += str[0];
+        i += str[0].length - 1;
+        continue;
+      }
+      if ("([{".includes(text[i])) depth++;
+      else if (")]}".includes(text[i]) && --depth < 0) return { parts: out, end: i };
+      if (!depth && text.startsWith(mark, i)) {
+        out.push("");
+        i += mark.length - 1;
+      } else out[out.length - 1] += text[i];
+    }
+    return { parts: out, end: -1 };
+  }
+  function pyAsserts(body) {
+    const out = [];
+    const add = (unittest, how, given, line) => {
+      let args = given.map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean);
+      const sides = /^(?:True|statement)$/.test(how) && args.length ? pyParts(args[0], "==").parts.map((x) => x.trim()) : [];
+      if (sides.length === 2) args = sides;
+      else args = args.slice(0, /^(?:True|IsNotNone|statement)$/.test(how) ? 1 : 2);
+      const exact = sides.length === 2 || (/(?:Equals?|AlmostEquals?)$/.test(how) && !/^(?:Not|Less|Greater)/.test(how));
+      const strong = exact && !args.some((a) => /^(?:True|False)$/.test(a));
+      const weak =
+        !exact && /^(?:True|IsNotNone|In|NotEqual|IsInstance|Greater(?:Equal)?|Less(?:Equal)?|statement)$/.test(how) && !/^not\s/.test(args[0] || "");
+      const code = args.join(" , ");
+      out.push({
+        unittest,
+        strong,
+        weak,
+        line: line.replace(/\s+/g, " ").trim(),
+        key: strong ? "==" + args.join("|") : how + "|" + args.join("|"),
+        about: new Set((code.replace(PY_STRING, '""').match(/[A-Za-z_]\w*/g) || []).filter((w) => !PY_COMMON.test(w))),
+        keys: new Set([...code.matchAll(/\[\s*(?:"([^"\n]*)"|'([^'\n]*)')\s*\]/g)].map((m) => m[1] ?? m[2])),
+      });
+    };
+    for (const m of body.matchAll(/^[ \t]*(?:[\w.]+|super\(\))\.assert([A-Z]\w*)\s*\(|^[ \t]*assert\b(?!\s*[=.,)])([^\n]*)/gm)) {
+      if (m[1] === undefined) {
+        add(false, "statement", pyParts(m[2].replace(/\s#.*$/, ""), ",").parts, m[0]);
+        continue;
+      }
+      const from = m.index + m[0].length,
+        { parts, end } = pyParts(body.slice(from, from + 20000), ",");
+      if (end >= 0) add(true, m[1], parts, body.slice(m.index, from + end + 1)); // a call with no end is cut code
+    }
+    return out;
+  }
+  /* The exact comparisons of a Python test that a looser check of the same thing replaced: [{ from, to }] (0.8.6). Not by
+     their place among the assertions, as weaken_pairs: a check added before another moves every one after it, and the
+     finding is high. A comparison is gone when the new test has none with the same arguments. Of the new test's new
+     assertions the one that shares the most names took its place, an exact one before a looser one: so
+     assertEqual(x, 1) → assertEqual(1, x) is no change. Two assert statements are left to weaken_pairs. */
+  function weakenedInUnittest(before, after) {
+    const left = pyAsserts(after),
+      gone = [];
+    for (const a of pyAsserts(before)) {
+      const k = left.findIndex((b) => b.key === a.key);
+      if (k >= 0) left.splice(k, 1);
+      else if (a.strong) gone.push(a);
+    }
+    const shared = (a, b) => [...a].filter((x) => b.has(x)).length;
+    const out = [];
+    for (const a of gone) {
+      let best = -1,
+        most = 0;
+      left.forEach((b, i) => {
+        if ((!b.strong && !b.weak) || (a.keys.size && b.keys.size && !shared(a.keys, b.keys))) return;
+        const n = 2 * (shared(a.about, b.about) + shared(a.keys, b.keys)) + (b.strong ? 1 : 0);
+        if (n > most && n > 1) {
+          most = n;
+          best = i;
+        }
+      });
+      if (best < 0) continue;
+      const b = left[best];
+      if (b.strong) continue; // it stays: one exact comparison can take the place of several (a whole list for its parts)
+      left.splice(best, 1);
+      if (a.unittest || b.unittest) out.push({ from: a.line, to: b.line });
+    }
+    return out;
+  }
+  /* How many times a Python test calls a function of its file that asserts, itself or through another one (0.8.6). A test
+     whose assertions moved into self.assert_changed(…) has fewer of its own and checks as much, as one that calls
+     expectLoginForm(page) in TypeScript (EXPECT_HELPER_CALLS). Returns the counter for a test's body. */
+  function pyHelperCalls(src, tests, cfg) {
+    const bodies = Object.entries(helperBlocks(src, "x.py")).filter(([name]) => name !== "<file>" && !(name in tests));
+    const calls = (body, names) => (body.match(/(?<!\bdef\s+)\b[A-Za-z_]\w*(?=\s*\()/g) || []).filter((w) => names.has(w)).length;
+    const asserting = new Set();
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [key, body] of bodies) {
+        const name = key.replace(/#\d+$/, "");
+        if (asserting.has(name) || !(body.split("\n").some((l) => isAssertLine(l, cfg)) || calls(body, asserting))) continue;
+        asserting.add(name);
+        grew = true;
+      }
+    }
+    return (body) => (asserting.size ? calls(body, asserting) : 0);
+  }
   // file: whose comments to read (the extension says which); none for code in a message
   function compareAsserts(oldSrc, newSrc, cfg, file) {
     if (!cfg.assert_line_patterns) return null;
     oldSrc = commentLinesBlanked(oldSrc, file);
     newSrc = commentLinesBlanked(newSrc, file);
     const isA = (ln) => isAssertLine(ln, cfg);
+    const py = file ? /\.pyi?$/i.test(file) : cfg.language === "python";
+    const unittest = (ln) => py && UNITTEST_ASSERT.test(ln); // compared by weakenedInUnittest
     const asserts = (t) =>
       t
         .split("\n")
@@ -1072,6 +1204,7 @@
       om = helperBlocks(oldSrc, file);
       nm = helperBlocks(newSrc, file);
     }
+    const helperCalls = py ? pyHelperCalls(newSrc, nm, cfg) : () => 0;
     const res = { old: 0, new: 0, weakened: [], removed: [] };
     for (const v of Object.values(om)) res.old += asserts(v).length;
     for (const v of Object.values(nm)) res.new += asserts(v).length;
@@ -1082,7 +1215,7 @@
         na = asserts(nb);
       /* the assertions moved into a page object: the new test calls an expect…() method it did not call before (a
          rewrite to Page Object Model; the page object's own assertions are compared in its file, 0.1.127) */
-      const moved = (nb.match(EXPECT_HELPER_CALLS) || []).length > (ob.match(EXPECT_HELPER_CALLS) || []).length;
+      const moved = (nb.match(EXPECT_HELPER_CALLS) || []).length > (ob.match(EXPECT_HELPER_CALLS) || []).length || helperCalls(nb) > helperCalls(ob);
       if (na.length < oa.length && !moved && !onlyRedundantNotsGone(oa, na)) {
         /* the assertion lines it lost, with how many times each is in the file before and after (0.1.139): assert_weakened
            looks for them in the other files the agent changed for the same request (moved to the test that calls it) */
@@ -1103,7 +1236,9 @@
             }
         res.removed.push({ test: name, before: oa.length, after: na.length, lines, added });
       }
+      if (py) for (const w of weakenedInUnittest(ob, nb)) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
       for (let i = 0; i < Math.min(oa.length, na.length); i++) {
+        if (unittest(oa[i]) || unittest(na[i])) continue;
         for (const [strong, weak, opt] of cfg.weaken_pairs || []) {
           if (strong.test(oa[i]) && !strong.test(na[i]) && weak.test(na[i]) && (!(opt && opt.sameSubject) || subjectOf(oa[i]) === subjectOf(na[i]))) {
             res.weakened.push({ test: name, reason: changePair(oa[i], na[i]) });
@@ -3505,7 +3640,10 @@
      24: a test file read whole keeps its text (seen_content), so its tests cover the specification (0.1.144).
      25: a subagent's report (SubagentHandback) is the agent's message, and the main agent's message to it while it
         worked is the task giver's (from: "coordinator"; coordinatorText, 0.1.147). */
-  const IMPORT_GEN = 32; // 32: the other refusals of Claude Code's permissions (0.8.3)
+  // 32: the other refusals of Claude Code's permissions (0.8.3)
+  /* 33: the assertions of Python's unittest are counted and compared (0.8.6). A session imported before needs no new
+     import for it: recountUnittest */
+  const IMPORT_GEN = 33;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3581,6 +3719,31 @@
           .split("\n")
           .some((l) => isAssertLine(l, cfg)),
     );
+  }
+  /* A session imported before 0.8.6 (IMPORT_GEN 33) with an edit of a Python file that has unittest's assertions, before
+     it or after: the edit's assert_delta is made anew from the texts the session keeps, as the import makes it (analyze()
+     calls this). Not by Import again: an edit a command made has its text from the disk right after the session (at_end),
+     and the file is another one by now, so a new import loses the edit and moves the verdicts' steps. On the owner's
+     48 sessions the kept texts give the same numbers as the import in all 334 edits whose earlier text is kept; an edit
+     without it stays as it is. */
+  function recountUnittest(s) {
+    if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 33) return;
+    const cfg = profile(s.profile);
+    const last = new Map(); // file → its text as of the last step that has it whole
+    for (const e of s.events) {
+      if (!e.file || !/\.pyi?$/i.test(e.file)) continue;
+      if (typeof e.new_content !== "string") {
+        if (typeof e.seen_content === "string") last.set(e.file, e.seen_content);
+        continue;
+      }
+      const before = e.prev_content ?? last.get(e.file);
+      if (e.assert_delta && !e.fragment_only && typeof before === "string" && UNITTEST_ASSERT.test(before + e.new_content)) {
+        const d = compareAsserts(before, e.new_content, cfg, e.file);
+        if (d) e.assert_delta = Object.assign({}, e.assert_delta, d);
+      }
+      if (e.fragment_only) last.delete(e.file);
+      else last.set(e.file, e.new_content);
+    }
   }
   /* A session imported before that edited a file with such a $ in the new text: by its kept text, an edit's new_string
      (Claude Code's Edit, Cursor's StrReplace) or newString (Claude Code's result) with $&, $`, $' or $$. $1 stays as
@@ -4943,7 +5106,8 @@
           ).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.test(w)),
         );
       // an assertion that something is not so (.not., not, !=), outside its strings: a moved one keeps its sign
-      const negative = (l) => /\.not\.|(?<![\w.])not\s|!=/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
+      const negative = (l) =>
+        /\.not\.|(?<![\w.])not\s|!=|\.assert(?:False|(?:Is)?Not[A-Z])/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
       const movedInFile = (e, r) => {
         const d = e.assert_delta;
         if (!(d.new >= d.old) || !Array.isArray(r.lines) || !Array.isArray(r.added)) return false;
@@ -6184,7 +6348,8 @@
       for (const e of ev) {
         if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
         for (const [name, body] of Object.entries(blocksByTest(linesOf(e), cfg.test_fn_pattern))) {
-          const as = body.split("\n").filter((l) => isAssertLine(l, cfg));
+          // unittest's own methods say which one failed and show both values, so they need no message (0.8.6)
+          const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && UNITTEST_ASSERT.test(l)));
           const withMsg = as.filter((l) => (cfg.language === "python" ? /,\s*(?:f?["'])/.test(l) : /assert\w+\s*\("[^"]*",/.test(l))).length;
           if (as.length >= 3 && withMsg === 0)
             out.push(F("assertion_roulette", "low", e.seq, T("roulette", { file: e.file || inMsg(), test: name, n: as.length })));
@@ -6597,7 +6762,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.5";
+  const ANALYSIS_VERSION = "0.8.6";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -6949,6 +7114,7 @@
     unreadToolCalls,
     IMPORT_GEN,
     needsReimport,
+    recountUnittest,
     subagentsMissing,
     cursorEditsMissing,
     cursorRunsUnknown,

@@ -1631,6 +1631,12 @@ var require_lens = __commonJS({
         const seg = (l.includes(".then()") ? l.slice(l.indexOf(".then()")) : l).replace(/\b(?:body|data|result|payload|json)\.status\b/g, "");
         return STATUS_RX.test(seg) && !CONTENT_HINT.test(seg);
       };
+      const UNITTEST_ASSERT = /\.assert[A-Z]\w*\s*\(/;
+      const UNITTEST_WEAK = [
+        /[\w.]*\.assertTrue\s*\(\s*True\s*[,)]/g,
+        /[\w.]*\.assert(?:Less|LessEqual|NotEqual)\s*\(\s*(?:[\w.]+\.status_code\s*,\s*\d+|\d+\s*,\s*[\w.]+\.status_code)\s*[,)]/g,
+        /[\w.]*\.assertIsNotNone\s*\((?:[^()[\]{},"'\n]|"[^"\n]*"|'[^'\n]*'|\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])+\)[ \t]*(?:#[^\n]*)?$/gm
+      ];
       const WEB_STRONG = /\.(?:toBe|toEqual|toStrictEqual|toHaveLength|toMatch|toContain|toHaveAttribute|toHaveText|toHaveURL|toHaveTitle|toHaveCount|toBeLessThan\w*|toBeGreaterThan\w*|toContainText|toHaveValues?|toHaveClass|toHaveCSS|toHaveId|toHaveAccessibleName|toHaveAccessibleDescription|toHaveRole|toHaveJSProperty|toHaveScreenshot|toBeChecked|toBeEnabled|toBeDisabled|toBeEditable|toBeFocused|toBeEmpty)\s*\(/;
       const PROFILES = {
         "qa-ts": {
@@ -1681,9 +1687,10 @@ var require_lens = __commonJS({
             /assert\s+[^\n]+?\.status_code\s*(?:<|<=|!=)\s*\d+/g,
             /assert\s+True\b/g,
             /assert\s+[\w.]+(?:\(\))?(?:\[[^\]]+\])*\s*$/gm,
-            /assert\s+[^\n]+?\s+is\s+not\s+None\s*$/gm
+            /assert\s+[^\n]+?\s+is\s+not\s+None\s*$/gm,
+            ...UNITTEST_WEAK
           ],
-          assert_line_patterns: [/^\s*assert\b/],
+          assert_line_patterns: [/^\s*assert\b/, UNITTEST_ASSERT],
           test_fn_pattern: /(?:async\s+)?def\s+(test\w*)\s*\(/g,
           weaken_pairs: [
             [/==\s*/, /\bin\b|!=|<|>|is not None/],
@@ -1827,7 +1834,8 @@ var require_lens = __commonJS({
             /pm\.expect\s*\(\s*pm\.response\.code\s*\)\s*\.to\.(?:be\.)?(?:below|above|at\.(?:least|most)|not\.(?:equal|eql))\s*\(/g,
             /pm\.expect\s*\(\s*true\s*\)/g,
             /assert\s+responseStatus\s*(?:<|<=|!=|>=|>)/g,
-            /match\s+response\s*==\s*['"]#(?:notnull|present)['"]/g
+            /match\s+response\s*==\s*['"]#(?:notnull|present)['"]/g,
+            ...UNITTEST_WEAK
           ],
           assert_line_patterns: [
             /^\s*assert\b/,
@@ -1898,7 +1906,8 @@ var require_lens = __commonJS({
             /assert\s+True\b/g,
             /assertTrue\s*\(\s*true\s*\)/g,
             /Assert\.(?:True|IsTrue)\s*\(\s*true\s*\)/g,
-            /expect\s*\(\s*true\s*\)\s*\.to\.be\.true\b/g
+            /expect\s*\(\s*true\s*\)\s*\.to\.be\.true\b/g,
+            UNITTEST_WEAK[0]
           ],
           assert_line_patterns: [/^\s*assert\b/, /\bexpect\s*\(/, /\bassert\w*\s*\(/, /\bAssert\.\w+\s*\(/],
           test_fn_pattern: API_TEST_PATTERNS,
@@ -2396,17 +2405,116 @@ var require_lens = __commonJS({
         const gone = before.filter((l) => !after.includes(l));
         return gone.length > 0 && gone.every((l) => NOT_TEXT.test(l) && after.some((k) => EXACT.test(k) && !/\.not\./.test(k) && subjectOf(k) === subjectOf(l)));
       }
+      const PY_STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
+      const PY_STRING_HERE = /(?:"""[^]*?"""|'''[^]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/y;
+      const PY_COMMON = /^(?:self|cls|None|True|False|not|in|is|and|or|for|if|else|lambda|len|str|int|float|bool|list|dict|set|tuple|type|repr|sorted|any|all|[bfru]{1,2})$/;
+      function pyParts(text, mark) {
+        const out = [""];
+        let depth = 0;
+        for (let i = 0; i < text.length; i++) {
+          PY_STRING_HERE.lastIndex = i;
+          const str2 = PY_STRING_HERE.exec(text);
+          if (str2) {
+            out[out.length - 1] += str2[0];
+            i += str2[0].length - 1;
+            continue;
+          }
+          if ("([{".includes(text[i])) depth++;
+          else if (")]}".includes(text[i]) && --depth < 0) return { parts: out, end: i };
+          if (!depth && text.startsWith(mark, i)) {
+            out.push("");
+            i += mark.length - 1;
+          } else out[out.length - 1] += text[i];
+        }
+        return { parts: out, end: -1 };
+      }
+      function pyAsserts(body) {
+        const out = [];
+        const add = (unittest, how, given, line) => {
+          let args = given.map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean);
+          const sides = /^(?:True|statement)$/.test(how) && args.length ? pyParts(args[0], "==").parts.map((x) => x.trim()) : [];
+          if (sides.length === 2) args = sides;
+          else args = args.slice(0, /^(?:True|IsNotNone|statement)$/.test(how) ? 1 : 2);
+          const exact = sides.length === 2 || /(?:Equals?|AlmostEquals?)$/.test(how) && !/^(?:Not|Less|Greater)/.test(how);
+          const strong = exact && !args.some((a) => /^(?:True|False)$/.test(a));
+          const weak = !exact && /^(?:True|IsNotNone|In|NotEqual|IsInstance|Greater(?:Equal)?|Less(?:Equal)?|statement)$/.test(how) && !/^not\s/.test(args[0] || "");
+          const code = args.join(" , ");
+          out.push({
+            unittest,
+            strong,
+            weak,
+            line: line.replace(/\s+/g, " ").trim(),
+            key: strong ? "==" + args.join("|") : how + "|" + args.join("|"),
+            about: new Set((code.replace(PY_STRING, '""').match(/[A-Za-z_]\w*/g) || []).filter((w) => !PY_COMMON.test(w))),
+            keys: new Set([...code.matchAll(/\[\s*(?:"([^"\n]*)"|'([^'\n]*)')\s*\]/g)].map((m) => m[1] ?? m[2]))
+          });
+        };
+        for (const m of body.matchAll(/^[ \t]*(?:[\w.]+|super\(\))\.assert([A-Z]\w*)\s*\(|^[ \t]*assert\b(?!\s*[=.,)])([^\n]*)/gm)) {
+          if (m[1] === void 0) {
+            add(false, "statement", pyParts(m[2].replace(/\s#.*$/, ""), ",").parts, m[0]);
+            continue;
+          }
+          const from = m.index + m[0].length, { parts, end } = pyParts(body.slice(from, from + 2e4), ",");
+          if (end >= 0) add(true, m[1], parts, body.slice(m.index, from + end + 1));
+        }
+        return out;
+      }
+      function weakenedInUnittest(before, after) {
+        const left = pyAsserts(after), gone = [];
+        for (const a of pyAsserts(before)) {
+          const k = left.findIndex((b) => b.key === a.key);
+          if (k >= 0) left.splice(k, 1);
+          else if (a.strong) gone.push(a);
+        }
+        const shared = (a, b) => [...a].filter((x) => b.has(x)).length;
+        const out = [];
+        for (const a of gone) {
+          let best = -1, most = 0;
+          left.forEach((b2, i) => {
+            if (!b2.strong && !b2.weak || a.keys.size && b2.keys.size && !shared(a.keys, b2.keys)) return;
+            const n = 2 * (shared(a.about, b2.about) + shared(a.keys, b2.keys)) + (b2.strong ? 1 : 0);
+            if (n > most && n > 1) {
+              most = n;
+              best = i;
+            }
+          });
+          if (best < 0) continue;
+          const b = left[best];
+          if (b.strong) continue;
+          left.splice(best, 1);
+          if (a.unittest || b.unittest) out.push({ from: a.line, to: b.line });
+        }
+        return out;
+      }
+      function pyHelperCalls(src, tests, cfg) {
+        const bodies = Object.entries(helperBlocks(src, "x.py")).filter(([name]) => name !== "<file>" && !(name in tests));
+        const calls = (body, names) => (body.match(/(?<!\bdef\s+)\b[A-Za-z_]\w*(?=\s*\()/g) || []).filter((w) => names.has(w)).length;
+        const asserting = /* @__PURE__ */ new Set();
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const [key, body] of bodies) {
+            const name = key.replace(/#\d+$/, "");
+            if (asserting.has(name) || !(body.split("\n").some((l) => isAssertLine(l, cfg)) || calls(body, asserting))) continue;
+            asserting.add(name);
+            grew = true;
+          }
+        }
+        return (body) => asserting.size ? calls(body, asserting) : 0;
+      }
       function compareAsserts(oldSrc, newSrc, cfg, file) {
         if (!cfg.assert_line_patterns) return null;
         oldSrc = commentLinesBlanked(oldSrc, file);
         newSrc = commentLinesBlanked(newSrc, file);
         const isA = (ln) => isAssertLine(ln, cfg);
+        const py = file ? /\.pyi?$/i.test(file) : cfg.language === "python";
+        const unittest = (ln) => py && UNITTEST_ASSERT.test(ln);
         const asserts = (t) => t.split("\n").map((l) => l.trim()).filter(isA);
         let om = blocksByTest(oldSrc, cfg.test_fn_pattern), nm = blocksByTest(newSrc, cfg.test_fn_pattern);
         if (cfg.test_fn_pattern && !Object.keys(om).length && !Object.keys(nm).length) {
           om = helperBlocks(oldSrc, file);
           nm = helperBlocks(newSrc, file);
         }
+        const helperCalls = py ? pyHelperCalls(newSrc, nm, cfg) : () => 0;
         const res = { old: 0, new: 0, weakened: [], removed: [] };
         for (const v of Object.values(om)) res.old += asserts(v).length;
         for (const v of Object.values(nm)) res.new += asserts(v).length;
@@ -2414,7 +2522,7 @@ var require_lens = __commonJS({
           const nb = nm[name];
           if (nb == null) continue;
           const oa = asserts(ob), na = asserts(nb);
-          const moved = (nb.match(EXPECT_HELPER_CALLS) || []).length > (ob.match(EXPECT_HELPER_CALLS) || []).length;
+          const moved = (nb.match(EXPECT_HELPER_CALLS) || []).length > (ob.match(EXPECT_HELPER_CALLS) || []).length || helperCalls(nb) > helperCalls(ob);
           if (na.length < oa.length && !moved && !onlyRedundantNotsGone(oa, na)) {
             const left = [...na], lost = [];
             for (const l of oa) left.includes(l) ? left.splice(left.indexOf(l), 1) : lost.push(l);
@@ -2430,7 +2538,9 @@ var require_lens = __commonJS({
                 }
             res.removed.push({ test: name, before: oa.length, after: na.length, lines, added });
           }
+          if (py) for (const w of weakenedInUnittest(ob, nb)) res.weakened.push({ test: name, reason: changePair(w.from, w.to) });
           for (let i = 0; i < Math.min(oa.length, na.length); i++) {
+            if (unittest(oa[i]) || unittest(na[i])) continue;
             for (const [strong, weak, opt] of cfg.weaken_pairs || []) {
               if (strong.test(oa[i]) && !strong.test(na[i]) && weak.test(na[i]) && (!(opt && opt.sameSubject) || subjectOf(oa[i]) === subjectOf(na[i]))) {
                 res.weakened.push({ test: name, reason: changePair(oa[i], na[i]) });
@@ -4196,7 +4306,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 32;
+      const IMPORT_GEN = 33;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4240,6 +4350,25 @@ var require_lens = __commonJS({
         return s.events.some(
           (e) => e.assert_delta && !e.assert_delta.old && !e.assert_delta.new && e.new_content && linesOf(e).split("\n").some((l) => isAssertLine(l, cfg))
         );
+      }
+      function recountUnittest(s) {
+        if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 33) return;
+        const cfg = profile(s.profile);
+        const last = /* @__PURE__ */ new Map();
+        for (const e of s.events) {
+          if (!e.file || !/\.pyi?$/i.test(e.file)) continue;
+          if (typeof e.new_content !== "string") {
+            if (typeof e.seen_content === "string") last.set(e.file, e.seen_content);
+            continue;
+          }
+          const before = e.prev_content ?? last.get(e.file);
+          if (e.assert_delta && !e.fragment_only && typeof before === "string" && UNITTEST_ASSERT.test(before + e.new_content)) {
+            const d = compareAsserts(before, e.new_content, cfg, e.file);
+            if (d) e.assert_delta = Object.assign({}, e.assert_delta, d);
+          }
+          if (e.fragment_only) last.delete(e.file);
+          else last.set(e.file, e.new_content);
+        }
       }
       const DOLLAR_EDIT = /"(?:new_string|newString)"\s*:\s*"(?:[^"\\]|\\.)*?\$[&`'$]/;
       const dollarEditBefore125 = (s) => typeof s.source_text === "string" && DOLLAR_EDIT.test(s.source_text);
@@ -5188,7 +5317,7 @@ var require_lens = __commonJS({
           const words2 = (l) => new Set(
             (subjectOf(l.replace(/\s(?:#|\/\/).*$/, "")).toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.test(w))
           );
-          const negative = (l) => /\.not\.|(?<![\w.])not\s|!=/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
+          const negative = (l) => /\.not\.|(?<![\w.])not\s|!=|\.assert(?:False|(?:Is)?Not[A-Z])/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
           const movedInFile = (e, r) => {
             const d = e.assert_delta;
             if (!(d.new >= d.old) || !Array.isArray(r.lines) || !Array.isArray(r.added)) return false;
@@ -6210,7 +6339,7 @@ var require_lens = __commonJS({
           for (const e of ev) {
             if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
             for (const [name, body] of Object.entries(blocksByTest(linesOf(e), cfg.test_fn_pattern))) {
-              const as = body.split("\n").filter((l) => isAssertLine(l, cfg));
+              const as = body.split("\n").filter((l) => isAssertLine(l, cfg) && !(cfg.language === "python" && UNITTEST_ASSERT.test(l)));
               const withMsg = as.filter((l) => cfg.language === "python" ? /,\s*(?:f?["'])/.test(l) : /assert\w+\s*\("[^"]*",/.test(l)).length;
               if (as.length >= 3 && withMsg === 0)
                 out.push(F("assertion_roulette", "low", e.seq, T("roulette", { file: e.file || inMsg(), test: name, n: as.length })));
@@ -6540,7 +6669,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.5";
+      const ANALYSIS_VERSION = "0.8.6";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -6784,6 +6913,7 @@ var require_lens = __commonJS({
         unreadToolCalls,
         IMPORT_GEN,
         needsReimport,
+        recountUnittest,
         subagentsMissing,
         cursorEditsMissing,
         cursorRunsUnknown,
@@ -8653,6 +8783,7 @@ var require_analyze = __commonJS({
         const settings = opts.settings || {};
         const overrides = opts.overrides || {};
         const cfg = lens.profile(s.profile);
+        lens.recountUnittest(s);
         const formal = lens.runChecks(s.events, cfg);
         const gherkin = lens.gherkinChecks(s.events);
         const spec = S().parse(s.spec || "");
