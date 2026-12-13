@@ -658,7 +658,9 @@
       log,
       note: ran
         ? T("lint_ran", { engine: engineName(lang, core), n: findings.length, b: blocks.length, e: errors ? T("lint_errors", { n: errors }) : "" })
-        : T("lint_failed", { engine: engineName(lang, core), n: blocks.length, why: why[0] || "?" }),
+        : !why.length // only files known in pieces, which did not parse (0.8.6)
+          ? T("lint_pieces", { engine: engineName(lang, core) })
+          : T("lint_failed", { engine: engineName(lang, core), n: blocks.length, why: why[0] || "?" }),
     };
   }
 
