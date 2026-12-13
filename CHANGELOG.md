@@ -21,7 +21,8 @@
   counts.
 - **Import again keeps a session to its own steps.** An orchestrator sends a worker's log after each round, and the log goes
   on. Import again read all of it, so the session of the first round got the steps, tokens and findings of the later ones.
-  Now the log is read up to the time the session was stored.
+  Now the log is read up to the time the session was stored. The text next to the button says so, and names the edits of a file
+  the log never shows whole among the reasons.
 - **A test rewritten for the same requirement is not “deleted”.** When a file has one test of a requirement before and after
   (`SRCH-03 …`), and the new one has no fewer checks, `test_deleted` takes it for the same test under another title. Rewritten
   after it failed, it is still reported as replaced.
