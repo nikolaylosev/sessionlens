@@ -324,7 +324,18 @@ export async function reimport() {
   }
   const cfg = Lens.profile(s.profile);
   // a file with several conversations: the one closest to this session
-  const events = Lens.pickConversation(s.events, Lens.importAny(text, cfg, { cursorOutputs, cursorEdits, cursorProject }));
+  const read = () => Lens.pickConversation(s.events, Lens.importAny(text, cfg, { cursorOutputs, cursorEdits, cursorProject }));
+  let events = read();
+  // the log went on after this session was stored, with the next round's steps: they are not this session's (0.8.6).
+  // Another log, picked by mistake, stays as it is: its steps are asked about below
+  const all = events ? events.length : 0;
+  if (r && events && Lens.transcriptMatch(s.events, events) >= 0.8) {
+    const then = Lens.logUntilStored(text, s);
+    if (then !== null) {
+      text = then;
+      events = read();
+    }
+  }
   if (!events) {
     await alertDialog(T("no_events"));
     return;
@@ -386,6 +397,7 @@ export async function reimport() {
     from: how,
     fromHookLog: fromLog,
     match: Math.round(match * 100) / 100,
+    later: all - events.length, // steps of the log from after the session was stored
     lost,
     before: was,
     after: now ? { events: now.events.length, findings: now.findings.length, importGen: now.importGen } : null,

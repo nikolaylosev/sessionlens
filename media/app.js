@@ -2330,7 +2330,16 @@ ${en.raw}`).join("\n\n\n");
       if (log && log.usage) cursorUsage = log.usage;
     }
     const cfg = Lens.profile(s.profile);
-    const events = Lens.pickConversation(s.events, Lens.importAny(text, cfg, { cursorOutputs, cursorEdits, cursorProject }));
+    const read = () => Lens.pickConversation(s.events, Lens.importAny(text, cfg, { cursorOutputs, cursorEdits, cursorProject }));
+    let events = read();
+    const all = events ? events.length : 0;
+    if (r && events && Lens.transcriptMatch(s.events, events) >= 0.8) {
+      const then = Lens.logUntilStored(text, s);
+      if (then !== null) {
+        text = then;
+        events = read();
+      }
+    }
     if (!events) {
       await alertDialog(T("no_events"));
       return;
@@ -2385,6 +2394,8 @@ ${en.raw}`).join("\n\n\n");
       from: how,
       fromHookLog: fromLog,
       match: Math.round(match * 100) / 100,
+      later: all - events.length,
+      // steps of the log from after the session was stored
       lost,
       before: was,
       after: now ? { events: now.events.length, findings: now.findings.length, importGen: now.importGen } : null

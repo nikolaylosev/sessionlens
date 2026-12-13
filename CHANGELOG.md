@@ -10,6 +10,9 @@
   too. “Fewer assertions” is reported only when the edits of that file for the same request took out more than they put
   in, as the rest of the file is not known. This is for Claude Code, Cursor and Codex. A stored session with such edits
   shows **Import again**.
+- **Import again keeps a session to its own steps.** An orchestrator sends a worker's log after each round, and the log goes
+  on. Import again read all of it, so the session of the first round got the steps, tokens and findings of the later ones.
+  Now the log is read up to the time the session was stored.
 - **An edit that failed is not read as made**, and one with `replace_all` changes every place.
 - **A change of a file put back after a red run is no fix**, also when it was the file's first edit in the session.
 - **The assertions of Python's unittest are counted and compared.** With the profile **qa-python** SessionLens knew the

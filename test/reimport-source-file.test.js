@@ -211,6 +211,86 @@ test("Import again reads the session's own file with no dialog; gone, the dialog
   t2.p.close();
 });
 
+/* A worker's log after its second round (0.8.6): the orchestrator sent it after the first, at 10:05. */
+const at = (line, t) => J({ ...JSON.parse(line), timestamp: `2026-12-14T${t}.000Z` });
+function rounds() {
+  const usage = (n) => ({ id: "m" + n, model: "claude-sonnet-5-5", usage: { input_tokens: 10, output_tokens: n } });
+  const say = (t, text, n) => at(J({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }], ...usage(n) } }), t);
+  const first = [
+    J({ type: "summary", summary: "cart tests" }),
+    ...transcript()
+      .split("\n")
+      .map((l, i) => at(l, `10:00:0${i}`)),
+    say("10:04:00", "Round one is done.", 100),
+  ];
+  return {
+    first: first.join("\n"),
+    all: [
+      ...first,
+      at(J({ type: "user", message: { role: "user", content: "Put the test back" } }), "10:20:00"),
+      say("10:21:00", "Round two is done.", 900),
+    ].join("\n"),
+  };
+}
+
+test("logUntilStored: the log's records up to the time the session was stored", () => {
+  const { first, all } = rounds();
+  const s = (o) => ({ events: [{ ts: "2026-12-14T10:04:00.000Z" }], ...o });
+  const then = "2026-12-14T10:05:00.000Z",
+    late = "2026-12-14T11:00:00.000Z";
+  assert.equal(Lens.logUntilStored(all, s({ created: then })), first, "a record with no time stays");
+  // the panel opened it an hour later: the time the orchestrator's server read the log counts
+  assert.equal(Lens.logUntilStored(all, s({ created: late, inbox: { id: "a", created: then } })), first);
+  assert.equal(Lens.logUntilStored(all, s({ created: late, inbox: { id: "a", created: "" } })), null);
+  assert.equal(Lens.logUntilStored(first, s({ created: then })), null, "nothing later");
+  assert.equal(Lens.logUntilStored(all, s({})), null, "no time known");
+  // stored before its own last step: a wrong clock says nothing
+  assert.equal(Lens.logUntilStored(all, s({ created: "2026-12-14T09:00:00.000Z" })), null);
+  // a time inside a record is not the record's, and a broken line stays
+  const odd = J({ type: "x", data: { timestamp: late } }) + '\n{"timestamp": "2026-12-14T11';
+  assert.equal(Lens.logUntilStored(odd, s({ created: then })), null);
+});
+
+test("Import again leaves out what the log got after the session was stored: steps, tokens, the text kept", async () => {
+  const { first, all } = rounds();
+  const file = path.join(tmp("sl-source-grown-"), "agent-a1.jsonl");
+  fs.writeFileSync(file, all);
+  const { p, disk } = await tab({ source_file: file, source_sig: sig(file), events: oldEvents(first), created: "2026-12-14T10:05:00.000Z" });
+  const asked = [];
+  p.window.confirmDialog = async (m) => (asked.push(m), true);
+  const n0 = puts(p);
+  click(p, "#reimport-go");
+  await until(() => puts(p) > n0);
+  await p.idle();
+  const s = await disk();
+  assert.equal(s.events.length, oldEvents(first).length);
+  assert.ok(!s.events.some((e) => /Round two|Put the test back/.test(e.text || "")));
+  assert.equal(s.usage.output, 100);
+  assert.equal(s.source_text, first);
+  assert.ok(s.findings.some((f) => f.check === "test_deleted"));
+  assert.deepEqual([asked, p.errors], [[], []]);
+  p.close();
+});
+
+test("Import again with another session's log: asked about as it is, not cut to nothing", async () => {
+  const { all } = rounds();
+  const { p } = await tab({
+    created: "2026-09-01T00:00:00.000Z",
+    events: [
+      { seq: 0, kind: "user", text: "Something else", ts: "2026-09-01T00:00:00.000Z" },
+      { seq: 1, kind: "edit", file: "e2e/x.spec.ts", new_content: "a", ts: "2026-09-01T00:00:00.000Z" },
+    ],
+  });
+  const asked = [];
+  p.window.__slPickTranscript = async () => ({ name: "x.jsonl", text: all });
+  p.window.confirmDialog = async (m) => (asked.push(m), false);
+  p.window.alertDialog = async (m) => asked.push("alert " + m);
+  p.document.querySelector("#reimport-go").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await until(() => asked.length);
+  assert.match(asked[0], /does not look like this session/);
+  p.close();
+});
+
 test("Import again with the text kept reads neither the file nor a dialog", async () => {
   const file = path.join(tmp("sl-source-kept-"), "a.jsonl");
   fs.writeFileSync(file, "not read");
