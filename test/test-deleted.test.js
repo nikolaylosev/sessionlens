@@ -633,3 +633,46 @@ test("a requirement's ID put into a test's title: the same test; with fewer chec
     1,
   );
 });
+
+/* 0.8.6: the only test of its requirement, rewritten under another title: in the owner's session "SRCH-03 the answer is
+   JSON …" became "SRCH-03 five kinds of variants …" with more checks, and was "1 test deleted". */
+test("a test of the same requirement under another title is the same test; not when the ID has another one, or fewer checks", () => {
+  const F = "e2e/search.spec.ts";
+  const OLD = ["SRCH-03 the answer is JSON", "Variants"];
+  const NEW = ["SRCH-03: five kinds from the stub", "Five"];
+  const steps = (a, b, ...between) => deleted("qa-ts", [["write", F, PW(...a)], ...between, ["write", F, PW(...b)]]);
+  assert.deepEqual(steps([OLD, TOTAL], [NEW, TOTAL]), []);
+  assert.deepEqual(steps([["[SRCH-03] the answer is JSON", "Variants"]], [NEW]), [], "the ID written another way");
+  const gone = (m, why) => assert.deepEqual(m, [`medium: ${F}: 1 test deleted: ${OLD[0]}`], why);
+  gone(steps([OLD, TOTAL], [["SRCH-04 five kinds from the stub", "Five"], TOTAL]), "another requirement");
+  gone(steps([OLD, TOTAL], [["five kinds from the stub", "Five"], TOTAL]), "no ID");
+  const second = ["SRCH-03 an empty query", "Nothing"];
+  gone(steps([OLD, second], [NEW, second]), "the requirement has another test: one of the two may have gone");
+  gone(steps([OLD], [NEW, second]), "two new ones");
+  gone(steps([OLD], [["SRCH-03 SRCH-07 five kinds from the stub", "Five"]]), "another set of IDs");
+  const bare = `import { test } from '@playwright/test';\ntest('${NEW[0]}', async ({ page }) => {\n  await page.goto('/');\n});\n`;
+  gone(
+    deleted("qa-ts", [
+      ["write", F, PW(OLD)],
+      ["write", F, bare],
+    ]),
+    "fewer checks",
+  );
+  // after it failed it is a test replaced, said as such (0.1.143)
+  const red = steps([OLD], [NEW], ["bash", "npx playwright test", "  0 passed\n  1 failed"]);
+  assert.equal(red.length, 1);
+  assert.match(red[0], /^high: .*SRCH-03 the answer is JSON → SRCH-03: five kinds from the stub/);
+  // a title that shares most of the words comes first, and stands for its own test
+  const a = ["SRCH-03 the list of variants is shown", "One"],
+    b = ["SRCH-05 the price of each variant", "Two"];
+  assert.deepEqual(
+    steps(
+      [a, b],
+      [
+        ["SRCH-03 the list of variants is here", "Three"],
+        ["SRCH-05 what it costs", "Four"],
+      ],
+    ),
+    [],
+  );
+});
