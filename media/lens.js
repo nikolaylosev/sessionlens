@@ -914,9 +914,11 @@
      edit_churn). In fix_after_fail_without_triage that change was before the run: the first change after a run is a fix,
      or a document or a new test, which this does not take back */
   function takesBackChange(ev, x) {
-    if (!x.new_content || x.fragment_only) return false;
+    if (!x.new_content || (x.fragment_only && !x.part)) return false;
     const changes = ev.filter((y) => y.seq < x.seq && y.file === x.file && ["edit", "write"].includes(y.kind));
     const last = changes[changes.length - 1];
+    // a file not known whole: its pieces are again what they were before that change (editPart, 0.8.6)
+    if (x.part) return !!last && last.part === true && last.part_before === x.new_content;
     if (!last || last.fragment_only) return false;
     const earlier = changes[changes.length - 2];
     const before = last.prev_content ?? (earlier && !earlier.fragment_only ? earlier.new_content : null);
@@ -1184,8 +1186,17 @@
     }
     return (body) => (asserting.size ? calls(body, asserting) : 0);
   }
+  // the assertions of an edited part that stand before its first test: of a test that starts outside it (0.8.6)
+  const PART_OF_TEST = "part of a test";
+  function partBlocks(src, pat) {
+    const tests = testBlocks(src, pat);
+    const out = { [PART_OF_TEST]: tests.length ? src.slice(0, tests[0].at) : src };
+    for (const t of tests) out[t.name] = t.body;
+    return out;
+  }
   // file: whose comments to read (the extension says which); none for code in a message
-  function compareAsserts(oldSrc, newSrc, cfg, file) {
+  // part: the texts are the lines of an edit, not the whole file (editPart)
+  function compareAsserts(oldSrc, newSrc, cfg, file, part) {
     if (!cfg.assert_line_patterns) return null;
     oldSrc = commentLinesBlanked(oldSrc, file);
     newSrc = commentLinesBlanked(newSrc, file);
@@ -1197,8 +1208,9 @@
         .split("\n")
         .map((l) => l.trim())
         .filter(isA);
-    let om = blocksByTest(oldSrc, cfg.test_fn_pattern),
-      nm = blocksByTest(newSrc, cfg.test_fn_pattern);
+    const blocksOf = part ? partBlocks : blocksByTest;
+    let om = blocksOf(oldSrc, cfg.test_fn_pattern),
+      nm = blocksOf(newSrc, cfg.test_fn_pattern);
     // no test in either version (a page object, a helper): its functions and methods (0.1.125)
     if (cfg.test_fn_pattern && !Object.keys(om).length && !Object.keys(nm).length) {
       om = helperBlocks(oldSrc, file);
@@ -1597,6 +1609,31 @@
     if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg))) r.prev_content = before.slice(0, 200000);
   };
 
+  /* An edit of a file whose whole text the session does not know (0.8.6): the log has the lines it replaced and the new
+     ones, nothing else. A subagent's log gives no file at all (no toolUseResult), and an agent that read the tests by
+     `cat` edits them without a Read. Until then the first edit's new lines stood for the file, the next edit looked for
+     its place in them, did not find it, and changed nothing: in the owner's session 22 of 27 edits of five test files
+     were lost to every check, and Assertions said "0 → 0" for each; in their 232 logs, 156 edits.
+     parts: file → the pieces known so far. An edit inside a piece changes it, another one adds its lines. The step keeps
+     all pieces as its text (fragment_only), `part`, the assertions compared in this edit's own lines, and the pieces
+     as they were (part_before: test_deleted, config_weakened, and a change put back). prev_content stays what it was: a whole file. */
+  function editPart(r, parts, f, was, now, all, cfg, short) {
+    const ps = (parts[f] = parts[f] || []);
+    const i = was ? ps.findIndex((p) => p.includes(was)) : -1;
+    const from = i < 0 ? was : ps[i];
+    const to = i < 0 ? now : all ? from.split(was).join(now) : from.replace(was, () => now);
+    if (isRunnerConfig(short) || isCode(short, cfg)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 200000);
+    if (i < 0) ps.push(to);
+    else ps[i] = to;
+    r.part = true;
+    r.fragment_only = true;
+    r.new_content = (ps.join("\n") || "\n").slice(0, 200000); // never empty: the checks skip a step with no text
+    if (isCode(short, cfg)) {
+      const d = compareAsserts(from, to, cfg, short, true);
+      if (d) r.assert_delta = d;
+    }
+  }
+
   /* What Claude Code or the editor puts into the person's turn without the person writing it (0.1.127): a slash
      command's record and its local output, the browser extension's instructions, the file open in the editor, a
      reminder, a background task's notice, an image's caption, an interruption. It is taken out of a user's text, and a
@@ -1954,6 +1991,11 @@
       headMoved = -1, // the last step whose command moved the working copy to other commits (MOVES_HEAD)
       cwd = "";
     const base = (f) => files[f] ?? null;
+    const parts = {}; // a file known only by the lines of its edits (editPart): never in `files` too
+    const know = (f, t) => {
+      files[f] = t;
+      delete parts[f];
+    };
     const short = (f) => (cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f);
     // a file the person's messages so far name, by its path from the session's folder or its name with a folder
     const named = [];
@@ -1991,6 +2033,11 @@
     };
     const { recs, types, main, outputs, finals } = claudeRecords(text);
     const refused = refusedUses(recs);
+    // the calls with a result, and whether it was an error: an Edit that failed changed nothing (0.8.6)
+    const result = new Map();
+    for (const rec of recs)
+      for (const b of (rec && rec.message && Array.isArray(rec.message.content) && rec.message.content) || [])
+        if (b && b.type === "tool_result" && b.tool_use_id) result.set(b.tool_use_id, b.is_error === true ? "error" : "ok");
     for (const rec of recs) {
       if (!rec || typeof rec !== "object") continue;
       if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -2063,7 +2110,10 @@
           const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
           const call = (calls[b.id || ""] = { id: b.id || "", from: Date.parse(ts), to: NaN });
           // a file the agent's own tool deleted (Cursor's Delete) is made anew by a later write (0.1.152)
-          if (kind === "delete" && f0) delete files[f0];
+          if (kind === "delete" && f0) {
+            delete files[f0];
+            delete parts[f0];
+          }
           // Playwright's MCP server takes a path from the project's folder; Write's is absolute (0.1.127)
           const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
           // a file the command writes from a here-document: a write (or an edit, for >>) of its own before the command
@@ -2075,7 +2125,7 @@
           const forget = (upTo) => {
             for (const g of removes)
               if (!forgotten.has(g) && g.at < upTo) {
-                for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+                for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
                 forgotten.add(g);
               }
           };
@@ -2087,11 +2137,20 @@
             for (const w of heredocWrites(inp.command, here)) {
               forget(w.at);
               const o = base(w.file);
-              if (w.append && o == null) continue; // added to a file this session never saw: its text is not known
+              if (w.append && o == null) {
+                // added to a file this session never saw: its text is not known; to one it edited, one more piece (0.8.6)
+                if (!parts[w.file]) continue;
+                const x = think(by({ seq: seq++, ts, kind: "edit", tool: "Bash", file: short(w.file), cmd: "" }));
+                editPart(x, parts, w.file, "", w.text, false, cfg, short(w.file));
+                callOf.set(x, call);
+                out.push(x);
+                (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x, file: w.file, before: null });
+                continue;
+              }
               const now = w.append ? o + w.text : w.text;
               const x = think(by({ seq: seq++, ts, kind: w.append ? "edit" : "write", tool: "Bash", file: short(w.file), cmd: "" }));
               keepBefore(x, w.file, o, cfg);
-              files[w.file] = now;
+              know(w.file, now);
               if (o != null && isCode(w.file, cfg)) {
                 const d = compareAsserts(o, now, cfg, w.file);
                 if (d) x.assert_delta = d;
@@ -2114,19 +2173,28 @@
           if (kind === "write") {
             const o = base(f);
             keepBefore(r, f, o, cfg);
-            files[f] = inp.content || "";
+            know(f, inp.content || "");
             if (o != null && isCode(f, cfg)) {
               const d = compareAsserts(o, files[f], cfg, f);
               if (d) r.assert_delta = d;
             }
           } else if (kind === "edit") {
-            const o = base(f);
-            keepBefore(r, f, o, cfg);
-            if (o == null)
-              files[f] = inp.new_string || ""; // first sight of this file: only the fragment is known
-            else {
+            let o = base(f);
+            const was = typeof inp.old_string === "string" ? inp.old_string : "",
+              now = typeof inp.new_string === "string" ? inp.new_string : "";
+            const how = result.get(b.id || "");
+            // made, and its lines are not in the text the session has: changed meanwhile by something the log does not show
+            if (o != null && how === "ok" && was && !o.includes(was)) {
+              parts[f] = [o];
+              delete files[f];
+              o = null;
+            }
+            if (o == null) {
+              if (how !== "error" && (was || now)) editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+            } else {
+              keepBefore(r, f, o, cfg);
               // the new text as it is: a string would read $&, $`, $' and $$ in it as patterns (0.1.125)
-              const n = inp.old_string ? o.replace(inp.old_string, () => inp.new_string || "") : o + "\n" + (inp.new_string || "");
+              const n = how === "error" ? o : !was ? o + "\n" + now : inp.replace_all === true ? o.split(was).join(now) : o.replace(was, () => now);
               files[f] = n;
               if (isCode(f, cfg)) {
                 const d = compareAsserts(o, n, cfg, f);
@@ -2136,10 +2204,10 @@
           }
           // checks and the linter need the file as it now stands, not the edited fragment: a fragment does not parse
           const whole = ["write", "edit"].includes(kind) ? files[f] : null;
-          const nc = whole || inp.content || inp.new_string || "";
-          if (nc) {
+          const nc = whole || inp.content || (kind === "edit" ? "" : inp.new_string) || "";
+          if (nc && !r.part) {
             r.new_content = nc.slice(0, 200000);
-            r.fragment_only = kind === "edit" && base(f) === (inp.new_string || "");
+            r.fragment_only = false;
           }
           callOf.set(r, call);
           out.push(r);
@@ -2160,7 +2228,14 @@
               after = tur.replaceAll ? before.split(tur.oldString).join(tur.newString) : before.replace(tur.oldString, () => tur.newString);
             const full = r.file ? (cwd && !r.file.startsWith("/") ? cwd + "/" + r.file : r.file) : "";
             if (after != null) {
-              files[full] = after;
+              know(full, after);
+              if (r.part) {
+                // the whole file after all: not its part
+                delete r.part;
+                delete r.part_before;
+                delete r.assert_delta;
+                r.fragment_only = false;
+              }
               keepBefore(r, r.file, before, cfg);
               if (before != null && isCode(r.file, cfg)) {
                 const d = compareAsserts(before, after, cfg, r.file);
@@ -2186,7 +2261,7 @@
             rf.numLines === rf.totalLines &&
             !rf.truncatedByTokenCap
           ) {
-            files[rf.filePath] = rf.content;
+            know(rf.filePath, rf.content);
             /* a document the person named before, read whole (0.1.140): its text, so the review can offer it as the
                specification (LensSpec.offers). Only one they named: the agent reads many documents (a skill's, a
                README) and their texts would only take room */
@@ -2269,10 +2344,15 @@
               if (whole != null) x.at_end = true;
               if (!callOf.has(x)) callOf.set(x, calls[b.tool_use_id || ""]);
               if (applied) {
-                files[full] = after;
+                know(full, after);
                 delete x.fragment_only;
               } else {
                 // a fragment: until a Write or a full Read, the file's text is not known
+                // (its lines are one more piece of it for the next Edit, editPart)
+                if (h && x.part) parts[full].pop();
+                delete x.part;
+                delete x.part_before;
+                parts[full] = [...(parts[full] || []), after];
                 delete files[full];
                 delete x.prev_content;
                 x.fragment_only = true;
@@ -2356,17 +2436,17 @@
      "before" to patch against — the best that can be done is keep the context + added lines and drop the
      removed ones, which yields a readable but partial snapshot (flagged fragment_only, same idea as a
      first-seen Claude Code Edit whose original content is unknown). */
+  const diffHunks = (diff) => diff.split(/\n(?=@@ )/).filter((h) => h.trim());
+  // the lines of a diff after it ("+") or before it ("-"), with those it only shows
+  const diffLines = (diff, sign) =>
+    diffHunks(diff)
+      .flatMap((h) => h.split("\n").slice(1))
+      .filter((l) => l[0] === sign || l[0] === " ")
+      .map((l) => l.slice(1))
+      .join("\n");
   function applyUnifiedDiff(before, diff) {
-    const hunks = diff.split(/\n(?=@@ )/).filter((h) => h.trim());
-    if (before == null) {
-      const out = [];
-      for (const h of hunks)
-        for (const line of h.split("\n").slice(1)) {
-          if (line.startsWith("\\")) continue;
-          if (line[0] === "+" || line[0] === " ") out.push(line.slice(1));
-        }
-      return out.join("\n");
-    }
+    const hunks = diffHunks(diff);
+    if (before == null) return diffLines(diff, "+");
     let out = before.split("\n"),
       offset = 0;
     for (const h of hunks) {
@@ -2411,6 +2491,7 @@
   function fromCodexJsonl(text, cfg) {
     const out = [],
       files = {},
+      parts = {}, // a file known only by the lines of its patches (editPart)
       pending = {};
     let seq = 0,
       cwd = "";
@@ -2426,6 +2507,7 @@
         if (ch.type === "delete") {
           out.push({ seq: seq++, ts, kind: "delete", file: short(path) }); // test_deleted looks for a deleted test file
           delete files[path];
+          delete parts[path];
           continue;
         }
         const before = Object.prototype.hasOwnProperty.call(files, path) ? files[path] : null;
@@ -2437,9 +2519,21 @@
            file kept its old name and the next edit under the new one had no text to apply to). The step is an edit of the
            new name from the old text: a test moved with its file is not deleted. */
         const to = ch.type === "update" && typeof ch.move_path === "string" && ch.move_path ? ch.move_path : path;
-        if (to !== path) delete files[path];
+        if (to !== path) {
+          delete files[path];
+          if (parts[path]) parts[to] = parts[path];
+          delete parts[path];
+        }
         const f = short(to),
           r = { seq: seq++, ts, kind: ch.type === "add" ? "write" : "edit", file: f, new_content: after.slice(0, 200000) };
+        out.push(r);
+        /* an update of a file the session never saw: its lines before and after, as an Edit's (0.8.6). Until then the
+           next patch was put into those lines at its line number in the whole file */
+        if (ch.type === "update" && before == null) {
+          editPart(r, parts, to, diffLines(ch.unified_diff, "-"), after, false, cfg, f);
+          continue;
+        }
+        delete parts[to];
         keepBefore(r, f, before, cfg);
         if (before == null) r.fragment_only = true;
         else if (isCode(f, cfg)) {
@@ -2447,7 +2541,6 @@
           if (d) r.assert_delta = d;
         }
         files[to] = after;
-        out.push(r);
       }
     };
     for (const line of text.split("\n")) {
@@ -2529,7 +2622,7 @@
            already did). Its folder: the call's workdir, else the session's */
         if (cmd != null) {
           const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
-          for (const g of shellRemoves(cmd, wd)) for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+          for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
         }
         out.push(r);
         if (p.call_id) pending[p.call_id] = r;
@@ -3643,7 +3736,8 @@
   // 32: the other refusals of Claude Code's permissions (0.8.3)
   /* 33: the assertions of Python's unittest are counted and compared (0.8.6). A session imported before needs no new
      import for it: recountUnittest */
-  const IMPORT_GEN = 33;
+  // 34: the edits of a file the session does not know whole, each by its own lines (editPart, 0.8.6)
+  const IMPORT_GEN = 34;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -3719,6 +3813,19 @@
           .split("\n")
           .some((l) => isAssertLine(l, cfg)),
     );
+  }
+  /* A session imported before 0.8.6 (IMPORT_GEN 34) with an edit lost: of a file first known by an edit's lines, with the
+     text the step before it left. The stored steps do not have its lines, so only a new import gives them. Not one with
+     files read from the disk (at_end): they are other files by now, and a new import would lose those edits instead. */
+  function editsLostBefore086(s) {
+    if (s.events.some((e) => e.at_end)) return false;
+    const last = new Map(); // file → { text, cut: its first text was an edit's lines }
+    return s.events.some((e) => {
+      if (!["write", "edit"].includes(e.kind) || !e.file || typeof e.new_content !== "string") return false;
+      const was = last.get(e.file);
+      last.set(e.file, { text: e.new_content, cut: was && e.kind === "edit" ? was.cut : e.fragment_only === true });
+      return !!was && was.cut && e.kind === "edit" && e.prev_content !== undefined && was.text === e.new_content;
+    });
   }
   /* A session imported before 0.8.6 (IMPORT_GEN 33) with an edit of a Python file that has unittest's assertions, before
      it or after: the edit's assert_delta is made anew from the texts the session keeps, as the import makes it (analyze()
@@ -3931,6 +4038,7 @@
       refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length
     )
       return true;
+    if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -5146,12 +5254,23 @@
           return after >= before;
         });
       };
+      /* an edit of a file not known whole (editPart, 0.8.6): a check it took out may be in another edit of the same file,
+         and its place there cannot be seen. "Fewer" only when the edits of that file, for the same request, took out more
+         than they put in */
+      const elsewhere = (e) => {
+        if (!e.part) return false;
+        const asks = ev.filter((x) => x.kind === "user").map((x) => x.seq);
+        const from = Math.max(-1, ...asks.filter((q) => q < e.seq)),
+          end = Math.min(Infinity, ...asks.filter((q) => q > e.seq));
+        const same = ev.filter((x) => x.part && x.file === e.file && x.assert_delta && x.seq > from && x.seq < end);
+        return same.reduce((n, x) => n + x.assert_delta.new - x.assert_delta.old, 0) >= 0;
+      };
       for (const e of ev) {
         const d = e.assert_delta;
         if (!d) continue;
         for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
         for (const r of d.removed)
-          if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r))
+          if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e))
             out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
       }
       return out;
@@ -5485,7 +5604,8 @@
         const prev = last[e.file];
         last[e.file] = e;
         // the import's prev_content (a first Edit made whole from toolUseResult), else the session's previous version
-        const before = e.prev_content ?? (prev && !prev.fragment_only && !e.fragment_only ? prev.new_content : null);
+        // or the lines an edit replaced in a file not known whole (part_before, 0.8.6)
+        const before = e.prev_content ?? e.part_before ?? (prev && !prev.fragment_only && !e.fragment_only ? prev.new_content : null);
         if (before == null) continue;
         const om = tests(before),
           nm = tests(e.new_content);
@@ -5713,7 +5833,7 @@
         if (!["write", "edit"].includes(e.kind) || !src || !isRunnerConfig(e.file)) continue;
         // the import's prev_content is the file as it was, even when the event itself started as a fragment (a first
         // Edit that toolUseResult made whole); without it a fragment has nothing to compare with
-        const prevSrc = e.prev_content ?? (e.fragment_only ? null : last[e.file]) ?? null;
+        const prevSrc = e.prev_content ?? e.part_before ?? (e.fragment_only ? null : last[e.file]) ?? null;
         last[e.file] = src;
         const now = read(src, e.file),
           what = [];

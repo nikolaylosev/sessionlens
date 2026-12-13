@@ -3,6 +3,15 @@
 ## 0.8.6
 
 ### Fixed
+- **Edits of a file the log never shows whole are no longer lost.** An agent that reads its tests with `cat` and then edits
+  them leaves only the lines it replaced and the new ones, above all in a subagent's log. SessionLens kept the first such
+  edit and dropped the later ones: **Assertions** showed “0 → 0”, and no check saw them. Now each edit is compared in its
+  own lines, and the table says “(the edited lines only)”. `assert_weakened`, `test_deleted` and `config_weakened` read them
+  too. “Fewer assertions” is reported only when the edits of that file for the same request took out more than they put
+  in, as the rest of the file is not known. This is for Claude Code, Cursor and Codex. A stored session with such edits
+  shows **Import again**.
+- **An edit that failed is not read as made**, and one with `replace_all` changes every place.
+- **A change of a file put back after a red run is no fix**, also when it was the file's first edit in the session.
 - **The assertions of Python's unittest are counted and compared.** With the profile **qa-python** SessionLens knew the
   `assert` statement only. A test file with `self.assertEqual(…)` showed “0 → 0” under **Assertions**, and a check made
   weaker or taken out was not reported. Now `self.assert…(…)` counts. `assert_weakened` sees `assertEqual(error.text, "…")`
