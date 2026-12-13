@@ -167,6 +167,7 @@ var require_i18n = __commonJS({
           lint_more: "(+{n} more of the same in this file)",
           lint_ran: "{engine}: {n} {n|finding|findings} in {b} {b|block|blocks}{e}",
           lint_csp: "ESLint blocked by the extension security policy — remove the extension in chrome://extensions and load the folder again (a stale vendor-eslint.js is cached)",
+          lint_pieces: "{engine}: not run. The log has only the edited lines of these files, and it needs a whole file — regex checks kept.",
           lint_failed: "{engine} could not parse any code block ({n} in all) — regex checks kept. First error: {why}",
           lint_on: "Static analysis",
           lint_off: "off",
@@ -2690,6 +2691,134 @@ var require_lens = __commonJS({
         if (m) return { file: f(m[2]), start: +m[1], end: 0, toEnd: true };
         return null;
       }
+      function printedParts(cmd, here) {
+        const c = String(cmd || "").replace(/\\\n/g, " ").replace(/\s+2>\s*(?:\/dev\/null|&1)(?=\s|;|&|\||$)/g, "").trim();
+        const bare = c.replace(
+          /"(?:[^"\\]|\\.)*"|'[^']*'/g,
+          (q) => q[0] + (q[0] === '"' ? q.slice(1, -1).replace(/[^$`]/g, "_") : "_".repeat(q.length - 2)) + q[0]
+        );
+        if (bare.length !== c.length || /<|>|`|\$\(|\|\||[(){}]|(?<!&)&(?!&)|\b(?:for|while|if|case)\s/.test(bare)) return null;
+        const cuts = [...bare.matchAll(/&&|;|\n/g)];
+        const texts = [];
+        let from = 0;
+        for (const m of [...cuts, { index: c.length, 0: "" }]) {
+          texts.push(c.slice(from, m.index).trim());
+          from = m.index + m[0].length;
+        }
+        const plain = (w) => w.replace(/^(['"])(.*)\1$/, "$2");
+        const word = `(?:"[^"$]*"|'[^']*'|[^\\s"'$*?[\\]|]+)`;
+        const out = [];
+        let dir = here;
+        for (const t of texts) {
+          if (!t) continue;
+          const full = (w) => shellPath(plain(w), dir);
+          const cd = new RegExp(`^cd\\s+(${word})$`).exec(t);
+          if (cd) {
+            dir = full(cd[1]);
+            if (!dir) return null;
+            out.push({ none: true });
+            continue;
+          }
+          if (/^\w+=\S*$/.test(t) || t === "true") {
+            out.push({ none: true });
+            continue;
+          }
+          const echo = new RegExp(`^echo\\s+(${word}(?:\\s+${word})*)$`).exec(t);
+          if (echo && !/^-[neE]+(?:\s|$)/.test(echo[1]) && !echo[1].includes("\\")) {
+            out.push({ echo: echo[1].match(new RegExp(word, "g")).map(plain).join(" ") });
+            continue;
+          }
+          const cat = new RegExp(`^cat\\s+(-n\\s+)?(${word}(?:\\s+${word})*)$`).exec(t);
+          const names = cat ? cat[2].match(new RegExp(word, "g")) : [];
+          if (cat && !names.some((w) => w.startsWith("-") || !full(w))) {
+            for (const w of names) out.push({ read: { file: full(w), start: 1, end: 0, toEnd: true, numbered: !!cat[1] } });
+            continue;
+          }
+          const one = /\s-/.test(t.replace(/^(?:sed\s+-n|head\s+-n?|tail\s+-n)/, "")) ? null : readOf(t, plain);
+          if (one && !/[$*?[\]]/.test(one.file) && shellPath(one.file, dir)) {
+            out.push({ read: Object.assign(one, { file: shellPath(one.file, dir) }) });
+            continue;
+          }
+          if (/^wc\s+-l\s+[^|]+$/.test(t)) {
+            const n = /[$*?[\]]/.test(t) ? 0 : t.replace(/^wc\s+-l\s+/, "").match(new RegExp(word, "g")).length;
+            out.push({ wc: true, dir, max: n ? n > 1 ? n + 1 : 1 : Infinity });
+          } else out.push({ other: true });
+        }
+        return out;
+      }
+      function printedFiles(cmd, output, here, counts) {
+        const parts = printedParts(cmd, here);
+        if (!parts || !parts.some((p) => p.read || p.wc)) return [];
+        const all = String(output || "").replace(/\n+$/, "").split("\n");
+        if (all.some((l) => /^(?:cat|sed|head|tail|wc): /.test(l))) return [];
+        const marks = parts.filter((p) => p.echo).map((p) => p.echo);
+        const at = all.map((l, i) => marks.includes(l) ? i : -1).filter((i) => i >= 0);
+        if (at.length !== marks.length || at.some((i, k) => all[i] !== marks[k])) return [];
+        const groups = [[]];
+        for (const p of parts) p.echo ? groups.push([]) : groups[groups.length - 1].push(p);
+        const found = [];
+        const WC = /^\s*(\d+)\s+(\S.*)$/;
+        const NUM = /^\s*(\d+)\t/;
+        groups.forEach((group, g) => {
+          const taken = found.length;
+          let lines = all.slice(g ? at[g - 1] + 1 : 0, g < at.length ? at[g] : all.length);
+          const left = group.filter((p2) => !p2.none);
+          const size = (p2) => {
+            if (p2.wc) {
+              let n2 = 0;
+              while (n2 < lines.length && n2 < p2.max && WC.test(lines[n2])) {
+                const [, k, name] = WC.exec(lines[n2++]);
+                if (name === "total") break;
+                const f = shellPath(name.trim(), p2.dir);
+                if (f) counts[f] = +k;
+              }
+              return n2;
+            }
+            if (!p2.read) return null;
+            if (p2.read.numbered) {
+              let n2 = 0;
+              while (n2 < lines.length && +(NUM.exec(lines[n2]) || [])[1] === n2 + 1) n2++;
+              return n2 || null;
+            }
+            const total = counts[p2.read.file];
+            if (total === void 0) return null;
+            return Math.max(0, (p2.read.toEnd ? total : Math.min(total, p2.read.end)) - p2.read.start + 1);
+          };
+          const take = (p2, own) => {
+            if (!p2.read || !own.length) return;
+            const { file, start, end, toEnd, numbered } = p2.read;
+            const asked = toEnd ? Infinity : end - start + 1;
+            found.push({
+              file,
+              start,
+              lines: numbered ? own.map((l) => l.replace(NUM, "")) : own,
+              // a few lines less than asked are blank ones Claude Code cut at the end of the output, not the file's end: of
+              // 134 files put together this way and checked against git, four were a file cut at such a line
+              end: toEnd || own.length <= asked - 5 || counts[file] === start - 1 + own.length
+            });
+          };
+          while (left.length > 1) {
+            const n2 = size(left[0]);
+            if (n2 === null || n2 > lines.length) break;
+            take(left.shift(), lines.slice(0, n2));
+            lines = lines.slice(n2);
+          }
+          while (left.length > 1) {
+            const last = left[left.length - 1];
+            const n2 = last.wc || last.read && last.read.numbered ? null : size(last);
+            if (n2 === null || n2 > lines.length) break;
+            take(left.pop(), lines.slice(lines.length - n2));
+            lines = lines.slice(0, lines.length - n2);
+          }
+          if (left.length !== 1) return;
+          const [p] = left;
+          const n = size(p);
+          if (p.read && n !== null && (p.read.numbered ? n !== lines.length : Math.abs(n - lines.length) > 1)) return void (found.length = taken);
+          const max = p.read && !p.read.toEnd ? p.read.end - p.read.start + 1 : Infinity;
+          if (lines.length <= max) take(p, lines);
+        });
+        return found;
+      }
       const runsScript = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => testScript(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
       const FORMATTER = /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
       const FORMAT_SCRIPT = /* @__PURE__ */ new Set(["format", "fmt", "prettier", "fix"]);
@@ -2697,6 +2826,7 @@ var require_lens = __commonJS({
       const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
       const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
       const looksOnly = (part) => LOOKS.test(part) || (FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part);
+      const onlyLooks = (cmd, cfg) => shellText(cmd).split(/&&|\|\|?|;|\n/).map((p) => p.trim()).filter(Boolean).every((p) => !/\d?>(?!&\d|\s*\/dev\/null)/.test(p) && (looksOnly(p) || /^(?:sed\s+-n|\w+=\S*$)/.test(p) || isTestRun(p, cfg)));
       function formatterOnly(cmd, cfg) {
         const parts = shellText(cmd).split(/&&|\|\|?|;|\n/).map((p) => p.trim()).filter(Boolean);
         let formats = false;
@@ -3068,6 +3198,8 @@ var require_lens = __commonJS({
         const know = (f, t) => {
           files[f] = t;
           delete parts[f];
+          delete printed[f];
+          delete counts[f];
         };
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const named = [];
@@ -3090,6 +3222,19 @@ var require_lens = __commonJS({
           for (let i = 0; i < d.total; i++) if (!known(i)) return;
           r.doc_content = Array.from({ length: d.total }, (_, i) => d.lines[i]).join("\n").slice(0, 1e5);
           if (r.file !== short(full)) r.doc_file = short(full);
+        };
+        let printed = {}, counts = {};
+        const printedBy = (cmd, whole, dir) => {
+          for (const p of printedFiles(cmd, whole, dir, counts)) {
+            if (!isCode(p.file, cfg) || files[p.file] != null) continue;
+            const d = printed[p.file] = printed[p.file] || { lines: [], total: 0 };
+            p.lines.forEach((l, i) => d.lines[p.start - 1 + i] = l);
+            if (p.end) d.total = p.start - 1 + p.lines.length;
+            else if (counts[p.file]) d.total = counts[p.file];
+            if (!d.total) continue;
+            const own = Array.from({ length: d.total }, (_, i) => d.lines[i]);
+            if (own.every((l) => l !== void 0)) know(p.file, own.join("\n") + "\n");
+          }
         };
         const { recs, types, main: main2, outputs, finals } = claudeRecords(text);
         const refused = refusedUses(recs);
@@ -3218,7 +3363,11 @@ var require_lens = __commonJS({
                   o = null;
                 }
                 if (o == null) {
-                  if (how !== "error" && (was || now)) editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+                  if (how !== "error" && (was || now)) {
+                    editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+                    delete printed[f];
+                    delete counts[f];
+                  }
                 } else {
                   keepBefore(r, f, o, cfg);
                   const n = how === "error" ? o : !was ? o + "\n" + now : inp.replace_all === true ? o.split(was).join(now) : o.replace(was, () => now);
@@ -3280,6 +3429,12 @@ var require_lens = __commonJS({
               testResult(r, t, cfg);
               const persisted = tur && typeof tur === "object" && tur.persistedOutputPath || /^\s*<persisted-output>/.test(t);
               const whole = persisted ? outputs[b.tool_use_id || ""] : t;
+              const uncut = typeof whole === "string" && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole);
+              if (r.tool === "Bash") {
+                const sh = shellOf[b.tool_use_id || ""] || {};
+                if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
+                else if (!b.is_error && uncut && (persisted || t.length < 3e4)) printedBy(sh.cmd, whole, sh.dir || cwd);
+              }
               if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
                 const sh = shellOf[b.tool_use_id || ""] || {};
                 const d = shellDocRead(sh.cmd);
@@ -5449,12 +5604,20 @@ var require_lens = __commonJS({
             const same = ev.filter((x) => x.part && x.file === e.file && x.assert_delta && x.seq > from && x.seq < end);
             return same.reduce((n, x) => n + x.assert_delta.new - x.assert_delta.old, 0) >= 0;
           };
+          const neverRan = (e, r) => {
+            if (!Array.isArray(r.lines) || !r.lines.length || !ev.some((x) => x.kind === "run_tests" && x.seq > e.seq)) return false;
+            const at = Math.max(-1, ...ev.filter((x) => x.kind === "run_tests" && x.seq < e.seq).map((x) => x.seq));
+            const then = ev.filter((x) => x.file === e.file && x.seq < at && x.new_content && ["write", "edit"].includes(x.kind)).pop();
+            if (then && then.fragment_only) return false;
+            const src = then ? then.new_content : original(e.file, e.seq);
+            return src != null && r.lines.every(({ line }) => !times(e.file, src, line));
+          };
           for (const e of ev) {
             const d = e.assert_delta;
             if (!d) continue;
             for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
             for (const r of d.removed)
-              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e))
+              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e) && !neverRan(e, r))
                 out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
           }
           return out;
@@ -5621,11 +5784,31 @@ var require_lens = __commonJS({
           }
           return [...c.values()].filter((s) => s.length > cfg.edit_churn_threshold && s.filter((x) => x.afterRed).length >= cfg.edit_churn_red_runs).map((s) => F("edit_churn", "medium", s[cfg.edit_churn_threshold].seq, T("churn", { file: s[0].file, n: s.length })));
         },
+        /* Since 0.8.6 only what the session added: a file that had the same line before the session's first change of it
+           (that change's prev_content) had its test.fixme or its delay already. The import knows a test file as it was when
+           the log has it whole (toolUseResult) or the session printed it (printedFiles). */
         sleep_or_skip_added(ev, cfg) {
           const out = [];
+          const before = /* @__PURE__ */ new Map();
+          const added = (e) => {
+            if (e.file && !before.has(e.file)) {
+              const x = ev.find((y) => y.file === e.file && ["write", "edit"].includes(y.kind));
+              const t = x && typeof x.prev_content === "string" ? x.prev_content : null;
+              before.set(e.file, t == null ? null : withoutComments(t, e.file).split("\n"));
+            }
+            const old = e.file ? before.get(e.file) : null;
+            if (!old) return codeOf(e);
+            const left = /* @__PURE__ */ new Map();
+            for (const l of old) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
+            return codeOf(e).split("\n").map((l) => {
+              const n = left.get(l.trim()) || 0;
+              if (n) left.set(l.trim(), n - 1);
+              return n ? "" : l;
+            }).join("\n");
+          };
           for (const e of ev) {
             if (!e.new_content || isRunnerConfig(e.file) || productFile(e.file, cfg)) continue;
-            const code = codeOf(e);
+            const code = added(e);
             if (cfg.sleep_patterns.some((r) => r.test(code)))
               out.push(Object.assign(F("sleep_or_skip_added", "high", e.seq, T("sleep", { file: e.file || inMsg() })), { kind: "sleep" }));
             const skips = cfg.skip_patterns.filter((r) => r.test(code));
@@ -7025,6 +7208,7 @@ var require_lens = __commonJS({
         cursorRunsUnknown,
         transcriptMatch,
         pickConversation,
+        printedFiles,
         logUntilStored,
         runChecks,
         temporaryFiles,
@@ -8193,7 +8377,7 @@ var require_lint = __commonJS({
           parsed,
           why,
           log,
-          note: ran ? T("lint_ran", { engine: engineName(lang, core), n: findings.length, b: blocks.length, e: errors ? T("lint_errors", { n: errors }) : "" }) : T("lint_failed", { engine: engineName(lang, core), n: blocks.length, why: why[0] || "?" })
+          note: ran ? T("lint_ran", { engine: engineName(lang, core), n: findings.length, b: blocks.length, e: errors ? T("lint_errors", { n: errors }) : "" }) : !why.length ? T("lint_pieces", { engine: engineName(lang, core) }) : T("lint_failed", { engine: engineName(lang, core), n: blocks.length, why: why[0] || "?" })
         };
       }
       const merge = (regexFindings, lintFindings, language) => {

@@ -10,6 +10,15 @@
   too. “Fewer assertions” is reported only when the edits of that file for the same request took out more than they put
   in, as the rest of the file is not known. This is for Claude Code, Cursor and Codex. A stored session with such edits
   shows **Import again**.
+- **A file the agent read with `cat` is known whole.** SessionLens takes the text of a code file from what `cat`, `cat -n`,
+  `sed -n`, `head` and `tail` printed, so an edit of it is an edit of the whole file, and the linter can read it. In a
+  subagent's log such files were known by the edited lines only, and their fragile locators or conditional checks went
+  unseen. Several files in one output are cut only where the output says where one ends: at a line `echo` printed, by
+  the counts of `wc -l`, or by the numbers of `cat -n`.
+- **“Skip / retry added” and “fixed delay” are only for what the session added.** A `test.fixme` or a delay the file had before
+  is not reported any more, when the log shows the file as it was.
+- **A check written and taken back between two test runs is a draft,** not “fewer assertions”. A check that a run has seen still
+  counts.
 - **Import again keeps a session to its own steps.** An orchestrator sends a worker's log after each round, and the log goes
   on. Import again read all of it, so the session of the first round got the steps, tokens and findings of the later ones.
   Now the log is read up to the time the session was stored.

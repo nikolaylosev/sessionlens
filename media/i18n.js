@@ -185,6 +185,7 @@
       lint_ran: "{engine}: {n} {n|finding|findings} in {b} {b|block|blocks}{e}",
       lint_csp:
         "ESLint blocked by the extension security policy — remove the extension in chrome://extensions and load the folder again (a stale vendor-eslint.js is cached)",
+      lint_pieces: "{engine}: not run. The log has only the edited lines of these files, and it needs a whole file — regex checks kept.",
       lint_failed: "{engine} could not parse any code block ({n} in all) — regex checks kept. First error: {why}",
       lint_on: "Static analysis",
       lint_off: "off",

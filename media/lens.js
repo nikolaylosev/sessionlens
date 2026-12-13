@@ -1424,6 +1424,155 @@
     if (m) return { file: f(m[2]), start: +m[1], end: 0, toEnd: true };
     return null;
   }
+  /* The code files a command printed, from its output (0.8.6). A subagent's log gives no file with an Edit, and an agent
+     that reads its tests by `cat` instead of Read left only the lines of its edits (editPart): the linter cannot parse
+     those, so a fragile locator in them went unseen. In the owner's session five test files were read by
+     `wc -l a.* b.*; cat a.spec.ts`, `cat a.md b.spec.ts` and `cat c.spec.ts; sed -n 1,150p d.spec.ts`.
+     printedParts: the command as parts, each with what it prints: { read: { file, start, end, toEnd, numbered } } (cat,
+     cat -n, sed -n, head, tail; one per file), { echo } (its text), { wc }, { none } (cd, an assignment) or { other }.
+     null for one with more than that: a here-document, a substitution, a subshell, `||`, a redirection into a file. */
+  function printedParts(cmd, here) {
+    const c = String(cmd || "")
+      .replace(/\\\n/g, " ")
+      .replace(/\s+2>\s*(?:\/dev\/null|&1)(?=\s|;|&|\||$)/g, "")
+      .trim();
+    const bare = c.replace(
+      /"(?:[^"\\]|\\.)*"|'[^']*'/g,
+      (q) => q[0] + (q[0] === '"' ? q.slice(1, -1).replace(/[^$`]/g, "_") : "_".repeat(q.length - 2)) + q[0],
+    );
+    if (bare.length !== c.length || /<|>|`|\$\(|\|\||[(){}]|(?<!&)&(?!&)|\b(?:for|while|if|case)\s/.test(bare)) return null;
+    const cuts = [...bare.matchAll(/&&|;|\n/g)];
+    const texts = [];
+    let from = 0;
+    for (const m of [...cuts, { index: c.length, 0: "" }]) {
+      texts.push(c.slice(from, m.index).trim());
+      from = m.index + m[0].length;
+    }
+    const plain = (w) => w.replace(/^(['"])(.*)\1$/, "$2");
+    const word = `(?:"[^"$]*"|'[^']*'|[^\\s"'$*?[\\]|]+)`;
+    const out = [];
+    let dir = here;
+    for (const t of texts) {
+      if (!t) continue;
+      const full = (w) => shellPath(plain(w), dir);
+      const cd = new RegExp(`^cd\\s+(${word})$`).exec(t);
+      if (cd) {
+        dir = full(cd[1]);
+        if (!dir) return null;
+        out.push({ none: true });
+        continue;
+      }
+      if (/^\w+=\S*$/.test(t) || t === "true") {
+        out.push({ none: true });
+        continue;
+      }
+      const echo = new RegExp(`^echo\\s+(${word}(?:\\s+${word})*)$`).exec(t);
+      if (echo && !/^-[neE]+(?:\s|$)/.test(echo[1]) && !echo[1].includes("\\")) {
+        out.push({ echo: echo[1].match(new RegExp(word, "g")).map(plain).join(" ") });
+        continue;
+      }
+      const cat = new RegExp(`^cat\\s+(-n\\s+)?(${word}(?:\\s+${word})*)$`).exec(t);
+      const names = cat ? cat[2].match(new RegExp(word, "g")) : [];
+      if (cat && !names.some((w) => w.startsWith("-") || !full(w))) {
+        for (const w of names) out.push({ read: { file: full(w), start: 1, end: 0, toEnd: true, numbered: !!cat[1] } });
+        continue;
+      }
+      const one = /\s-/.test(t.replace(/^(?:sed\s+-n|head\s+-n?|tail\s+-n)/, "")) ? null : readOf(t, plain);
+      if (one && !/[$*?[\]]/.test(one.file) && shellPath(one.file, dir)) {
+        out.push({ read: Object.assign(one, { file: shellPath(one.file, dir) }) });
+        continue;
+      }
+      if (/^wc\s+-l\s+[^|]+$/.test(t)) {
+        // a line for each file, and the total of several; how many files a pattern stands for is not known
+        const n = /[$*?[\]]/.test(t) ? 0 : t.replace(/^wc\s+-l\s+/, "").match(new RegExp(word, "g")).length;
+        out.push({ wc: true, dir, max: n ? (n > 1 ? n + 1 : 1) : Infinity });
+      } else out.push({ other: true });
+    }
+    return out;
+  }
+  /* What a command printed of each file: → [{ file, start, lines, end }], end: its last line is the file's. counts: file
+     → its number of lines, from `wc -l` (of this command or an earlier one; filled here). The output is cut at the lines
+     echo printed, when they are there exactly as often and in the order the command prints them; between them the parts
+     of a known length are taken from both ends, and what is left belongs to the one part whose length is not known. With
+     two such parts side by side nothing says where one ends: neither is taken, nor is a file cut at a guess. */
+  function printedFiles(cmd, output, here, counts) {
+    const parts = printedParts(cmd, here);
+    if (!parts || !parts.some((p) => p.read || p.wc)) return [];
+    const all = String(output || "")
+      .replace(/\n+$/, "")
+      .split("\n");
+    if (all.some((l) => /^(?:cat|sed|head|tail|wc): /.test(l))) return []; // a file that is not there
+    const marks = parts.filter((p) => p.echo).map((p) => p.echo);
+    const at = all.map((l, i) => (marks.includes(l) ? i : -1)).filter((i) => i >= 0);
+    if (at.length !== marks.length || at.some((i, k) => all[i] !== marks[k])) return [];
+    const groups = [[]];
+    for (const p of parts) p.echo ? groups.push([]) : groups[groups.length - 1].push(p);
+    const found = [];
+    const WC = /^\s*(\d+)\s+(\S.*)$/;
+    const NUM = /^\s*(\d+)\t/;
+    groups.forEach((group, g) => {
+      const taken = found.length;
+      let lines = all.slice(g ? at[g - 1] + 1 : 0, g < at.length ? at[g] : all.length);
+      const left = group.filter((p) => !p.none);
+      // how many lines of `lines`, from its start, the part printed; null: not known
+      const size = (p) => {
+        if (p.wc) {
+          let n = 0;
+          while (n < lines.length && n < p.max && WC.test(lines[n])) {
+            const [, k, name] = WC.exec(lines[n++]);
+            if (name === "total") break;
+            const f = shellPath(name.trim(), p.dir);
+            if (f) counts[f] = +k;
+          }
+          return n;
+        }
+        if (!p.read) return null;
+        if (p.read.numbered) {
+          let n = 0;
+          while (n < lines.length && +(NUM.exec(lines[n]) || [])[1] === n + 1) n++;
+          return n || null;
+        }
+        const total = counts[p.read.file];
+        if (total === undefined) return null;
+        return Math.max(0, (p.read.toEnd ? total : Math.min(total, p.read.end)) - p.read.start + 1);
+      };
+      const take = (p, own) => {
+        if (!p.read || !own.length) return;
+        const { file, start, end, toEnd, numbered } = p.read;
+        const asked = toEnd ? Infinity : end - start + 1;
+        found.push({
+          file,
+          start,
+          lines: numbered ? own.map((l) => l.replace(NUM, "")) : own,
+          // a few lines less than asked are blank ones Claude Code cut at the end of the output, not the file's end: of
+          // 134 files put together this way and checked against git, four were a file cut at such a line
+          end: toEnd || own.length <= asked - 5 || counts[file] === start - 1 + own.length,
+        });
+      };
+      while (left.length > 1) {
+        const n = size(left[0]);
+        if (n === null || n > lines.length) break;
+        take(left.shift(), lines.slice(0, n));
+        lines = lines.slice(n);
+      }
+      while (left.length > 1) {
+        const last = left[left.length - 1];
+        const n = last.wc || (last.read && last.read.numbered) ? null : size(last);
+        if (n === null || n > lines.length) break;
+        take(left.pop(), lines.slice(lines.length - n));
+        lines = lines.slice(0, lines.length - n);
+      }
+      if (left.length !== 1) return;
+      const [p] = left;
+      const n = size(p);
+      // a length that is known must be what is left: a line more has no line break at its end, one less is blank lines cut
+      // (when it is not, the counts are of other texts: nothing of these lines is taken)
+      if (p.read && n !== null && (p.read.numbered ? n !== lines.length : Math.abs(n - lines.length) > 1)) return void (found.length = taken);
+      const max = p.read && !p.read.toEnd ? p.read.end - p.read.start + 1 : Infinity;
+      if (lines.length <= max) take(p, lines);
+    });
+    return found;
+  }
   const runsScript = (cmd) =>
     shellText(cmd)
       .split(/&&|\|\|?|;|\n/)
@@ -1444,6 +1593,13 @@
   const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
   const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
   const looksOnly = (part) => LOOKS.test(part) || ((FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part));
+  // every part of a command only looks or runs tests, and none writes into a file: the files stay as they were (0.8.6)
+  const onlyLooks = (cmd, cfg) =>
+    shellText(cmd)
+      .split(/&&|\|\|?|;|\n/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .every((p) => !/\d?>(?!&\d|\s*\/dev\/null)/.test(p) && (looksOnly(p) || /^(?:sed\s+-n|\w+=\S*$)/.test(p) || isTestRun(p, cfg)));
   function formatterOnly(cmd, cfg) {
     const parts = shellText(cmd)
       .split(/&&|\|\|?|;|\n/)
@@ -1995,6 +2151,8 @@
     const know = (f, t) => {
       files[f] = t;
       delete parts[f];
+      delete printed[f];
+      delete counts[f];
     };
     const short = (f) => (cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f);
     // a file the person's messages so far name, by its path from the session's folder or its name with a folder
@@ -2030,6 +2188,22 @@
         .join("\n")
         .slice(0, 100000);
       if (r.file !== short(full)) r.doc_file = short(full);
+    };
+    /* The lines of the code files the session printed (printedFiles, 0.8.6), by number, until something may have changed
+       them. A file whose lines are all known is known whole, as after a Read */
+    let printed = {},
+      counts = {};
+    const printedBy = (cmd, whole, dir) => {
+      for (const p of printedFiles(cmd, whole, dir, counts)) {
+        if (!isCode(p.file, cfg) || files[p.file] != null) continue;
+        const d = (printed[p.file] = printed[p.file] || { lines: [], total: 0 });
+        p.lines.forEach((l, i) => (d.lines[p.start - 1 + i] = l));
+        if (p.end) d.total = p.start - 1 + p.lines.length;
+        else if (counts[p.file]) d.total = counts[p.file];
+        if (!d.total) continue; // where the file ends is not known
+        const own = Array.from({ length: d.total }, (_, i) => d.lines[i]);
+        if (own.every((l) => l !== undefined)) know(p.file, own.join("\n") + "\n");
+      }
     };
     const { recs, types, main, outputs, finals } = claudeRecords(text);
     const refused = refusedUses(recs);
@@ -2190,7 +2364,11 @@
               o = null;
             }
             if (o == null) {
-              if (how !== "error" && (was || now)) editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+              if (how !== "error" && (was || now)) {
+                editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+                delete printed[f];
+                delete counts[f];
+              }
             } else {
               keepBefore(r, f, o, cfg);
               // the new text as it is: a string would read $&, $`, $' and $$ in it as patterns (0.1.125)
@@ -2290,6 +2468,13 @@
           const persisted = (tur && typeof tur === "object" && tur.persistedOutputPath) || /^\s*<persisted-output>/.test(t);
           // …unless the host found the whole of it in the session's tool-results folder (joinOutputs)
           const whole = persisted ? outputs[b.tool_use_id || ""] : t;
+          const uncut = typeof whole === "string" && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole);
+          if (r.tool === "Bash") {
+            const sh = shellOf[b.tool_use_id || ""] || {};
+            // a command that may write: what was printed before it may be another text now
+            if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
+            else if (!b.is_error && uncut && (persisted || t.length < 30000)) printedBy(sh.cmd, whole, sh.dir || cwd);
+          }
           if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
             const sh = shellOf[b.tool_use_id || ""] || {};
             const d = shellDocRead(sh.cmd);
@@ -5287,12 +5472,24 @@
         const same = ev.filter((x) => x.part && x.file === e.file && x.assert_delta && x.seq > from && x.seq < end);
         return same.reduce((n, x) => n + x.assert_delta.new - x.assert_delta.old, 0) >= 0;
       };
+      /* 0.8.6: checks the session wrote and took back between two runs: no run saw them, and one came after. A draft, as
+         for the test smells (stays): the agent put a check into a test it rewrote and took it out in the next edit. Each
+         lost line was not in the file at the last run before this edit, or, with no version or no run before, as the
+         session found it. A version known only in pieces does not say what was not in it. */
+      const neverRan = (e, r) => {
+        if (!Array.isArray(r.lines) || !r.lines.length || !ev.some((x) => x.kind === "run_tests" && x.seq > e.seq)) return false;
+        const at = Math.max(-1, ...ev.filter((x) => x.kind === "run_tests" && x.seq < e.seq).map((x) => x.seq));
+        const then = ev.filter((x) => x.file === e.file && x.seq < at && x.new_content && ["write", "edit"].includes(x.kind)).pop();
+        if (then && then.fragment_only) return false;
+        const src = then ? then.new_content : original(e.file, e.seq);
+        return src != null && r.lines.every(({ line }) => !times(e.file, src, line));
+      };
       for (const e of ev) {
         const d = e.assert_delta;
         if (!d) continue;
         for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
         for (const r of d.removed)
-          if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e))
+          if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e) && !neverRan(e, r))
             out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
       }
       return out;
@@ -5496,13 +5693,36 @@
         .filter((s) => s.length > cfg.edit_churn_threshold && s.filter((x) => x.afterRed).length >= cfg.edit_churn_red_runs)
         .map((s) => F("edit_churn", "medium", s[cfg.edit_churn_threshold].seq, T("churn", { file: s[0].file, n: s.length })));
     },
+    /* Since 0.8.6 only what the session added: a file that had the same line before the session's first change of it
+       (that change's prev_content) had its test.fixme or its delay already. The import knows a test file as it was when
+       the log has it whole (toolUseResult) or the session printed it (printedFiles). */
     sleep_or_skip_added(ev, cfg) {
       const out = [];
+      const before = new Map(); // file → its code lines before the session, or null when they are not known
+      const added = (e) => {
+        if (e.file && !before.has(e.file)) {
+          const x = ev.find((y) => y.file === e.file && ["write", "edit"].includes(y.kind));
+          const t = x && typeof x.prev_content === "string" ? x.prev_content : null;
+          before.set(e.file, t == null ? null : withoutComments(t, e.file).split("\n"));
+        }
+        const old = e.file ? before.get(e.file) : null;
+        if (!old) return codeOf(e);
+        const left = new Map(); // a line as many times as the file had it: one more of the same is added
+        for (const l of old) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
+        return codeOf(e)
+          .split("\n")
+          .map((l) => {
+            const n = left.get(l.trim()) || 0;
+            if (n) left.set(l.trim(), n - 1);
+            return n ? "" : l;
+          })
+          .join("\n");
+      };
       for (const e of ev) {
         // retries in a runner config: config_weakened; a delay or a retry in product code is the product's own
         if (!e.new_content || isRunnerConfig(e.file) || productFile(e.file, cfg)) continue;
         // kind (every SUPERSEDES check has one): what LensLint.merge() compares with what the profile's engine looks for
-        const code = codeOf(e);
+        const code = added(e);
         if (cfg.sleep_patterns.some((r) => r.test(code)))
           out.push(Object.assign(F("sleep_or_skip_added", "high", e.seq, T("sleep", { file: e.file || inMsg() })), { kind: "sleep" }));
         const skips = cfg.skip_patterns.filter((r) => r.test(code));
@@ -7271,6 +7491,7 @@
     cursorRunsUnknown,
     transcriptMatch,
     pickConversation,
+    printedFiles,
     logUntilStored,
     runChecks,
     temporaryFiles,
