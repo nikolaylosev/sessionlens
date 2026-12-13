@@ -5695,6 +5695,12 @@ var require_lens = __commonJS({
             const ids = (t) => String(t).match(REQ_ID) || [];
             return ids(to).length > ids(from).length && bare(to) === bare(from);
           };
+          const idsOf = (t) => [...new Set((String(t).match(REQ_ID) || []).map((x) => x.replace(/[^\p{L}\p{N}-]/gu, "").toUpperCase()))].sort().join(" ");
+          const sameReq = (from, to, om, nm) => {
+            const ids = idsOf(from);
+            const only = (m) => Object.keys(m).filter((t) => idsOf(t) === ids).length === 1;
+            return !!ids && ids === idsOf(to) && only(om) && only(nm);
+          };
           const sameTitle = (a, b) => {
             const [x, y] = [titleWords(a), titleWords(b)];
             const shared = [...x].filter((w) => y.has(w)).length;
@@ -5720,7 +5726,7 @@ var require_lens = __commonJS({
                 retitled.add(named);
                 return false;
               }
-              const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n));
+              const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || Object.keys(nm).find((n) => fit(n) && sameReq(k, n, om, nm));
               if (to) retitled.add(to);
               if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
               return !to;
