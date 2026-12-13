@@ -4583,6 +4583,21 @@ var require_lens = __commonJS({
         if (s.events.some((e) => e.prev_content != null || e.kind === "delete")) return false;
         return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && (isRunnerConfig(e.file) || isTestFile(e.file, cfg)));
       }
+      function logUntilStored(text, s) {
+        const time = (t) => typeof t === "string" && t ? Date.parse(t) : NaN;
+        const until = [time(s.inbox && s.inbox.created), time(s.created)].find((t) => !Number.isNaN(t));
+        if (!((s.events || []).reduce((m, e) => Math.max(m, time(e.ts) || 0), 0) <= until)) return null;
+        const lines = String(text || "").split("\n");
+        const kept = lines.filter((line) => {
+          if (!/^\s*\{.*"timestamp"/.test(line)) return true;
+          try {
+            return !(time(JSON.parse(line).timestamp) > until);
+          } catch {
+            return true;
+          }
+        });
+        return kept.length < lines.length ? kept.join("\n") : null;
+      }
       function transcriptMatch(stored, fresh) {
         const said = (e) => e.kind === "user" || e.kind === "message" ? String(e.text || "").slice(0, 60) : "";
         const sig = (e) => [e.kind, homeless(e.file || ""), homeless(e.cmd || ""), said(e)].join("|");
@@ -7004,6 +7019,7 @@ var require_lens = __commonJS({
         cursorRunsUnknown,
         transcriptMatch,
         pickConversation,
+        logUntilStored,
         runChecks,
         temporaryFiles,
         temporaryLives,

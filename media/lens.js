@@ -4087,6 +4087,28 @@
     if (s.events.some((e) => e.prev_content != null || e.kind === "delete")) return false;
     return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && (isRunnerConfig(e.file) || isTestFile(e.file, cfg)));
   }
+  /* The log as it was when the session was stored (0.8.6): its records after that time left out. An orchestrator sends a
+     worker's log after each round, so one log is several sessions, each a round longer; Import again read the whole of
+     it, and the first round got the steps, the tokens and the findings of the later ones. In the owner's 45 stored
+     sessions 35 logs had grown since. The time: when the orchestrator's server read the log (inbox.created: the panel
+     may open it much later), else when the session was made. One before the session's own last step is of a wrong clock:
+     nothing is left out then. Only with a time in each record, as Claude Code and Codex write it; a record with none
+     stays. Returns the text, or null when nothing in it is later. */
+  function logUntilStored(text, s) {
+    const time = (t) => (typeof t === "string" && t ? Date.parse(t) : NaN);
+    const until = [time(s.inbox && s.inbox.created), time(s.created)].find((t) => !Number.isNaN(t));
+    if (!((s.events || []).reduce((m, e) => Math.max(m, time(e.ts) || 0), 0) <= until)) return null;
+    const lines = String(text || "").split("\n");
+    const kept = lines.filter((line) => {
+      if (!/^\s*\{.*"timestamp"/.test(line)) return true;
+      try {
+        return !(time(JSON.parse(line).timestamp) > until);
+      } catch {
+        return true;
+      }
+    });
+    return kept.length < lines.length ? kept.join("\n") : null;
+  }
   /* How much of a stored session's timeline a new import of a transcript repeats, in order: 1 for the same transcript
      (a newer import may add events, such as Codex deletions), near 0 for another one. */
   function transcriptMatch(stored, fresh) {
@@ -7240,6 +7262,7 @@
     cursorRunsUnknown,
     transcriptMatch,
     pickConversation,
+    logUntilStored,
     runChecks,
     temporaryFiles,
     temporaryLives,
