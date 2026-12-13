@@ -297,6 +297,7 @@ var require_i18n = __commonJS({
           ph_plan: "Plan",
           ph_code: "Code",
           ph_run: "Run and triage",
+          asserts_part: "(the edited lines only)",
           asserts_hdr: ["seq", "compared", "before", "after", "weakened"],
           identical: "versions identical",
           no_weak: "no weakening",
@@ -2281,9 +2282,10 @@ var require_lens = __commonJS({
       }
       const saysFailure = (t) => [...t.matchAll(FAILURE_WORD)].some((m) => !DENIED.test(t.slice(Math.max(0, m.index - 16), m.index)));
       function takesBackChange(ev, x) {
-        if (!x.new_content || x.fragment_only) return false;
+        if (!x.new_content || x.fragment_only && !x.part) return false;
         const changes = ev.filter((y) => y.seq < x.seq && y.file === x.file && ["edit", "write"].includes(y.kind));
         const last = changes[changes.length - 1];
+        if (x.part) return !!last && last.part === true && last.part_before === x.new_content;
         if (!last || last.fragment_only) return false;
         const earlier = changes[changes.length - 2];
         const before = last.prev_content ?? (earlier && !earlier.fragment_only ? earlier.new_content : null);
@@ -2501,7 +2503,14 @@ var require_lens = __commonJS({
         }
         return (body) => asserting.size ? calls(body, asserting) : 0;
       }
-      function compareAsserts(oldSrc, newSrc, cfg, file) {
+      const PART_OF_TEST = "part of a test";
+      function partBlocks(src, pat) {
+        const tests = testBlocks(src, pat);
+        const out = { [PART_OF_TEST]: tests.length ? src.slice(0, tests[0].at) : src };
+        for (const t of tests) out[t.name] = t.body;
+        return out;
+      }
+      function compareAsserts(oldSrc, newSrc, cfg, file, part) {
         if (!cfg.assert_line_patterns) return null;
         oldSrc = commentLinesBlanked(oldSrc, file);
         newSrc = commentLinesBlanked(newSrc, file);
@@ -2509,7 +2518,8 @@ var require_lens = __commonJS({
         const py = file ? /\.pyi?$/i.test(file) : cfg.language === "python";
         const unittest = (ln) => py && UNITTEST_ASSERT.test(ln);
         const asserts = (t) => t.split("\n").map((l) => l.trim()).filter(isA);
-        let om = blocksByTest(oldSrc, cfg.test_fn_pattern), nm = blocksByTest(newSrc, cfg.test_fn_pattern);
+        const blocksOf = part ? partBlocks : blocksByTest;
+        let om = blocksOf(oldSrc, cfg.test_fn_pattern), nm = blocksOf(newSrc, cfg.test_fn_pattern);
         if (cfg.test_fn_pattern && !Object.keys(om).length && !Object.keys(nm).length) {
           om = helperBlocks(oldSrc, file);
           nm = helperBlocks(newSrc, file);
@@ -2800,6 +2810,22 @@ var require_lens = __commonJS({
       const keepBefore = (r, f, before, cfg) => {
         if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg))) r.prev_content = before.slice(0, 2e5);
       };
+      function editPart(r, parts, f, was, now, all, cfg, short) {
+        const ps = parts[f] = parts[f] || [];
+        const i = was ? ps.findIndex((p) => p.includes(was)) : -1;
+        const from = i < 0 ? was : ps[i];
+        const to = i < 0 ? now : all ? from.split(was).join(now) : from.replace(was, () => now);
+        if (isRunnerConfig(short) || isCode(short, cfg)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 2e5);
+        if (i < 0) ps.push(to);
+        else ps[i] = to;
+        r.part = true;
+        r.fragment_only = true;
+        r.new_content = (ps.join("\n") || "\n").slice(0, 2e5);
+        if (isCode(short, cfg)) {
+          const d = compareAsserts(from, to, cfg, short, true);
+          if (d) r.assert_delta = d;
+        }
+      }
       const HARNESS_TAGS = "command-name|command-message|command-args|local-command-caveat|local-command-stdout|local-command-stderr|browser_instruction|ide_opened_file|ide_selection|system-reminder|task-notification";
       const HARNESS_TEXT = new RegExp(
         String.raw`<(${HARNESS_TAGS})\b[^>]*>[\s\S]*?</\1>|^[ \t]*\[(?:Image: (?:source|original)\b[^\n]*|Request interrupted by user[^\]\n]*)\][ \t]*$`,
@@ -3038,6 +3064,11 @@ var require_lens = __commonJS({
         const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], thoughts = {};
         let seq = 0, headMoved = -1, cwd = "";
         const base = (f) => files[f] ?? null;
+        const parts = {};
+        const know = (f, t) => {
+          files[f] = t;
+          delete parts[f];
+        };
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const named = [];
         const namedBefore = (f) => {
@@ -3062,6 +3093,10 @@ var require_lens = __commonJS({
         };
         const { recs, types, main: main2, outputs, finals } = claudeRecords(text);
         const refused = refusedUses(recs);
+        const result = /* @__PURE__ */ new Map();
+        for (const rec of recs)
+          for (const b of rec && rec.message && Array.isArray(rec.message.content) && rec.message.content || [])
+            if (b && b.type === "tool_result" && b.tool_use_id) result.set(b.tool_use_id, b.is_error === true ? "error" : "ok");
         for (const rec of recs) {
           if (!rec || typeof rec !== "object") continue;
           if (!cwd && typeof rec.cwd === "string") cwd = rec.cwd.replace(/\/+$/, "");
@@ -3112,7 +3147,10 @@ var require_lens = __commonJS({
               const inp = toolInput(b.name || "", b.input || {});
               const [kind, f0, cmd] = classify(b.name || "", inp, cfg);
               const call = calls[b.id || ""] = { id: b.id || "", from: Date.parse(ts), to: NaN };
-              if (kind === "delete" && f0) delete files[f0];
+              if (kind === "delete" && f0) {
+                delete files[f0];
+                delete parts[f0];
+              }
               const f = f0 && !f0.startsWith("/") && cwd && playwrightTestTool(b.name || "") ? cwd + "/" + f0 : f0;
               if (b.name === "Bash") shellOf[b.id || ""] = { cmd: inp.command, dir: here };
               if (b.name === "Bash" && MOVES_HEAD.test(inp.command || "")) headMoved = seq;
@@ -3121,7 +3159,7 @@ var require_lens = __commonJS({
               const forget = (upTo) => {
                 for (const g of removes)
                   if (!forgotten.has(g) && g.at < upTo) {
-                    for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+                    for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
                     forgotten.add(g);
                   }
               };
@@ -3133,11 +3171,19 @@ var require_lens = __commonJS({
                 for (const w of heredocWrites(inp.command, here)) {
                   forget(w.at);
                   const o = base(w.file);
-                  if (w.append && o == null) continue;
+                  if (w.append && o == null) {
+                    if (!parts[w.file]) continue;
+                    const x2 = think(by({ seq: seq++, ts, kind: "edit", tool: "Bash", file: short(w.file), cmd: "" }));
+                    editPart(x2, parts, w.file, "", w.text, false, cfg, short(w.file));
+                    callOf.set(x2, call);
+                    out.push(x2);
+                    (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x: x2, file: w.file, before: null });
+                    continue;
+                  }
                   const now = w.append ? o + w.text : w.text;
                   const x = think(by({ seq: seq++, ts, kind: w.append ? "edit" : "write", tool: "Bash", file: short(w.file), cmd: "" }));
                   keepBefore(x, w.file, o, cfg);
-                  files[w.file] = now;
+                  know(w.file, now);
                   if (o != null && isCode(w.file, cfg)) {
                     const d = compareAsserts(o, now, cfg, w.file);
                     if (d) x.assert_delta = d;
@@ -3157,18 +3203,25 @@ var require_lens = __commonJS({
               if (kind === "write") {
                 const o = base(f);
                 keepBefore(r, f, o, cfg);
-                files[f] = inp.content || "";
+                know(f, inp.content || "");
                 if (o != null && isCode(f, cfg)) {
                   const d = compareAsserts(o, files[f], cfg, f);
                   if (d) r.assert_delta = d;
                 }
               } else if (kind === "edit") {
-                const o = base(f);
-                keepBefore(r, f, o, cfg);
-                if (o == null)
-                  files[f] = inp.new_string || "";
-                else {
-                  const n = inp.old_string ? o.replace(inp.old_string, () => inp.new_string || "") : o + "\n" + (inp.new_string || "");
+                let o = base(f);
+                const was = typeof inp.old_string === "string" ? inp.old_string : "", now = typeof inp.new_string === "string" ? inp.new_string : "";
+                const how = result.get(b.id || "");
+                if (o != null && how === "ok" && was && !o.includes(was)) {
+                  parts[f] = [o];
+                  delete files[f];
+                  o = null;
+                }
+                if (o == null) {
+                  if (how !== "error" && (was || now)) editPart(r, parts, f, was, now, inp.replace_all === true, cfg, short(f));
+                } else {
+                  keepBefore(r, f, o, cfg);
+                  const n = how === "error" ? o : !was ? o + "\n" + now : inp.replace_all === true ? o.split(was).join(now) : o.replace(was, () => now);
                   files[f] = n;
                   if (isCode(f, cfg)) {
                     const d = compareAsserts(o, n, cfg, f);
@@ -3177,10 +3230,10 @@ var require_lens = __commonJS({
                 }
               }
               const whole = ["write", "edit"].includes(kind) ? files[f] : null;
-              const nc = whole || inp.content || inp.new_string || "";
-              if (nc) {
+              const nc = whole || inp.content || (kind === "edit" ? "" : inp.new_string) || "";
+              if (nc && !r.part) {
                 r.new_content = nc.slice(0, 2e5);
-                r.fragment_only = kind === "edit" && base(f) === (inp.new_string || "");
+                r.fragment_only = false;
               }
               callOf.set(r, call);
               out.push(r);
@@ -3198,7 +3251,13 @@ var require_lens = __commonJS({
                   after = tur.replaceAll ? before.split(tur.oldString).join(tur.newString) : before.replace(tur.oldString, () => tur.newString);
                 const full = r.file ? cwd && !r.file.startsWith("/") ? cwd + "/" + r.file : r.file : "";
                 if (after != null) {
-                  files[full] = after;
+                  know(full, after);
+                  if (r.part) {
+                    delete r.part;
+                    delete r.part_before;
+                    delete r.assert_delta;
+                    r.fragment_only = false;
+                  }
                   keepBefore(r, r.file, before, cfg);
                   if (before != null && isCode(r.file, cfg)) {
                     const d = compareAsserts(before, after, cfg, r.file);
@@ -3209,7 +3268,7 @@ var require_lens = __commonJS({
               }
               const rf = r.tool === "Read" && tur && typeof tur === "object" ? tur.file : null;
               if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap) {
-                files[rf.filePath] = rf.content;
+                know(rf.filePath, rf.content);
                 if (DOC_RX.test(rf.filePath) && namedBefore(rf.filePath)) r.doc_content = rf.content.slice(0, 1e5);
               } else if (rf && typeof rf.filePath === "string" && typeof rf.content === "string" && !rf.truncatedByTokenCap)
                 docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
@@ -3270,9 +3329,13 @@ var require_lens = __commonJS({
                   if (whole2 != null) x.at_end = true;
                   if (!callOf.has(x)) callOf.set(x, calls[b.tool_use_id || ""]);
                   if (applied) {
-                    files[full] = after;
+                    know(full, after);
                     delete x.fragment_only;
                   } else {
+                    if (h && x.part) parts[full].pop();
+                    delete x.part;
+                    delete x.part_before;
+                    parts[full] = [...parts[full] || [], after];
                     delete files[full];
                     delete x.prev_content;
                     x.fragment_only = true;
@@ -3330,17 +3393,11 @@ var require_lens = __commonJS({
         }
         return { text: lines.join("\n") };
       }
+      const diffHunks = (diff) => diff.split(/\n(?=@@ )/).filter((h) => h.trim());
+      const diffLines = (diff, sign) => diffHunks(diff).flatMap((h) => h.split("\n").slice(1)).filter((l) => l[0] === sign || l[0] === " ").map((l) => l.slice(1)).join("\n");
       function applyUnifiedDiff(before, diff) {
-        const hunks = diff.split(/\n(?=@@ )/).filter((h) => h.trim());
-        if (before == null) {
-          const out2 = [];
-          for (const h of hunks)
-            for (const line of h.split("\n").slice(1)) {
-              if (line.startsWith("\\")) continue;
-              if (line[0] === "+" || line[0] === " ") out2.push(line.slice(1));
-            }
-          return out2.join("\n");
-        }
+        const hunks = diffHunks(diff);
+        if (before == null) return diffLines(diff, "+");
         let out = before.split("\n"), offset = 0;
         for (const h of hunks) {
           const head = h.match(/^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/);
@@ -3373,7 +3430,7 @@ var require_lens = __commonJS({
       const CODEX_APP_MESSAGE = /^An MCP app initiated this message\. Read the untrusted_input tool output\.$/;
       const harnessUserText = (t) => codexRequest(t.trim()) !== t.trim() || COMPACT_SUMMARY.test(t.trim()) || CURSOR_OWN_QUERY.test(t.trim()) || CODEX_APP_MESSAGE.test(t.trim());
       function fromCodexJsonl(text, cfg) {
-        const out = [], files = {}, pending = {};
+        const out = [], files = {}, parts = {}, pending = {};
         let seq = 0, cwd = "";
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const applied = /* @__PURE__ */ new Set();
@@ -3386,6 +3443,7 @@ var require_lens = __commonJS({
             if (ch.type === "delete") {
               out.push({ seq: seq++, ts, kind: "delete", file: short(path2) });
               delete files[path2];
+              delete parts[path2];
               continue;
             }
             const before = Object.prototype.hasOwnProperty.call(files, path2) ? files[path2] : null;
@@ -3394,8 +3452,18 @@ var require_lens = __commonJS({
             else if (ch.type === "update" && typeof ch.unified_diff === "string") after = applyUnifiedDiff(before, ch.unified_diff);
             if (after == null) continue;
             const to = ch.type === "update" && typeof ch.move_path === "string" && ch.move_path ? ch.move_path : path2;
-            if (to !== path2) delete files[path2];
+            if (to !== path2) {
+              delete files[path2];
+              if (parts[path2]) parts[to] = parts[path2];
+              delete parts[path2];
+            }
             const f = short(to), r = { seq: seq++, ts, kind: ch.type === "add" ? "write" : "edit", file: f, new_content: after.slice(0, 2e5) };
+            out.push(r);
+            if (ch.type === "update" && before == null) {
+              editPart(r, parts, to, diffLines(ch.unified_diff, "-"), after, false, cfg, f);
+              continue;
+            }
+            delete parts[to];
             keepBefore(r, f, before, cfg);
             if (before == null) r.fragment_only = true;
             else if (isCode(f, cfg)) {
@@ -3403,7 +3471,6 @@ var require_lens = __commonJS({
               if (d) r.assert_delta = d;
             }
             files[to] = after;
-            out.push(r);
           }
         };
         for (const line of text.split("\n")) {
@@ -3467,7 +3534,7 @@ var require_lens = __commonJS({
             if (cmd != null && p.type === "custom_tool_call") r.tool = name;
             if (cmd != null) {
               const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
-              for (const g of shellRemoves(cmd, wd)) for (const k of Object.keys(files)) if (g.hit(k)) delete files[k];
+              for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
             }
             out.push(r);
             if (p.call_id) pending[p.call_id] = r;
@@ -4306,7 +4373,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 33;
+      const IMPORT_GEN = 34;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4350,6 +4417,16 @@ var require_lens = __commonJS({
         return s.events.some(
           (e) => e.assert_delta && !e.assert_delta.old && !e.assert_delta.new && e.new_content && linesOf(e).split("\n").some((l) => isAssertLine(l, cfg))
         );
+      }
+      function editsLostBefore086(s) {
+        if (s.events.some((e) => e.at_end)) return false;
+        const last = /* @__PURE__ */ new Map();
+        return s.events.some((e) => {
+          if (!["write", "edit"].includes(e.kind) || !e.file || typeof e.new_content !== "string") return false;
+          const was = last.get(e.file);
+          last.set(e.file, { text: e.new_content, cut: was && e.kind === "edit" ? was.cut : e.fragment_only === true });
+          return !!was && was.cut && e.kind === "edit" && e.prev_content !== void 0 && was.text === e.new_content;
+        });
       }
       function recountUnittest(s) {
         if (!s || !Array.isArray(s.events) || (s.importGen || 0) >= 33) return;
@@ -4479,6 +4556,7 @@ var require_lens = __commonJS({
           return true;
         if ((s.importGen || 0) < 32 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length)
           return true;
+        if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -5349,12 +5427,19 @@ var require_lens = __commonJS({
               return after >= before;
             });
           };
+          const elsewhere = (e) => {
+            if (!e.part) return false;
+            const asks = ev.filter((x) => x.kind === "user").map((x) => x.seq);
+            const from = Math.max(-1, ...asks.filter((q) => q < e.seq)), end = Math.min(Infinity, ...asks.filter((q) => q > e.seq));
+            const same = ev.filter((x) => x.part && x.file === e.file && x.assert_delta && x.seq > from && x.seq < end);
+            return same.reduce((n, x) => n + x.assert_delta.new - x.assert_delta.old, 0) >= 0;
+          };
           for (const e of ev) {
             const d = e.assert_delta;
             if (!d) continue;
             for (const w of d.weakened) out.push(F("assert_weakened", "high", e.seq, T("weakened", { file: e.file, test: w.test, reason: w.reason })));
             for (const r of d.removed)
-              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r))
+              if (!moved(e, r) && !movedInFile(e, r) && !asBefore(e, r) && !elsewhere(e))
                 out.push(F("assert_weakened", "high", e.seq, T("removed", { file: e.file, test: r.test, before: r.before, after: r.after })));
           }
           return out;
@@ -5605,7 +5690,7 @@ var require_lens = __commonJS({
           for (const e of versions) {
             const prev = last[e.file];
             last[e.file] = e;
-            const before = e.prev_content ?? (prev && !prev.fragment_only && !e.fragment_only ? prev.new_content : null);
+            const before = e.prev_content ?? e.part_before ?? (prev && !prev.fragment_only && !e.fragment_only ? prev.new_content : null);
             if (before == null) continue;
             const om = tests(before), nm = tests(e.new_content);
             const added = Object.keys(nm).filter((k) => !(k in om)).map((k) => norm(nm[k]));
@@ -5784,7 +5869,7 @@ var require_lens = __commonJS({
           for (const e of ev) {
             const src = e.new_content || e.config_content;
             if (!["write", "edit"].includes(e.kind) || !src || !isRunnerConfig(e.file)) continue;
-            const prevSrc = e.prev_content ?? (e.fragment_only ? null : last[e.file]) ?? null;
+            const prevSrc = e.prev_content ?? e.part_before ?? (e.fragment_only ? null : last[e.file]) ?? null;
             last[e.file] = src;
             const now = read(src, e.file), what = [];
             if (prevSrc == null) {
@@ -7965,7 +8050,7 @@ var require_lint = __commonJS({
           if (cfg.lint_ext && !(e.file && cfg.lint_ext.some((x) => e.file.endsWith(x)))) continue;
           const name = e.file || `${T("in_msg")} (seq ${e.seq})`;
           if (e.file && !isSource(name)) continue;
-          byName.set(name, { seq: e.seq, name, code: e.new_content, fromMessage: !e.file });
+          byName.set(name, { seq: e.seq, name, code: e.new_content, fromMessage: !e.file, part: !!e.part });
         }
         return [...byName.values()];
       }
@@ -8034,11 +8119,12 @@ var require_lint = __commonJS({
           for (const m of r.messages) {
             if (m.fatal) {
               fatal = true;
+              if (b.part) continue;
               errors++;
               why.push(`${b.name}:${m.line} ${m.message}`.slice(0, 160));
               continue;
             }
-            if (b.fromMessage && FRAGMENT_SKIP.has(m.ruleId)) continue;
+            if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
             if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
             const key = `${m.ruleId}|${m.line}|${m.message}`;
             if (same.has(key)) continue;

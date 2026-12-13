@@ -98,7 +98,19 @@ test("the Assertions panel lists them; a method no file of the session defines s
     task: "",
     profile: "qa-ts",
     created: "2026-10-12T00:00:00.000Z",
-    events: EVENTS,
+    // and an edit of a file the session does not know whole: its row says what was compared (0.8.6)
+    events: [
+      ...EVENTS,
+      {
+        seq: 4,
+        kind: "edit",
+        file: "tests/cart.spec.ts",
+        new_content: "expect(a).toBe(1);",
+        fragment_only: true,
+        part: true,
+        assert_delta: { old: 0, new: 1, weakened: [], removed: [] },
+      },
+    ],
     findings: [],
     verdicts: {},
     spec: "",
@@ -116,6 +128,10 @@ test("the Assertions panel lists them; a method no file of the session defines s
   await p.ready();
   await until(() => p.document.querySelector("#asserts h4"));
   const box = p.document.querySelector("#asserts");
+  assert.deepEqual(
+    [...box.querySelectorAll("table")[0].querySelectorAll("td")].slice(0, 4).map((td) => td.textContent),
+    ["4", "tests/cart.spec.ts (the edited lines only)", "0", "1"],
+  );
   assert.equal(box.querySelector("h4").textContent, "Assertions through page objects");
   const rows = [...box.querySelectorAll("table")].at(-1).querySelectorAll("tr");
   assert.deepEqual(

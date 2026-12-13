@@ -323,6 +323,7 @@
       ph_plan: "Plan",
       ph_code: "Code",
       ph_run: "Run and triage",
+      asserts_part: "(the edited lines only)",
       asserts_hdr: ["seq", "compared", "before", "after", "weakened"],
       identical: "versions identical",
       no_weak: "no weakening",

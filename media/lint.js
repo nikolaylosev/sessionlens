@@ -488,7 +488,8 @@
       if (cfg.lint_ext && !(e.file && cfg.lint_ext.some((x) => e.file.endsWith(x)))) continue;
       const name = e.file || `${T("in_msg")} (seq ${e.seq})`;
       if (e.file && !isSource(name)) continue; // code shown in a message has no name: keep it
-      byName.set(name, { seq: e.seq, name, code: e.new_content, fromMessage: !e.file });
+      // part: the lines of the edits of a file the session does not know whole (0.8.6)
+      byName.set(name, { seq: e.seq, name, code: e.new_content, fromMessage: !e.file, part: !!e.part });
     }
     return [...byName.values()];
   }
@@ -594,12 +595,13 @@
       for (const m of r.messages) {
         if (m.fatal) {
           fatal = true;
+          if (b.part) continue; // pieces of a file seldom parse: no error to show
           errors++;
           why.push(`${b.name}:${m.line} ${m.message}`.slice(0, 160));
           continue;
         }
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
-        if (b.fromMessage && FRAGMENT_SKIP.has(m.ruleId)) continue;
+        if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
         // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151)
         if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
         const key = `${m.ruleId}|${m.line}|${m.message}`;

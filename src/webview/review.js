@@ -728,7 +728,7 @@ export function renderReview() {
             .map((x) => `${x.test}: ${x.reason}`)
             .concat(d.removed.map((r) => `${r.test}: ${r.before}→${r.after}`))
             .join("; ");
-          return `<tr><td>${esc(e.seq)}</td><td>${esc(e.file)}</td><td>${esc(d.old)}</td><td>${esc(d.new)}</td><td>${d.identical ? `<span class="muted">${T("identical")}</span>` : esc(w) || `<span class="muted">${T("no_weak")}</span>`}</td></tr>`;
+          return `<tr><td>${esc(e.seq)}</td><td>${esc(e.file)}${e.part ? ` <span class="muted">${esc(T("asserts_part"))}</span>` : ""}</td><td>${esc(d.old)}</td><td>${esc(d.new)}</td><td>${d.identical ? `<span class="muted">${T("identical")}</span>` : esc(w) || `<span class="muted">${T("no_weak")}</span>`}</td></tr>`;
         })
         .join("")}</table>`
     : `<p class="muted">${T("no_compare", { tail: s.events.filter((e) => e.new_content).length ? T("code_once") : T("no_code") })}</p>`;

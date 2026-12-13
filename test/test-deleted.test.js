@@ -360,7 +360,9 @@ test("not a deletion: renamed, moved, restored, or rm of files that are not test
     "restored",
   );
   none("qa-ts", [["bash", "rm -rf node_modules test-results playwright-report && rm src/cart.ts e2e/.auth/user.json", ""]], "not tests");
-  none("qa-ts", [["edit", "e2e/cart.spec.ts", PW(DISCOUNT), ""]], "the first sight of a file is a fragment: nothing to compare with");
+  // a file the session never saw whole: the edit's own lines say what went (0.8.6)
+  assert.deepEqual(deleted("qa-ts", [["edit", "e2e/cart.spec.ts", PW(DISCOUNT), ""]]), ["medium: e2e/cart.spec.ts: 1 test deleted: discount"]);
+  none("qa-ts", [["edit", "e2e/cart.spec.ts", PW(DISCOUNT), PW(DISCOUNT, TOTAL)]], "one added next to it");
 });
 
 /* Claude Code: the first Edit of a test file that existed before the session. The import knows the file as it was only
@@ -403,7 +405,11 @@ test("Claude Code: a test deleted in the first Edit of a file that existed befor
   ]);
   const renamed = discount.replace("'discount'", "'applies a discount'");
   assert.deepEqual(firstEditFindings(firstEdit(discount, renamed, PW(TOTAL, DISCOUNT))), [], "renamed in the first edit");
-  assert.deepEqual(firstEditFindings(firstEdit(discount, "", null)), [], "no toolUseResult: nothing to compare with");
+  // no toolUseResult (a subagent's log): by the lines the edit replaced (0.8.6)
+  assert.deepEqual(firstEditFindings(firstEdit(discount, "", null)), [
+    "high: /w/e2e/cart.spec.ts: 1 test deleted: discount — right after a failing run (seq 1)",
+  ]);
+  assert.deepEqual(firstEditFindings(firstEdit(discount, renamed, null)), [], "renamed, no toolUseResult");
 });
 
 test("Codex: a test file deleted in a patch", () => {
