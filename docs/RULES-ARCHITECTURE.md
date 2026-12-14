@@ -1626,7 +1626,10 @@ scope" an out-of-scope item; a heading without one is a section. Since 0.1.142 t
 heading, up to the next heading, is its steps, not requirements of their own, and a line such as `Steps:` or
 `Acceptance criteria:` there is part of it; `Out of scope:` and `Open questions:` still start their part. Lines without an ID are numbered `R1…` by the parser
 (`auto`): such a specification is shown, but its coverage is not checked (§6.6 of ARCHITECTURE.md). When only some lines
-have an ID, those are checked and the numbered ones are not (0.8.8).
+have an ID, those are checked and the numbered ones are not (0.8.8). Since 0.8.9 an ID stated only under a heading of
+background (`BACKGROUND`: "What is already known", "Context", "Open questions", "References", also in Russian) is left
+out when the specification has a section of requirements that does not name it (`withoutBackground`); when nothing else is
+left, such lines stay as `auto`: shown, not checked.
 
 A test covers a requirement (`coverage()`):
 

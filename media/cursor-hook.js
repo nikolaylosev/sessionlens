@@ -7897,6 +7897,27 @@ var require_spec = __commonJS({
         }
         return spec;
       }
+      const BACKGROUND = /(?<![\p{L}])(?:известно|контекст|предыстория)(?![\p{L}])|открыт\S*\s+вопрос|что\s+прочитать|\b(?:(?:already|is|are|we) known|known (?:facts|issues|changes|differences)|background|context(?! menu)|references|open questions?|see also|what to read)\b/iu;
+      function withoutBackground(text, requirements) {
+        const aside = /* @__PURE__ */ new Set(), stated = /* @__PURE__ */ new Set();
+        let named = "", req = 0, back = 0;
+        for (const line of text.split("\n")) {
+          const id = line.match(ID_RE);
+          const h = id ? null : /^\s*(#{1,6})\s+(.*)$/.exec(line);
+          if (h) {
+            const level = h[1].length;
+            if (level <= req) req = 0;
+            if (level <= back) back = 0;
+            if (!req && !back && BACKGROUND.test(h[2])) back = level;
+            else if (!req && !back && REQ_HEAD.test(h[2])) req = level;
+          } else if (req) named += line + "\n";
+          if (id) (back ? aside : stated).add(id[1] || id[2]);
+        }
+        if (!named.trim()) return requirements;
+        const isAside = (r) => !r.auto && aside.has(r.id) && !stated.has(r.id) && !namesRequirement(r.id, named);
+        const left = requirements.filter((r) => !isAside(r));
+        return left.length ? left : requirements.map((r) => ({ ...r, auto: true }));
+      }
       function parse(text) {
         const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
         if (!text || !text.trim()) return spec;
@@ -7938,6 +7959,7 @@ var require_spec = __commonJS({
           const source = inline.length >= 2 ? inline : text.split("\n").map((l) => l.replace(/^\s*[-*\d.)\s]+/, "").trim()).filter((l) => l.length > 3 && !/^#/.test(l));
           source.forEach((t, i) => spec.requirements.push({ id: "R" + (i + 1), text: t.slice(0, 200), auto: true }));
         }
+        spec.requirements = withoutBackground(text, spec.requirements);
         return spec;
       }
       const EXTRACT = {
