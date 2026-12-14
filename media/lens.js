@@ -188,12 +188,36 @@
     String.raw`(?:(?:public|protected|private|internal|static|final|abstract|synchronized|default|open|override|suspend)\s+)*(?:<[^;(){}]*?>\s+)?` +
     String.raw`(?!(?:class|interface|enum|record|object|new|return)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\s+` +
     "`?((?<=`)[^`\\n]+|\\w+)`?\\s*\\(";
-  const JVM_TEST = { ARGS: JVM_ARGS, ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD };
+  const JVM_TEST = { ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD, DATA: String.raw`@\w*Source\b[ \t]*${JVM_ARGS}` };
+  /* A C# test as xUnit, NUnit and MSTest write it (0.8.7), in the same parts: a list of attributes with one that makes
+     a test, anywhere in it ([Trait("a", "b"), Fact]), then other lists, comments and #if lines, modifiers, the return
+     type and the name. Until then the method had to be `public`, return void or Task and have an attribute that began a
+     list: on four open projects 8,154 of 8,237 tests were seen. A custom fact is one by its name ([WindowsOnlyFact]).
+     TestCase may come many times, one for each row of data: of a longer table the last 100 are read. */
+  const CS_STRING = String.raw`"""(?:(?!""")[^])*"""|@\$?"(?:[^"]|"")*"(?!")|"(?!"")(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)+'`;
+  const csInside = (inner) => String.raw`(?:[^()[\]"'@]|@(?!\$?")|${CS_STRING}${inner ? "|" + inner : ""})*`;
+  const csGroup = (inner) => String.raw`[(\[]${csInside(inner)}[)\]]`;
+  const CS_ARGS = csGroup(csGroup(csGroup(csGroup(""))));
+  const CS_GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/|#[^\n]*\n)*`;
+  const CS_ANY = String.raw`\[${csInside(CS_ARGS)}\]`;
+  const csMark = (names) => String.raw`\[\s*(?:\w+\s*:(?!:)\s*)?(?:[\w.]+\s*(?:${CS_ARGS})?\s*,\s*)*(?:\w+\.)*(?:${names})(?:Attribute)?(?=\s*[(,\]])`;
+  const CS_ONE = csMark(String.raw`Test|\w*Fact|\w*Theory|TestMethod|DataTestMethod`);
+  const CS_MARK = csMark(String.raw`Test|\w*Fact|\w*Theory|TestMethod|DataTestMethod|TestCase|TestCaseSource`);
+  const CS_HEAD =
+    String.raw`(?:(?=${CS_ONE})${CS_ANY}(?:${CS_GAP}(?!${CS_ONE})${CS_ANY})*|(?=${CS_MARK})${CS_ANY}(?:${CS_GAP}(?!${CS_ONE})${CS_ANY}){0,100})${CS_GAP}` +
+    String.raw`(?:(?:public|protected|private|internal|static|async|virtual|override|sealed|new|unsafe|partial)\s+)*` +
+    String.raw`(?!(?:class|struct|interface|enum|record|return|await)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\??\s+@?(\w+)\s*(?:<[^;(){}]*>)?\s*\(`;
+  const CS_TEST = {
+    ANY: CS_ANY,
+    MARK: CS_MARK,
+    HEAD: CS_HEAD,
+    DATA: String.raw`\b(?:InlineData|MemberData|ClassData|TestCase|TestCaseSource|DataRow|DynamicData)\s*${CS_ARGS}`,
+  };
   const API_TEST_PATTERNS = [
     /(?:async\s+)?def\s+(test\w*)\s*\(/g,
     new RegExp(JVM_HEAD, "g"),
     /\b(?:it|test)(?:\.\w+)?\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g,
-    /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
+    new RegExp(CS_HEAD, "g"),
     /func\s+(Test\w+)\s*\(/g,
     /\bpm\.test\s*\(\s*\\?['"`]([^'"`\\]+)/g,
     /^[ \t]*Scenario(?: Outline)?:\s*(.+)$/gm,
@@ -326,7 +350,7 @@
         /\.Should\(\)\.NotBeNull\(\)\s*;/g,
       ],
       assert_line_patterns: [/\bAssert\.\w+\s*\(/, /\.Should\(\)/],
-      test_fn_pattern: /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
+      test_fn_pattern: new RegExp(CS_HEAD, "g"),
       weaken_pairs: [
         [/Assert\.(?:AreEqual|Equal)/, /Assert\.(?:True|IsTrue|NotNull|IsNotNull|Contains)/],
         [/Is\.EqualTo|\.Should\(\)\.Be\(/, /Is\.Not\.Null|NotBeNull|Contains/],
@@ -7599,6 +7623,7 @@
     pickConversation,
     printedFiles,
     JVM_TEST,
+    CS_TEST,
     logUntilStored,
     runChecks,
     temporaryFiles,

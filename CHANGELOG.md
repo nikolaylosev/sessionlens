@@ -12,6 +12,9 @@
   code, every Kotlin test were not seen: their requirements were “with no test”, and their assertions were not compared. An ID
   in `@DisplayName` or `@Tag` names the requirement now; the data of a parameterized test does not. The Java and Kotlin
   tests of **qa-api** and **qa-mobile** are read the same way.
+- **C# tests in every form xUnit, NUnit and MSTest have.** A `static` or `internal` test, `[Fact, Trait(…)]`, `[TestCaseSource(…)]`
+  alone, one that returns a value and a fact of the project's own (`[WindowsOnlyFact]`) were not seen in some or all checks.
+  An ID in `[Trait]`, `[Description]` or `DisplayName` names the requirement; a row of `[InlineData]` does not.
 
 ## 0.8.6
 
