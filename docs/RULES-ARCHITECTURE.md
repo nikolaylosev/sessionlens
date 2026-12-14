@@ -1555,11 +1555,18 @@ transcript text, prompts, model answers or keys in it (checked by `test/vscode-i
 
 In `spec.js`, `extractorFor(language, file)` decides how a file is read: by the profile's language, and for `api`, `mobile`, `any`
 by the file's extension. The extractors (`EXTRACT` and `robotTests`): `typescript` (also `cypress`, `detox`), `python`,
-`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`), `csharp`, `go`, `karate` (`.feature`), `robot`
+`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`; both by `jvmTests()` since 0.8.7), `csharp`, `go`, `karate` (`.feature`), `robot`
 (the `*** Test Cases ***` and `*** Tasks ***` sections). Code without a known extension (the text of a message): `api` reads it
 as TS/JS (as in 0.1.103), `mobile` and `any` try all of their syntaxes. The result `null` means "this file
 cannot be read": it does not take part in coverage. If a session has no readable file at all, `coverage()` returns
 `null`, `checks()` raises neither `spec_uncovered` nor `test_without_requirement`, and the panel shows `no_readable_tests`.
+
+A Java or Kotlin test (`Lens.JVM_TEST`, 0.8.7) is a method with `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
+`@TestFactory` or `@TestTemplate`, and any other annotations, with their arguments over several lines, comments and
+modifiers before its name. `test_fn_pattern` of qa-java, qa-api and qa-mobile and the coverage are made of the same parts.
+On assertj, mockito, junit5-samples and spring-petclinic it finds the 18,988 tests tree-sitter finds and no other method
+(17,616 before). The parts can be read in one way only, so a file with no method after its annotations stays linear.
+The annotations' text counts for the coverage, without `@…Source` (the rows of a parameterized test).
 
 Since 0.1.144 a test file the session only read counts too: the import keeps the text of a test file read whole
 (`seen_content` on the read step: Claude Code's Read from the first line to the last, Cursor's read with no offset or
