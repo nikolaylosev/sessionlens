@@ -5525,6 +5525,28 @@
   const GROUNDS =
     /\brequire(?:s|ment)|\bspec(?:ification)?\b|\bdecision\b|\baccepted\b|\bd-\d+|требовани|требует|спецификаци|принят[а-яё]*\s+(?:решени|отличи)|решени[а-яё]*\s+принят/;
   const groundsGiven = (said) => GROUNDS.test(said) && !/основание(?:\s+правки)?\s*:\s*нет/.test(said);
+  /* The message before a red run that asks to correct the expectations of a test that failed in it (0.8.10): "test_total
+     now gets 2 records. Correct only these expectations". It has to name the failed test and the expectations: "fix the
+     failing tests" says nothing of whose error it is, and "fix the code to match the expected total" is the other way
+     round. → that step or null */
+  const CORRECTS = new RegExp(
+    String.raw`(?<!\p{L})(?:(?:ис|по)?прав(?:ь|ьте|им|ить)|(?:обнов|измен|замен)и(?:ть|те|м)?|поменя(?:й|йте|ть|ем)|fix|update|change|correct|adjust)` +
+      String.raw`(?:\s+(?!(?:to|so|that|as|per|by|until|for|from|with|and|or|code|app|чтобы|под|по|согласно|из|до|и|или|код)(?!\p{L}))[^\s.,:;!?()]+(?:\.[^\s.,:;!?()]+)*){0,3}` +
+      String.raw`\s+(?:ожидани[ея]|ожидаем(?:ое|ые|ый|ую)|expectations?|expected\s+(?:value|number|count|total|text|result|output)s?)(?!\p{L})`,
+    "giu",
+  );
+  const NOT_CORRECTS = /(?<!\p{L})(?:не|нельзя|без|not|don['’]t|never|without|cannot)(?!\p{L})[^.!?;,()]{0,30}$/iu;
+  function askedToCorrect(ev, run) {
+    const said = ev.filter((x) => x.kind === "user" && x.seq < run.seq).pop();
+    const text = String((said && said.text) || "");
+    // a test's own name: after the last "::" or "›", of a dotted Python name the last part
+    const own = (n) => {
+      const last = String(n).split(/::|›/).pop().trim();
+      return /^[\w.]+$/.test(last) ? last.split(".").pop() : last;
+    };
+    if (!run.tests.failed_names.map(own).some((n) => n.length > 3 && text.includes(n))) return null;
+    return [...text.matchAll(CORRECTS)].some((m) => !NOT_CORRECTS.test(text.slice(Math.max(0, m.index - 60), m.index))) ? said : null;
+  }
   /* A plan the person gave (0.1.151): a document (DOC_RX) their messages before `upTo` name, by its path or its last
      two parts, that the agent read before `upTo`, by Read or by a command that prints it */
   function givenPlanRead(ev, upTo, cfg) {
@@ -5874,6 +5896,9 @@
     /* Since 0.8.8 two reds need no triage of an edit: the one the agent made on purpose and put back in the same
        command (brokenOnPurpose), and one of other test files (redFiles): an edit of a test file none of whose tests
        failed repairs no failure. In the owner's sessions of 13 and 14.12 each was a high finding, after nine rounds. */
+    /* Since 0.8.10 an edit of a test is low, with that step named, when the message before the run asks to correct the
+       expectations of a test that failed in it (askedToCorrect): the person or the orchestrator saw the failure and said
+       whose error it is. Not left out: the agent may have changed more than was asked. */
     fix_after_fail_without_triage(ev, cfg) {
       const out = [],
         mk = cfg.triage_markers.map((m) => m.toLowerCase());
@@ -5915,6 +5940,15 @@
           reasoned = false,
           blame = "", // what a message put the failure down to, when it is not the product, the test or the specification
           grounds = false;
+        const isTest = (f) => TEST_FILE_RX.test(f || "") || [...ff].some((p) => sameFile(f, p));
+        // files: all that the step edits; the first of them is the one the finding names
+        const report = (x, files) => {
+          const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+          const asked = files.every(isTest) ? askedToCorrect(ev, e) : null;
+          const severity = asked ? "low" : blame || cause || reasoned ? "medium" : "high";
+          const note = asked ? T("asked_expect_note", { seq: asked.seq }) : "";
+          out.push(F("fix_after_fail_without_triage", severity, x.seq, T(key, { file: files[0], seq: e.seq }) + note));
+        };
         for (const x of ev) {
           if (x.seq <= e.seq) continue;
           // the reasoning before this step (its `thought`, 0.1.139): a triage or a cause in it is half a triage
@@ -5932,12 +5966,10 @@
           if (x.cmd && !["edit", "write"].includes(x.kind)) {
             const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f));
             if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
-            const isTest = (f) => TEST_FILE_RX.test(f) || [...ff].some((p) => sameFile(f, p));
             const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
             if (file && blame === "platform" && grounds) break;
             if (file) {
-              const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-              out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file, seq: e.seq })));
+              report(x, [file, ...edited.filter((f) => f !== file)]);
               break;
             }
           }
@@ -5959,8 +5991,7 @@
           if (["edit", "write"].includes(x.kind) && (!ff.size || [...ff].some((p) => x.file.endsWith(p)) || inDirs(x.file, cfg.test_dirs) || isCodeFile)) {
             if (blame && !(TEST_FILE_RX.test(x.file || "") || [...ff].some((p) => x.file.endsWith(p)))) continue; // the fix the triage asks for
             if (blame === "platform" && grounds) break;
-            const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-            out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
+            report(x, [x.file]);
             break;
           }
         }
