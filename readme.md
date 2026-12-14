@@ -253,7 +253,7 @@ Checks are grouped as the tab shows them. "Default" is the built-in severity.
 | `expected_failure` | Medium | Tests marked as expected failures (`xfail`, `test.fail()`) keep the suite green while a bug is open |
 | `magic_number` | Low | Unexplained numbers in assertions |
 | `assertion_roulette` | Low | Several assertions with no messages, so a failure does not say which one |
-| `conditional_logic` | Low | An `if` or loop inside a test |
+| `conditional_logic` | Low | An `if` inside a test, or a loop with a check in it. Since 0.8.8 not a loop that only prepares the data, nor `try … finally` without a `catch` |
 | `duplicate_assert` | Low | The same assertion repeated |
 | `raw_locator` | Low | A raw CSS selector instead of a role, label or text locator (not when a `locator-exception:` comment with a reason is on its line or right above it, or when you quoted the selector in a message) |
 | `positional_locator` | Low | Selection by position, such as `.first()` or `.nth()` (not when a `locator-exception:` comment with a reason is on its line or right above it) |

@@ -15,6 +15,11 @@
   deleted”, and so was one split into several. Now comments are left out of the comparison, and a test whose checks are all
   in the tests the same change added, with its other steps still in the file, lives on. A test that failed in its last run
   is reported as before.
+- **“Branching/loop inside the test” is only for a second path.** A loop that prepares the data and holds no check,
+  `try … finally` without a `catch`, and a Python comprehension over several lines are not reported any more, nor is the
+  code of a helper written after the test. An `if`, a `while`, a `switch` and a loop with a check in it are reported as before.
+- **A draft in a temporary folder is not judged as a test.** While the session writes the project's code elsewhere, the checks for
+  conditional logic, magic numbers, assertions without messages and repeated assertions leave such a file out.
 
 ## 0.8.7
 

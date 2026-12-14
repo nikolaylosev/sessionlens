@@ -6,7 +6,11 @@
 
    Since 0.1.121 (gaps found while writing this file): C#'s foreach, and a loop written as a call, rows.forEach(…) or
    list.ForEach(…). Not read, by design: a branch with no indentation, since in Python a test's block runs on past its
-   end into the module's own code (`if __name__ == "__main__":`); until 0.1.121 such a line after a blank one counted. */
+   end into the module's own code (`if __name__ == "__main__":`); until 0.1.121 such a line after a blank one counted.
+
+   Since 0.8.8 (reviewers' verdicts of 13 and 14.12) only what gives the test a second path: not a loop with no check in
+   it, not try … finally, not a comprehension over several lines, not the code after the test's own end, nor a draft in a
+   temporary folder. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers");
@@ -91,6 +95,97 @@ test("C#'s foreach and a loop written as a call (0.1.121)", () => {
 
 test("a Python test's module code after it is not part of the test", () => {
   assert.deepEqual(found("qa-python", PY, 'def test_total():\n    assert total == PRICE\n\nif __name__ == "__main__":\n    main()\n'), []);
+});
+
+const py = (...lines) => found("qa-python", PY, "class Cart(Case):\n" + lines.map((l) => (l ? "    " + l : l) + "\n").join(""));
+
+test("a loop that prepares the data is no branch; with a check or a way out in it, it is (0.8.8)", () => {
+  // the owner's: the environment cleaned before the call
+  assert.deepEqual(py("def test_default(self):", "    for k in (A, B):", "        os.environ.pop(k, None)", "    self.assertEqual(config(), 1)"), []);
+  assert.deepEqual(found("qa-ts", TS, ts("  for (let i = 0; i < 5; i++) {\n    await add(i);\n  }\n  await expect(list).toHaveCount(5);")), []);
+  assert.deepEqual(found("qa-ts", TS, ts("  for (const n of names)\n    await add(n);\n  await expect(list).toHaveCount(5);")), []);
+  assert.deepEqual(found("qa-ts", TS, ts("  names.forEach((n) => add(n));\n  expect(list).toHaveLength(5);")), []);
+  const TOTAL = (line) => [branch(TS, "total", line)];
+  assert.deepEqual(
+    found("qa-ts", TS, ts("  for (const n of names) {\n    const row = list.get(n);\n    await expect(row).toBeVisible();\n  }")),
+    TOTAL("for (const n of names) {"),
+  );
+  assert.deepEqual(found("qa-ts", TS, ts("  for (const n of names)\n    await expect(list.get(n)).toBeVisible();")), TOTAL("for (const n of names)"));
+  assert.deepEqual(found("qa-ts", TS, ts("  for await (const n of names) {\n    await cart.expectRow(n);\n  }")), TOTAL("for await (const n of names) {"));
+  assert.deepEqual(found("qa-ts", TS, ts("  names.forEach((n) => {\n    checkRow(n);\n  });")), TOTAL("names.forEach((n) => {"));
+  assert.deepEqual(found("qa-ts", TS, ts("  for (const n of names) {\n    if (!n) return;\n    await add(n);\n  }")), TOTAL("for (const n of names) {"));
+  assert.deepEqual(found("qa-ts", TS, ts("  for await (const n of names)\n    await cart.expectRow(n);")), TOTAL("for await (const n of names)"));
+  // the check stands after the loop, not in it, though a bracket in a string is open
+  assert.deepEqual(found("qa-ts", TS, ts("  for (const n of names) {\n    await add('{' + n);\n  }\n  await expect(list).toHaveCount(5);")), []);
+  // a loop that only prepares, then one that checks: the second is named
+  assert.deepEqual(py("def test_rows(self):", "    for r in ROWS:", "        add(r)", "    for row in ROWS:", "        self.assertIn(row, rows())"), [
+    branch(PY, "test_rows", "for row in ROWS:"),
+  ]);
+  // Go's for has no parentheses; its checks are t.Errorf
+  const GO = "func TestTotal(t *testing.T) {\n\tfor _, tt := range cases(1).all {\n\t\tBODY\n\t}\n}\n";
+  assert.deepEqual(found("qa-api", "api/total_test.go", GO.replace("BODY", "add(tt)")), []);
+  assert.equal(found("qa-api", "api/total_test.go", GO.replace("BODY", "assert.Equal(t, 1, tt)")).length, 1);
+});
+
+test("try … finally is a clean-up; with a catch or an except, a branch (0.8.8)", () => {
+  assert.deepEqual(found("qa-ts", TS, ts("  try {\n    await expect(page).toHaveURL('/');\n  } finally {\n    await ctx.close();\n  }")), []);
+  assert.deepEqual(found("qa-ts", TS, ts("  try {\n    await pay();\n  } catch (e) {\n    log(e);\n  } finally {\n    await ctx.close();\n  }")), [
+    branch(TS, "total", "try {"),
+  ]);
+  assert.deepEqual(py("def test_pay(self):", "    try:", "        self.assertTrue(pay())", "    finally:", "        close()"), []);
+  assert.deepEqual(py("def test_pay(self):", "    try:", "        pay()", "    except Error:", "        pass"), [branch(PY, "test_pay", "try:")]);
+  // what is inside it still counts
+  assert.deepEqual(found("qa-ts", TS, ts("  try {\n    if (await banner.isVisible()) await banner.click();\n  } finally {\n    await ctx.close();\n  }")), [
+    branch(TS, "total", Lens.clip("if (await banner.isVisible()) await banner.click();", 50)),
+  ]);
+});
+
+test("an if, a while or a switch counts whatever is in it (0.8.8)", () => {
+  for (const line of ["if (ready) await add(1);", "while (n--) await add(n);", "switch (kind) { case 1: await add(1); }"])
+    assert.equal(found("qa-ts", TS, ts("  " + line)).length, 1, line);
+});
+
+test("a Python comprehension over several lines is no loop (0.8.8)", () => {
+  assert.deepEqual(
+    py("def test_rows(self):", "    self.assertEqual(got, {", "        k: r['id']", "        for k, r in rows.items()", "        if check(r)})"),
+    [],
+  );
+});
+
+test("a helper after the test is not in it (0.8.8)", () => {
+  const helper = ["def _rows(self):", "    for r in ROWS:", "        self.assertTrue(r)", "    if not ROWS:", "        return []"];
+  assert.deepEqual(py("def test_rows(self):", "    self.assertTrue(self._rows())", "", ...helper), []);
+  assert.deepEqual(py("def test_rows(self):", "    run([", "    'a',", "    ])", "    if x:", "        add(1)", "", ...helper), [
+    branch(PY, "test_rows", "if x:"),
+  ]);
+  // a head over several lines ends at the test's own indentation
+  assert.deepEqual(py("def test_rows(", "    self,", "    page,", "):", "    if x:", "        add(1)", "", ...helper), [branch(PY, "test_rows", "if x:")]);
+  assert.deepEqual(found("qa-ts", TS, ts("  await expect(page).toHaveURL('/');") + "const helper = () => {\n  if (x) return 1;\n};\n"), []);
+  assert.deepEqual(
+    found("qa-ts", TS, ts("  await expect(page).toHaveURL('/');") + "for (const p of PAGES) {\n  for (const l of LANGS) {\n    expect(p).toBe(l);\n  }\n}\n"),
+    [],
+  );
+  const JAVA = "src/test/java/CartTest.java";
+  const java = (body) =>
+    `class CartTest {\n  @ParameterizedTest(name = "{0}")\n  @CsvSource({"a", "b"})\n  void total(String k) {\n    ${body}\n  }\n  void fill() {\n    if (x) { add(1); }\n  }\n}\n`;
+  assert.deepEqual(found("qa-java", JAVA, java("assertEquals(1, n);")), []);
+  assert.deepEqual(found("qa-java", JAVA, java("if (k) { add(2); }")), [branch(JAVA, "total", "if (k) { add(2); }")]);
+});
+
+test("a draft in a temporary folder is no part of the work; a project that stands there is (0.8.8)", () => {
+  const DRAFT = "/private/tmp/agent/draft.spec.ts";
+  const code = ts("  if (x) await add(1);");
+  const of = (...files) =>
+    Lens.runChecks(
+      files.map((file, i) => ({ seq: i + 1, kind: "write", file, new_content: code })),
+      Lens.profile("qa-ts"),
+    )
+      .filter((f) => f.check === "conditional_logic")
+      .map((f) => f.seq);
+  assert.deepEqual(of(DRAFT, TS), [2]);
+  assert.deepEqual(of("/tmp/a.spec.ts", "/var/folders/x/b.spec.ts", TS), [3]);
+  assert.deepEqual(of(DRAFT), [1], "all the code is there: the project is");
+  assert.deepEqual(of("app/tmp/a.spec.ts", TS), [1, 2], "a folder of the project");
 });
 
 test("the profiles that run it", () => {
