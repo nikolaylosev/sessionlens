@@ -6,6 +6,8 @@
 - **“This code is not changed” is no ban on reading it.** A task line in Russian that says some code did not change (“снимок в
   `app/source/` не меняется”) was taken for a prohibition, so reading the code it points at was `peeked_at_src_before_plan`. A
   line that forbids (“не менять”, “не открывай”, “do not change”) still gives no leave to read.
+- **Every wording of “do not change this code” counts as one.** “Не изменять”, “не правь”, “не редактируй” and “avoid changing”
+  were not read as a ban, so the code they name was taken for a source the task points at, and reading it was not reported.
 
 ## 0.8.9
 

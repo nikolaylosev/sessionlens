@@ -5656,7 +5656,14 @@ var require_lens = __commonJS({
       }
       const NAMED_PATH = /(?:[\w@.*{},-]+\/)+[\w@.*{},-]*|[\w-]+\.(?:[cm]?[jt]sx?|vue|svelte|php|py|java|kts?|cs|go|rb|swift|dart|sql)\b/g;
       const segments = (p) => homeless(String(p)).replace(/^[./~]+|[.,;:]+$/g, "").split("/").filter(Boolean);
-      const FORBIDS = /\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b|(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|меня(?!ет|ют|л))/iu;
+      const FORBIDS = new RegExp(
+        [
+          String.raw`\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b`,
+          String.raw`\bavoid\s+(?:changing|editing|modifying|touching|reading|opening)\b`,
+          String.raw`(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|(?:из)?меня(?!ет|ют|л)|измени(?:ть|те)(?!\p{L})` + String.raw`|прав(?:ь|ьте|ить|им)(?!\p{L})|(?:исправля|переписыва)(?!ет|ют|л)|редактир(?:уй|овать|уем)|вноси(?:ть|те)?(?!\p{L}))`
+        ].join("|"),
+        "iu"
+      );
       const namedPaths = (text) => String(text || "").split("\n").filter((l) => !FORBIDS.test(l)).flatMap((l) => l.match(NAMED_PATH) || []).map(segments).filter((s) => s.length > 1 || /\.\w+$/.test(s[0] || ""));
       const standsIn = (a, b) => a.some((x, i) => i + b.length <= a.length && b.every((y, k) => y === a[i + k] || /[*{]/.test(y)));
       const namesFile = (paths, file) => {

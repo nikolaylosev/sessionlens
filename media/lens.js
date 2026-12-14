@@ -5554,9 +5554,18 @@
   /* not of a line that forbids it: "Do not read src/cart.ts", "Код в src/cart/ не открывай". A ban on changing the code
      ("не менять src/", "do not change") names it no more than before: such a line stands in most tasks, and is no leave to
      read. "Не меняется", "не менялся" is no ban but says how things are (0.8.10): "the fix is only in the second copy; the
-     snapshot in app/source/ is unchanged. Find out which one the test takes" pointed the agent at that code. */
-  const FORBIDS =
-    /\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b|(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|меня(?!ет|ют|л))/iu;
+     snapshot in app/source/ is unchanged. Find out which one the test takes" pointed the agent at that code. The other
+     words for "do not change" ("не изменять", "не правь", "не редактируй", "avoid changing") are bans too: until 0.8.10
+     they were leave to read. "Read-only" is none, it lets the agent read. */
+  const FORBIDS = new RegExp(
+    [
+      String.raw`\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b`,
+      String.raw`\bavoid\s+(?:changing|editing|modifying|touching|reading|opening)\b`,
+      String.raw`(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|(?:из)?меня(?!ет|ют|л)|измени(?:ть|те)(?!\p{L})` +
+        String.raw`|прав(?:ь|ьте|ить|им)(?!\p{L})|(?:исправля|переписыва)(?!ет|ют|л)|редактир(?:уй|овать|уем)|вноси(?:ть|те)?(?!\p{L}))`,
+    ].join("|"),
+    "iu",
+  );
   const namedPaths = (text) =>
     String(text || "")
       .split("\n")
