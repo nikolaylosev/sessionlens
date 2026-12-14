@@ -577,8 +577,12 @@ function run(session, cfg, settings) {
   Since 0.1.140 each file also gets `assertFunctionNames`: the functions of that file that assert
   (`assertingFunctions`, `rulesFor`). A named function, an arrow function in a `const` or a method counts when its body
   calls `expect()`, `expect.poll(…)` or `expect.soft(…)`, or another such function of the file. Comments, the text of
-  strings and regex literals are blanked first, so an `expect(` in them is no call. Only the same file: a function of
-  another file is not read (a page object's methods count by the `expect…` name above). In the owner's session a test
+  strings and regex literals are blanked first, so an `expect(` in them is no call. Since 0.8.8 also the functions the file
+  imports from another file of the session that assert there (`importedAsserting`: a relative `import`, `require` or
+  `export … from`, by the last text of that file the session knows, also its edited pieces; through a further import
+  too). A helper whose text the session never showed is not read, nor one imported by an alias or from a package; a
+  page object's methods count by the `expect…` name above. An empty `test.fixme` or `test.skip` (only comments in its
+  body, `emptyPending`) is left out: it never runs, and `sleep_or_skip_added` reports the fixme. In the owner's session a test
   checked its timing through `measure(name, page, d, fn)`, with three `expect()` inside, and was "no assertions", high.
 - **An explained locator** (`explainedLocator`, since 0.1.140). A `raw_locator` or `positional_locator` finding is
   left out when the comment on its line, or the block of comment lines right above it, says `locator-exception` (or

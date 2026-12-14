@@ -599,6 +599,86 @@ test("assertingFunctions: the functions of a file that assert, a call nobody def
   );
 });
 
+/* 0.8.8: a helper of another file that asserts. In the owner's session of 14.12 a test called a menu helper
+   of another file, with two expect() in it, and was "no assertions", high. */
+test("no_assertion_after_action in Playwright: an assertion through a function imported from a file of the session (0.8.8)", async () => {
+  await loadEngines();
+  const SPEC = "qa/tests/panel/menu.spec.ts";
+  const HELPER = "qa/helpers/panel.ts";
+  const ASSERTS = "export async function showMenu(page: Page) {\n  await expect\n    .poll(() => page.title())\n    .toBe('Menu');\n}\n";
+  const IDLE = "export async function showMenu(page: Page) {\n  await page.getByRole('button').click();\n}\n";
+  const spec = (imports, call = "await showMenu(page);") => PW + imports + "\n" + `test("menu", async ({ page }) => {\n  ${call}\n});\n`;
+  const write = (file, new_content, more) => ({ kind: "write", file, new_content, ...more });
+  const found = (...events) =>
+    LensLint.run({ events: events.map((e, seq) => ({ seq, ...e })) }, Lens.profile("qa-ts"), {})
+      .findings.filter((f) => f.check === "no_assertion_after_action")
+      .map((f) => `${f.seq}:${f.line}`);
+  const NAMED = "import { showMenu } from '../../helpers/panel';";
+  const HIT = ["1:3"];
+  assert.deepEqual(found(write(HELPER, ASSERTS), write(SPEC, spec(NAMED))), []);
+  assert.deepEqual(found(write(HELPER, IDLE), write(SPEC, spec(NAMED))), HIT, "it asserts nothing");
+  assert.deepEqual(found(write("qa/helpers/other.ts", ASSERTS), write(SPEC, spec(NAMED))), HIT, "another file");
+  assert.deepEqual(
+    found(write(HELPER, ASSERTS), write(SPEC, spec("import { openMenu } from '../../helpers/panel';", "await showMenu(page);"))),
+    HIT,
+    "not imported",
+  );
+  assert.deepEqual(
+    found(
+      write(HELPER, ASSERTS + IDLE.replace("showMenu", "openMenu")),
+      write(SPEC, spec("import { openMenu } from '../../helpers/panel';", "await openMenu(page);")),
+    ),
+    HIT,
+  );
+  // the last text of the helper decides
+  assert.deepEqual(found(write(HELPER, ASSERTS), write(SPEC, spec(NAMED)), write(HELPER, IDLE)), HIT);
+  // known by the pieces of its edits only, or read and not written
+  assert.deepEqual(found({ kind: "edit", file: HELPER, new_content: ASSERTS, fragment_only: true, part: true }, write(SPEC, spec(NAMED))), []);
+  assert.deepEqual(found({ kind: "read", file: HELPER, seen_content: ASSERTS }, write(SPEC, spec(NAMED))), []);
+  // the other ways to import it
+  for (const [imports, call] of [
+    ["import { type Menu, showMenu as menu } from '../../helpers/panel';", "await menu(page);"],
+    ['import Panel, {\n  openMenu,\n  showMenu,\n} from "../../helpers/panel.ts";', "await showMenu(page);"],
+    ["import * as panel from '../../helpers/panel';", "await panel.showMenu(page);"],
+    ["const { showMenu: menu } = require('../../helpers/panel');", "await menu(page);"],
+    ["const panel = require('../../helpers/panel.js');", "await panel.showMenu(page);"],
+  ])
+    assert.deepEqual(found(write(HELPER, ASSERTS), write(SPEC, spec(imports, call))), [], imports);
+  // an index file; the folder the session names from two places
+  assert.deepEqual(found(write("qa/helpers/panel/index.ts", ASSERTS), write(SPEC, spec(NAMED))), []);
+  assert.deepEqual(found(write(HELPER, ASSERTS), write("tests/panel/menu.spec.ts", spec(NAMED))), []);
+  assert.deepEqual(found(write("helpers/panel.ts", ASSERTS), write(SPEC, spec(NAMED))), []);
+  // through a third file: called there, or passed on; a circle of imports ends
+  const LOGOUT = "import { showMenu } from './panel';\nexport async function logout(page: Page) {\n  await showMenu(page);\n}\n";
+  const USER = "import { logout } from '../../helpers/user';";
+  assert.deepEqual(
+    found(write(HELPER, "import { logout } from './user';\n" + ASSERTS), write(SPEC, spec(USER, "await logout(page);")), write("qa/helpers/user.ts", LOGOUT)),
+    [],
+  );
+  assert.deepEqual(found(write(HELPER, IDLE), write(SPEC, spec(USER, "await logout(page);")), write("qa/helpers/user.ts", LOGOUT)), HIT);
+  assert.deepEqual(
+    found(write(HELPER, "import { logout } from './user';\n" + IDLE), write(SPEC, spec(USER, "await logout(page);")), write("qa/helpers/user.ts", LOGOUT)),
+    HIT,
+    "a circle where nothing asserts",
+  );
+  for (const pass of ["export { showMenu } from './panel';", "export * from './panel';"])
+    assert.deepEqual(
+      found(write(HELPER, ASSERTS), write(SPEC, spec("import { showMenu } from '../../helpers';")), write("qa/helpers/index.ts", pass)),
+      [],
+      pass,
+    );
+  // a package has no file in the session
+  assert.deepEqual(found(write("qa/panel.ts", ASSERTS), write(SPEC, spec("import { showMenu } from 'panel';"))), HIT);
+});
+
+test("no_assertion_after_action in Playwright: an empty test.fixme or test.skip is a note, not a test (0.8.8)", async () => {
+  const found = (code) => lintFound("qa-ts", "e2e/pay.spec.ts", PW + code, "no_assertion_after_action");
+  assert.deepEqual(await found("test.fixme('pays in euro', async () => {\n  // needs a customer with another currency\n});\n"), []);
+  assert.deepEqual(await found("test.describe('pay', () => {\n  test.skip('pays {twice}', async ({ page }) => {});\n});\n"), []);
+  assert.equal((await found("test.fixme('pays', async ({ page }) => {\n  await page.goto('/');\n});\n")).length, 1, "it has steps");
+  assert.equal((await found("test('pays', async () => {\n  // later\n});\n")).length, 1, "it runs, and is green");
+});
+
 /* A locator the session explains (0.1.140): a "locator-exception" comment with a reason on its line or right above it,
    or, for a raw locator, a selector the person quoted before. In the owner's session both such locators were agreed in
    the task ("do not touch") and each had its reason above it. Made-up content only. */

@@ -437,7 +437,7 @@
      expect(), expect.poll(…), expect.soft(…), or another such function of the file. expect-expect counts a call of one
      as an assertion, the way it counts expectTotal() of a page object (RULE_OPTIONS): in the owner's session a test
      checked its timing through measure(), with three expect() in it, and read as "no assertions". */
-  function assertingFunctions(code) {
+  function assertingFunctions(code, imported = []) {
     const s = blankCode(code);
     const fns = new Map();
     for (const rx of FUNCTION_HEADS)
@@ -451,7 +451,7 @@
         if (body !== null) fns.set(name, (fns.get(name) || "") + "\n" + body);
       }
     const called = (body, name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}\\s*\\(`).test(body);
-    const asserting = new Set();
+    const asserting = new Set(imported);
     for (const [name, body] of fns) if (/(?<![\w$.])expect\s*(?:\.\s*\w+\s*)*\(/.test(body)) asserting.add(name);
     for (let grew = true; grew;) {
       grew = false;
@@ -463,11 +463,67 @@
     }
     return [...asserting].sort();
   }
-  // the rules for one block: expect-expect also knows the block's own asserting functions
-  function rulesFor(rules, code) {
+  /* The functions a file imports from another file of the session that assert there (0.8.8). In the owner's session of
+     14.12 a test called a menu helper of another file, with two expect() in it, and read as "no assertions",
+     high. → the names the file calls them by. files: name → code, the last text of each code file the session knows, also
+     the edited pieces of one it does not know whole; a relative import only, since an alias needs the project's config.
+     A helper may assert through one it imports itself, or pass it on (export … from) (seen: the files on the way, so a circle ends). */
+  const IMPORT = /\b(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\{([^}]*)\}|\*(?:\s*as\s+[\w$]+)?)\s*from\s*(['"])(\.[^'"\n]*)\2/g;
+  const REQUIRE = /\b(?:const|let|var)\s+(?:\{([^}]*)\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*(['"])(\.[^'"\n]*)\2\s*\)/g;
+  const bareName = (f) => f.replace(/(?:\/index)?\.[cm]?[jt]sx?$/, "");
+  function importedFrom(file, spec, files) {
+    const at = file.split("/").slice(0, -1);
+    for (const part of spec.split("/")) {
+      if (part === "..") {
+        if (!at.length) return "";
+        at.pop();
+      } else if (part !== ".") at.push(part);
+    }
+    const path = bareName(at.join("/"));
+    const all = [...files.keys()].filter((f) => f !== file);
+    // the session may name one file from two folders: qa/helpers/site.ts and helpers/site.ts
+    const tail = (f) => path.includes("/") && (bareName(f).endsWith("/" + path) || path.endsWith("/" + bareName(f)));
+    return all.find((f) => bareName(f) === path) || all.find(tail) || "";
+  }
+  function importedAsserting(file, code, files, seen = new Set()) {
+    const out = new Set();
+    if (seen.has(file)) return [];
+    const way = new Set([...seen, file]);
+    for (const m of [...code.matchAll(IMPORT), ...code.matchAll(REQUIRE)]) {
+      const from = importedFrom(file, m[3], files);
+      if (!from) continue;
+      const there = files.get(from) || "";
+      const asserting = new Set(assertingFunctions(there, importedAsserting(from, there, files, way)));
+      // a namespace (import * as panel) is called as panel.showMenu(): the rule reads the method's own name
+      if (m[1] === undefined) for (const n of asserting) out.add(n);
+      else
+        for (const one of m[1].split(",")) {
+          const [name, as] = one.split(/\s+as\s+|\s*:\s*/).map((x) => x.trim());
+          if (name && asserting.has(name)) out.add(as || name);
+        }
+    }
+    return [...out];
+  }
+  /* A test that is only a note of one to write (0.8.8): test.fixme or test.skip with nothing but comments in its body. It
+     never runs, so "no assertions" says nothing about it; sleep_or_skip_added reports the fixme itself. */
+  function emptyPending(code, line) {
+    const s = blankCode(code);
+    const at =
+      s
+        .split("\n")
+        .slice(0, line - 1)
+        .join("\n").length + (line > 1 ? 1 : 0);
+    const m = /^\s*(?:test|it)\.(?:fixme|skip)\s*\(/.exec(s.slice(at));
+    if (!m) return false;
+    const open = at + m[0].length - 1;
+    const close = closing(s, open);
+    return close > 0 && /\{\s*\}\s*,?\s*$/.test(s.slice(open + 1, close));
+  }
+  // the rules for one block: expect-expect also knows the asserting functions of the block and of what it imports
+  function rulesFor(rules, code, imported) {
     const ee = rules["playwright/expect-expect"];
     if (!Array.isArray(ee)) return rules;
-    const names = assertingFunctions(code);
+    const names = assertingFunctions(code, imported());
     if (!names.length) return rules;
     return { ...rules, "playwright/expect-expect": [ee[0], { ...ee[1], assertFunctionNames: names }] };
   }
@@ -562,13 +618,19 @@
         .map((e) => e.text || "")
         .join("\n");
     const findings = [];
+    // each code file's last text in the session, written or read, for what a test file imports (importedAsserting)
+    const files = new Map();
+    for (const e of session.events) {
+      const text = e.file && (e.new_content || e.seen_content);
+      if (text) files.set(e.file, text);
+    }
     let errors = 0,
       parsed = 0;
     const why = [];
     for (const b of blocks) {
       let r;
       try {
-        r = core.lint(b.code, { rules: rulesFor(rules, b.code), filename: b.name });
+        r = core.lint(b.code, { rules: rulesFor(rules, b.code, () => (b.fromMessage ? [] : importedAsserting(b.name, b.code, files))), filename: b.name });
       } catch (e) {
         const msg = String((e && e.message) || e);
         // Manifest V3 forbids new Function; the bundle avoids it, so this means an old vendor-eslint.js is cached
@@ -602,6 +664,7 @@
         }
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
         if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
+        if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
         // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151)
         if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
         const key = `${m.ruleId}|${m.line}|${m.message}`;
