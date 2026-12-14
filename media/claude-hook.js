@@ -5958,7 +5958,7 @@ var require_lens = __commonJS({
         test_deleted(ev, cfg) {
           if (!cfg.test_fn_pattern) return [];
           const tests = (src) => blocksByTest(src, cfg.test_fn_pattern);
-          const norm = (b) => b.split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !/^[})\];,]*$/.test(l)).join("\n");
+          const norm = (b, file) => withoutComments(b, file).split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !/^[})\];,]*$/.test(l)).join("\n");
           const versions = codeVersions(ev, cfg);
           const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
           const kept = (file, seq, name) => seen.some((t) => t.name === name && (t.file !== file || t.seq > seq));
@@ -5994,7 +5994,7 @@ var require_lens = __commonJS({
             const before = own.filter((v) => v.seq < at);
             const src = before.length ? before[before.length - 1].new_content : own.length ? own[0].prev_content : null;
             const then = src != null ? tests(src)[name] : void 0;
-            return then !== void 0 && norm(then) !== body;
+            return then !== void 0 && norm(then, file) !== body;
           };
           const titleWords = (t) => new Set(
             String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
@@ -6017,6 +6017,35 @@ var require_lens = __commonJS({
             return Math.min(x.size, y.size) > 0 && shared / Math.min(x.size, y.size) >= 0.6;
           };
           const checksIn = (body) => body.split("\n").filter((l) => !/^\s*(?:\/\/|#|\/\*|\*)/.test(l)).reduce((n, l) => n + (isAssertLine(l, cfg) ? 1 : 0) + (l.match(EXPECT_HELPER_CALLS) || []).length, 0);
+          const checkLines = (body, file) => withoutComments(body, file).split("\n").map((l) => l.trim()).filter((l) => isAssertLine(l, cfg));
+          const LINE_PART = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|=>|[=!<>]=|[<>]|[A-Za-z_]\w*/g;
+          const ASSERT_WORD = /^(?:assert\w*|to[A-Z]\w*|not|in|is|[=!<>]=|[<>]|\d.*)$/;
+          const saysOf = (l) => {
+            const parts = l.match(LINE_PART) || [];
+            const texts = parts.filter((x) => /^["'`]/.test(x));
+            if (!texts.some((x) => (x.match(/[\p{L}\p{N}]/gu) || []).length >= 3)) return null;
+            return parts.filter((x) => texts.includes(x) || ASSERT_WORD.test(x)).join(" ");
+          };
+          const livesOn = (checks2, pool) => {
+            if (!checks2.length) return false;
+            const left = [...pool];
+            for (const l of checks2) {
+              const says = saysOf(l);
+              let at = left.indexOf(l);
+              if (at < 0 && says) at = left.findIndex((x) => saysOf(x) === says);
+              if (at < 0) return false;
+              left.splice(at, 1);
+            }
+            pool.splice(0, pool.length, ...left);
+            return true;
+          };
+          const codeLines = (src, file) => withoutComments(src, file).split("\n").map((l) => l.trim()).filter((l) => l && !/^[})\];,]*$/.test(l));
+          const stepsStay = (body, was, now, file) => {
+            const steps = norm(body, file).split("\n").filter((l) => l && !isAssertLine(l, cfg));
+            const [a, b] = [codeLines(was, file), codeLines(now, file)];
+            const times = (lines, l) => lines.filter((x) => x === l).length;
+            return steps.filter((l) => times(b, l) >= times(a, l)).length >= steps.length * 0.8;
+          };
           const last = {};
           for (const e of versions) {
             const prev = last[e.file];
@@ -6024,8 +6053,12 @@ var require_lens = __commonJS({
             const before = e.prev_content ?? e.part_before ?? (prev && !prev.fragment_only && !e.fragment_only ? prev.new_content : null);
             if (before == null) continue;
             const om = tests(before), nm = tests(e.new_content);
-            const added = Object.keys(nm).filter((k) => !(k in om)).map((k) => norm(nm[k]));
-            const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
+            const added = Object.keys(nm).filter((k) => !(k in om)).map((k) => norm(nm[k], e.file));
+            const renamed = (k) => {
+              const body = norm(om[k], e.file);
+              return body && added.includes(body) && !rewrittenSinceRun(e.file, e.seq, k, body);
+            };
+            const pool = Object.keys(nm).filter((k) => !(k in om)).flatMap((k) => checkLines(nm[k], e.file));
             const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
             const retitled = /* @__PURE__ */ new Set();
             const replaced = [];
@@ -6038,8 +6071,9 @@ var require_lens = __commonJS({
               }
               const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || Object.keys(nm).find((n) => fit(n) && sameReq(k, n, om, nm));
               if (to) retitled.add(to);
-              if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
-              return !to;
+              const wasRed = ownRedRun(e.file, e.seq, [k]);
+              if (to && wasRed) replaced.push([k, to]);
+              return !to && (!!wasRed || !stepsStay(om[k], before, e.new_content, e.file) || !livesOn(checkLines(om[k], e.file), pool));
             });
             if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, void 0, ownRedRun(e.file, e.seq, gone));
             if (replaced.length)

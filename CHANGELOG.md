@@ -11,6 +11,10 @@
   the tests fail and puts the code back in the same command has shown that the tests work, and there is nothing to
   triage. And when the output names every failed test, an edit of another test file repairs none of them. An edit of a
   helper, of the failed file or after a failure the output does not name is reported as before.
+- **A renamed or split test is no longer “deleted”.** A test renamed together with a comment at the end of a line was “1 test
+  deleted”, and so was one split into several. Now comments are left out of the comparison, and a test whose checks are all
+  in the tests the same change added, with its other steps still in the file, lives on. A test that failed in its last run
+  is reported as before.
 
 ## 0.8.7
 
