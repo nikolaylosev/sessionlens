@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.7
+
+### Fixed
+- **A requirement covered by a test in another language is covered.** A session has one profile, and the specification was
+  compared with that profile's files only: in a **qa-ts** session the requirement a Python test names (`test_shop_02_…`) was
+  “with no test”, high, after every round. Now the tests of every language SessionLens can read count for the specification.
+  The other checks stay with the profile. A stored session with such tests shows **Import again**.
+
 ## 0.8.6
 
 ### Fixed

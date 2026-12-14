@@ -187,7 +187,7 @@ var require_i18n = __commonJS({
           seg_failed_hdr: "SEGMENTATION FAILED",
           seg_use_spec: "Use the found specification",
           seg_reset: "Back to regex parsing",
-          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, a run of Python's unittest, the edits of a file the log never shows whole, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts, and gets no steps made after it was stored.",
+          reimport_msg: "Imported with an older version of SessionLens, which read some steps differently: deleted tests, loosened runner configs, a Codex session's file changes, a command that only lists the tests, a weakened assertion's text, a Cursor session's browser and other MCP tools, a Cursor session's test results, a file edited with a $ in its new code, the assertions of a page object, a Claude Code session's subagents and Playwright's test agents, a subagent's report and the messages it got while it worked, a file a shell command wrote, a run of Python's unittest, the edits of a file the log never shows whole, the tests in a language the profile does not read, text Claude Code, Codex or Cursor put into your messages, or a diff in the agent's message. Import the transcript again to check; the session keeps its name, specification and verdicts, and gets no steps made after it was stored.",
           reimport_go: "Import again",
           reimport_other: "This file does not look like this session: {p}% of its steps are in it. Replace the session's steps with it anyway?",
           reimport_lost: "{n} {n|verdict|verdicts} would no longer match a finding: the steps are numbered differently now. Import again anyway?",
@@ -4213,7 +4213,9 @@ var require_lens = __commonJS({
       }
       const NOT_SOURCE = /\.(?:json|jsonc|md|txt|ya?ml|lock|gitignore|env|toml|ini|cfg)$/i;
       const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
+      const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
       function stripNonSource(events, cfg) {
+        const others = /* @__PURE__ */ new Map();
         for (const e of events) {
           if (!e.new_content || !e.file) continue;
           if (/\.feature$/i.test(e.file)) continue;
@@ -4222,11 +4224,13 @@ var require_lens = __commonJS({
             if (DOC_RX.test(e.file) && !e.fragment_only) e.doc_content = e.new_content.slice(0, 1e5);
             if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
             else delete e.prev_content;
+            if (otherTest(e.file)) others.set(e.file, { e, text: e.new_content });
             delete e.new_content;
             delete e.text_at_end;
             delete e.code_versions;
           }
         }
+        for (const { e, text } of others.values()) e.other_tests = text;
         return events;
       }
       const HOME_AT = /(^|[\s"'`=(:;|&<>])(?:\/Users\/(?!Shared\/)[^/\s"'`]+|\/home\/[^/\s"'`]+|[A-Za-z]:[\\/]Users[\\/][^\\/\s"'`]+)(?=[\\/])/g;
@@ -4578,7 +4582,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 35;
+      const IMPORT_GEN = 36;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4622,6 +4626,11 @@ var require_lens = __commonJS({
         return s.events.some(
           (e) => e.assert_delta && !e.assert_delta.old && !e.assert_delta.new && e.new_content && linesOf(e).split("\n").some((l) => isAssertLine(l, cfg))
         );
+      }
+      function otherTestsUnkept(s) {
+        const c = s.coverage;
+        if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
+        return s.events.some((e) => ["write", "edit"].includes(e.kind) && e.file && otherTest(e.file) && e.new_content == null && e.other_tests == null);
       }
       function editsLostBefore086(s) {
         if (s.events.some((e) => e.at_end)) return false;
@@ -4762,6 +4771,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 32 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length)
           return true;
         if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
+        if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -7008,7 +7018,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.6";
+      const ANALYSIS_VERSION = "0.8.7";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -7897,14 +7907,24 @@ var require_spec = __commonJS({
         ids.forEach((id) => covered[id] = []);
         const unlinked = [];
         const seeds = spec.seeds || [];
-        for (const t of all) {
+        const idsOf = (t) => {
           const named = refs(t.header);
-          const r = spec.requirements.filter(
+          return spec.requirements.filter(
             (q) => q.byTitle ? title(q.text) === title(t.name) : named.has(q.id.replace(/^.*\//, "")) || KEY_ID.test(q.id) && namesKey(q.id, t.header) || !!t.looped && asString(q.id, t.looped)
           ).map((q) => q.id);
+        };
+        for (const t of all) {
+          const r = idsOf(t);
           if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
           r.forEach((id) => covered[id].push(t.name));
         }
+        const others = {};
+        for (const e of events) if (typeof e.other_tests === "string" && e.file) others[e.file] = e.other_tests;
+        for (const [file, code] of Object.entries(others))
+          if (supports("any", file)) {
+            for (const t of tests(code, "any", file))
+              for (const id of idsOf({ ...t, file, looped: "" })) if (!covered[id].includes(t.name)) covered[id].push(t.name);
+          }
         const ran = ranTestNames(events);
         for (const id of ids)
           if (!covered[id].length && spec.requirements.some((q) => q.id === id && !q.byTitle)) {

@@ -418,20 +418,35 @@
     ids.forEach((id) => (covered[id] = []));
     const unlinked = [];
     const seeds = spec.seeds || [];
-    for (const t of all) {
+    // the requirements a test names
+    const idsOf = (t) => {
       const named = refs(t.header);
       /* an R ID by its R part: a test names R1 for TASK-1/R1 as for R1 (0.1.130: a spec written with the ticket's
          prefix had every requirement "with no test"); a key as namesKey reads it */
-      const r = spec.requirements
+      return spec.requirements
         .filter((q) =>
           q.byTitle
             ? title(q.text) === title(t.name)
             : named.has(q.id.replace(/^.*\//, "")) || (KEY_ID.test(q.id) && namesKey(q.id, t.header)) || (!!t.looped && asString(q.id, t.looped)),
         )
         .map((q) => q.id);
+    };
+    for (const t of all) {
+      const r = idsOf(t);
       if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
       r.forEach((id) => covered[id].push(t.name));
     }
+    /* The session's tests in a language its profile does not read (other_tests, 0.8.7): a requirement one of them names
+       has a test. In the owner's session with qa-ts the Python tests of a brief's data checks, test_k5.py and
+       test_k5_static.py, were not seen, and the same requirements were "with no test", high, after each of seven rounds.
+       They cover and no more: the profile's checks, the tests without a requirement and the out-of-scope items are about
+       the files it reads. */
+    const others = {};
+    for (const e of events) if (typeof e.other_tests === "string" && e.file) others[e.file] = e.other_tests;
+    for (const [file, code] of Object.entries(others))
+      if (supports("any", file))
+        for (const t of tests(code, "any", file))
+          for (const id of idsOf({ ...t, file, looped: "" })) if (!covered[id].includes(t.name)) covered[id].push(t.name);
     /* a test the session ran, by its name in a runner's result line (0.1.151): a file a shell command changed is not
        followed when its diff is not in the transcript (a subagent's file has none), and its new tests were unseen. In
        the owner's session of 04.12 a Python script added test_site_l1_10_wl_prices … _16 to test_site_l1.py, the run
