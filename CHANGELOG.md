@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.9
+
+### Fixed
+- **“References no requirement” is only for a test that should name one.** Not reported any more: a test whose title or `describe`
+  names a requirement of another document (`E2E-pay-22` while the specification has `CART-01`), a probe named `tmp-*`, a test
+  file the session deleted, and the unit tests of a helper (a file in `unit/` while tests elsewhere name requirements). An ID of a
+  family the specification has, but not this one (`CART-99`), is still reported.
+
 ## 0.8.8
 
 ### Changed
