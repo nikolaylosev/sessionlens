@@ -647,8 +647,10 @@ test("a test of the same requirement under another title is the same test; not w
   gone(steps([OLD, TOTAL], [["SRCH-04 five kinds from the stub", "Five"], TOTAL]), "another requirement");
   gone(steps([OLD, TOTAL], [["five kinds from the stub", "Five"], TOTAL]), "no ID");
   const second = ["SRCH-03 an empty query", "Nothing"];
-  gone(steps([OLD, second], [NEW, second]), "the requirement has another test: one of the two may have gone");
-  gone(steps([OLD], [NEW, second]), "two new ones");
+  // since 0.8.9 also beside another test of the requirement, when it has no fewer of them than before
+  assert.deepEqual(steps([OLD, second], [NEW, second]), [], "the requirement has two tests, as before");
+  assert.deepEqual(steps([OLD], [NEW, second]), [], "two new ones for one");
+  gone(steps([OLD, second, TOTAL], [second, TOTAL]), "one of the two is gone");
   assert.deepEqual(steps([OLD, second], [NEW]), [`medium: ${F}: 2 tests deleted: ${OLD[0]}, ${second[0]}`], "one left for two");
   gone(steps([OLD], [["SRCH-03 SRCH-07 five kinds from the stub", "Five"]]), "another set of IDs");
   const bare = `import { test } from '@playwright/test';\ntest('${NEW[0]}', async ({ page }) => {\n  await page.goto('/');\n});\n`;
@@ -920,4 +922,94 @@ test("a project's test moved and then deleted is reported, whatever its runs", (
     found(there, write(2, B, PW(TOTAL, DISCOUNT)), piece(3, PW(TOTAL), "// nothing"), bash(4, `rm ${A}`)).filter((x) => x.includes(A)),
     [`medium #4: ${A}: test file deleted`],
   );
+});
+
+/* 0.8.9, from the owner's session of 14.12: a test of a requirement split into two that rewrite its steps, as the main
+   agent had asked, and five tests deleted at the person's written decision, each a finding. */
+test("a test split into several of its requirement, with no fewer checks together, is no deletion", () => {
+  const F = "e2e/draft.spec.ts";
+  const t = (name, ...checks) =>
+    `test('${name}', async ({ page }) => {\n${checks.map((c) => `  await expect(page.getByText('${c}')).toBeVisible();\n`).join("")}});\n`;
+  const A = t("L3-06: a draft stays after logout and Discard clears it", "One", "Two", "Three");
+  const B = t("L3-06: a draft stays", "Uno"),
+    C = t("L3-06 cancel: clears the draft", "Dos", "Tres");
+  const found = (from, to, ...between) => deleted("qa-ts", [["write", F, from], ...between, ["write", F, to]]);
+  const GONE = `medium: ${F}: 1 test deleted: L3-06: a draft stays after logout and Discard clears it`;
+  assert.deepEqual(found(A, B + C), []);
+  assert.deepEqual(found(A, B + t("L3-06 cancel: clears the draft", "Dos")), [GONE], "two checks for three");
+  assert.deepEqual(found(A, B + t("L3-07 cancel: clears the draft", "Dos", "Tres")), [GONE], "another requirement");
+  // each new test stands for one old one
+  const D = t("L3-06: nothing else is left", "Four", "Five", "Six");
+  assert.equal(found(A + D, B + C).length, 1);
+  // after it failed: rewritten, with the tests it became
+  const red = found(A, B + C, ["bash", "npx playwright test", "  0 passed\n  1 failed"]);
+  assert.equal(red.length, 1);
+  assert.match(red[0], /^high: .*Discard clears it → L3-06: a draft stays \+ L3-06 cancel: clears the draft/);
+});
+
+test("a deletion the message before it asks for is low, with that step named", () => {
+  const F = "tests/unit/menu.spec.ts";
+  const run = (asks, ...steps) => {
+    const cfg = Lens.profile("qa-ts");
+    const ev = Lens.importAny(
+      transcript([
+        ["write", F, PW(TOTAL, DISCOUNT)],
+        ["bash", "npx playwright test", "  1 passed\n  1 failed"],
+      ]),
+      cfg,
+    );
+    const rest = Lens.importAny(transcript(steps), cfg).slice(1);
+    const all = [...ev, ...asks.map((text) => ({ kind: "user", text })), ...rest].map((e, seq) => ({ ...e, seq }));
+    return Lens.runChecks(all, cfg)
+      .filter((f) => f.check === "test_deleted")
+      .map((f) => `${f.severity}: ${f.message}`);
+  };
+  const ONE = ["edit", F, PW(DISCOUNT).split("\n").slice(1).join("\n"), ""];
+  const NOTE = " — the message before it asks to delete (seq 3)";
+  const gone = (text) => run([text], ONE);
+  for (const text of [
+    "In `tests/unit/menu.spec.ts` keep only test 1. Tests 2 and 4: delete them.",
+    "Решение: в menu.spec.ts оставь только тест 1, остальные тесты удали.",
+    "Remove the test «discount», it repeats another one",
+    "Do not touch the config.\nDelete the discount test from menu.spec.ts",
+  ])
+    assert.deepEqual(gone(text), [`low: ${F}: 1 test deleted: discount — right after a failing run (seq 2)${NOTE}`], text);
+  for (const text of [
+    "Fix menu.spec.ts",
+    "Do not delete tests from menu.spec.ts",
+    "Тесты в menu.spec.ts не удаляй",
+    "В menu.spec.ts макет убери, сам файл с тестами не удаляй",
+    "Delete the old tests in cart.spec.ts",
+    "menu.spec.ts is red.\nDelete the old test of the cart",
+    "In menu.spec.ts remove the delay",
+    "Never remove a test from menu.spec.ts",
+  ])
+    assert.deepEqual(gone(text), [`high: ${F}: 1 test deleted: discount — right after a failing run (seq 2)`], text);
+  // the whole file
+  for (const text of ["Удали файл menu.spec.ts", "Delete `tests/unit/menu.spec.ts`, please"])
+    assert.deepEqual(run([text], ["bash", `rm ${F}`, ""]), [`low: ${F}: test file deleted — right after a failing run (seq 2)${NOTE}`], text);
+  // rewritten after it failed, not deleted: what was asked is something else
+  const replaced = run(["Delete the old test in menu.spec.ts"], ["write", F, PW(TOTAL, ["discount for members", "Members"])]);
+  assert.equal(replaced.length, 1);
+  assert.match(replaced[0], /^high: .*rewritten and renamed/);
+  // asked for after it was done
+  const cfg = Lens.profile("qa-ts");
+  const late = Lens.importAny(
+    transcript([
+      ["write", F, PW(TOTAL, DISCOUNT)],
+      ["write", F, PW(TOTAL)],
+    ]),
+    cfg,
+  );
+  const said = [...late, { kind: "user", text: "Delete the discount test in menu.spec.ts", seq: 9 }];
+  assert.deepEqual(
+    Lens.runChecks(said, cfg)
+      .filter((f) => f.check === "test_deleted")
+      .map((f) => f.severity),
+    ["medium"],
+  );
+  // another message came after it
+  assert.deepEqual(run(["Delete the discount test in menu.spec.ts", "Wait, first fix the menu"], ONE), [
+    `high: ${F}: 1 test deleted: discount — right after a failing run (seq 2)`,
+  ]);
 });
