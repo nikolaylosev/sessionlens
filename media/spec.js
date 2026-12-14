@@ -470,12 +470,17 @@
         for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
     // the requirements the person asked for, when they named some (0.1.142): only those can be "with no test"
     const asked = askedIds(spec, events);
+    /* A line the parser numbered has no ID a test can name, so it is never "with no test", also when other lines have IDs
+       (0.8.8). In the owner's session of 14.12 one line had an ID and the four others were "with no test", high, after
+       each of four rounds. */
+    const hasIds = spec.requirements.some((r) => !r.auto);
+    const own = hasIds ? [...new Set(spec.requirements.filter((r) => !r.auto).map((r) => r.id))] : ids;
     return {
       tests: all,
       covered,
-      uncovered: ids.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
+      uncovered: own.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
       unlinked,
-      hasIds: spec.requirements.some((r) => !r.auto),
+      hasIds,
       asked,
     };
   }
@@ -543,7 +548,7 @@
     // to report, as with test_without_requirement (0.1.121; until then every requirement was reported)
     if (cov.hasIds)
       for (const id of cov.uncovered) {
-        const r = spec.requirements.find((x) => x.id === id);
+        const r = spec.requirements.find((x) => x.id === id && !x.auto);
         out.push(F("spec_uncovered", "high", lastCode.seq, T("uncovered", { id, text: clip(r.text, 90) })));
       }
     /* A file none of whose tests names a requirement, while tests of other files do (0.1.142): one finding, low, for the

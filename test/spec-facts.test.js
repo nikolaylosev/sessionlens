@@ -58,6 +58,25 @@ test("a specification without IDs gets no spec_uncovered: no test can name an ID
   assert.deepEqual(facts("The cart shows the total\nAn empty cart shows a hint\n", [write(t("total") + t("empty"))]), []);
 });
 
+// 0.8.8: one line with an ID was enough to report every line the parser numbered
+test("a specification where some lines have IDs: only those can be uncovered, not the ones the parser numbered", () => {
+  const mixed = "MENU-07: No closed shop in the menu\n\n## Requirements\n- The list has none of the five\n- Show a red run with the change undone\n";
+  assert.deepEqual(
+    LensSpec.parse(mixed).requirements.map((r) => [r.id, !!r.auto]),
+    [
+      ["MENU-07", false],
+      ["R1", true],
+      ["R2", true],
+    ],
+  );
+  assert.deepEqual(facts(mixed, [write(t("MENU-07 the list"))]), []);
+  assert.deepEqual(facts(mixed, [write(t("the list"))]), [UNCOVERED(1, "MENU-07", "No closed shop in the menu")]);
+  // the parser's R1 beside an R1 the author wrote: the author's is checked
+  assert.deepEqual(facts("## Requirements\n- The list is sorted\nR1. The list has none of the five\nR2. A hint\n", [write(t("R2 hint"))]), [
+    UNCOVERED(1, "R1", "The list has none of the five"),
+  ]);
+});
+
 test("an ID in a test name written the language's way: snake_case, camelCase, lower case (0.1.121)", () => {
   assert.deepEqual(facts(SPEC, [write("def test_r1_total():\n    assert x\n\ndef test_R2_hint():\n    assert y\n", 1, "tests/test_cart.py")], "python"), []);
   const java =

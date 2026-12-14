@@ -842,7 +842,8 @@ with an offset or by `cat`, `sed -n`, `head` and `tail` (`doc_file` names it on 
 requirement to a test when the test's name, docstring, the comment above it or its first lines mention the ID.
 Results: the coverage matrix on the tab and the `spec` findings. For a specification without IDs the tab says that
 coverage is not checked and shows an empty cell as "—", not "none" (since 0.1.125): no test can name such a
-requirement, and no finding is made about it. The model can segment the spec out of the
+requirement, and no finding is made about it. Since 0.8.8 the same goes for the lines without an ID in a specification
+that has some. The model can segment the spec out of the
 conversation (`segment.js`) when it was pasted into a message. Its prompts call a spec what the product under test
 must do; a review of the tests or code themselves is prose (since 0.1.125).
 

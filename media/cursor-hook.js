@@ -7042,7 +7042,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.7";
+      const ANALYSIS_VERSION = "0.8.8";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -7969,12 +7969,14 @@ var require_spec = __commonJS({
             for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
           }
         const asked = askedIds(spec, events);
+        const hasIds = spec.requirements.some((r) => !r.auto);
+        const own = hasIds ? [...new Set(spec.requirements.filter((r) => !r.auto).map((r) => r.id))] : ids;
         return {
           tests: all,
           covered,
-          uncovered: ids.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
+          uncovered: own.filter((id) => !covered[id].length && (!asked || asked.includes(id))),
           unlinked,
-          hasIds: spec.requirements.some((r) => !r.auto),
+          hasIds,
           asked
         };
       }
@@ -8024,7 +8026,7 @@ var require_spec = __commonJS({
         if (!cov) return { findings: [], coverage: null };
         if (cov.hasIds)
           for (const id of cov.uncovered) {
-            const r = spec.requirements.find((x) => x.id === id);
+            const r = spec.requirements.find((x) => x.id === id && !x.auto);
             out.push(F("spec_uncovered", "high", lastCode.seq, T("uncovered", { id, text: clip(r.text, 90) })));
           }
         if (cov.hasIds) {

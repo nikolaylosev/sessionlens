@@ -91,6 +91,13 @@ test("a specification with IDs: as before, an uncovered requirement in red and t
   assert.deepEqual(r.findings, ["spec_uncovered", "test_without_requirement"]);
 });
 
+// 0.8.8: a line the parser numbered among others with IDs
+test("a specification where some lines have IDs: the others show a neutral cell and make no finding", async () => {
+  const r = await tabWithSpec("NAV-01: Open the search overlay\n\n## Requirements\n- Close the search overlay\n- Clear the query");
+  assert.deepEqual(r.cells, ["no:none", "yes:opens the search overlay", ":—"]);
+  assert.deepEqual(r.findings, ["spec_uncovered", "test_without_requirement"]);
+});
+
 // 0.1.142: the task asked for some of the requirements; the others are no gap
 test("a task that names some requirements: the others are not asked, not uncovered", async () => {
   const r = await tabWithSpec("R1. Open the search overlay\nR2. Close the search overlay\nR3. Clear the query", "Write the search tests for R1 and R3");
