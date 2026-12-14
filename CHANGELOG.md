@@ -23,6 +23,11 @@
   Now `submit_session` and `get_report` of the MCP server answer `unchecked`, and the session's tab, the PR report and the CLI
   say “Not checked”. The notes name the profile the session looks like, which only the import and the CLI's stderr did. In the
   JSON reports the colour stays, with `checked: false` beside it, and `--fail-on` goes by the colour as before.
+- **Edits of tests made by a Python script are compared.** An agent often changes its tests with `python3 - <<EOF … s.replace("old",
+  "new") … EOF`, and a subagent's log shows the change nowhere else, so no check saw it. Now the old and the new text are read
+  from the command itself: `assert_weakened`, `test_deleted`, `sleep_or_skip_added` and the Assertions table see such an edit,
+  by its own lines. Read are literals, names given a literal, a helper function around `.replace` and a loop over pairs; not
+  `re.sub`, nor a text cut by an index. No new import is needed.
 
 ## 0.8.8
 

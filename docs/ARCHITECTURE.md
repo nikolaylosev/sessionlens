@@ -443,6 +443,13 @@ Key points:
   finding has `evidence`, and `model` / `verifier` (`provider/model`, since 0.1.115); an engine finding has `rule`,
   `line` and `code` (the lines around it). `demoted` marks a finding calibration made low, `trial` (0.1.130) one of a
   new check on trial made low until it has 10 verdicts (RA §5.2).
+- **Edits a Python script makes** (since 0.8.9). `python3 - <<EOF … s.replace("old", "new") … EOF` has both texts in the
+  command, and a subagent's log shows the edit nowhere else. `scriptReplacements(script)` reads them (literals, names given a
+  literal before, a function of the script around `.replace`, a loop over pairs) for a file the script reads and writes
+  back; `scriptEdits(ev, cfg)` makes steps of them, known by the edit's own lines (`part`), half a step before their command
+  or after it. They are made at the analysis, not at the import, so stored sessions have them and no step changes its number.
+  `runChecks` gives them to `assert_weakened`, `test_deleted` and `sleep_or_skip_added` only (`SCRIPT_CHECKS`), under the
+  command's number; `assertRows` and `sawWork` read them too. The other checks, the linter and the coverage do not.
 - **Assertions panel** (`#asserts` in `review.js`): the `assert_delta` of each edit and the first version of a file
   (`Lens.assertRows`, 0.8.8: an edit with no assertion before or after is only counted), and since 0.1.127 the tests that
   assert through a page object (`Lens.poAssertions`): each test of the last version of a test file that calls an

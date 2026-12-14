@@ -2470,12 +2470,14 @@ var require_lens = __commonJS({
         const rows = [];
         let idle = 0;
         const known = /* @__PURE__ */ new Set();
-        for (const e of events || []) {
+        const all = [...events || [], ...scriptEdits(events || [], cfg)].sort((a, b) => a.seq - b.seq);
+        for (const e of all) {
           const first = !!e.file && !known.has(e.file);
-          if (e.file && e.new_content) known.add(e.file);
+          if (e.file && e.new_content && e.of === void 0) known.add(e.file);
           const d = e.assert_delta;
           if (d) {
-            if (d.old || d.new || d.weakened.length || d.removed.length) rows.push({ seq: e.seq, file: e.file, part: !!e.part, old: d.old, new: d.new, delta: d });
+            if (d.old || d.new || d.weakened.length || d.removed.length)
+              rows.push({ seq: e.of ?? e.seq, file: e.file, part: !!e.part, old: d.old, new: d.new, delta: d });
             else idle++;
           } else if (first && ["write", "edit"].includes(e.kind) && e.new_content && !e.fragment_only && cfg.assert_line_patterns && isCode(e.file, cfg)) {
             const c = compareAsserts("", e.new_content, cfg, e.file);
@@ -4482,7 +4484,7 @@ var require_lens = __commonJS({
         const order = { manifest: 0, run: 1, file: 2 };
         return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
       }
-      const sawWork = (events, cfg) => (events || []).some((e) => e.kind === "run_tests" || !!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true));
+      const sawWork = (events, cfg) => (events || []).some((e) => e.kind === "run_tests" || !!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true)) || scriptEdits(events || [], cfg).length > 0;
       const MANIFEST_NAMES = [
         "package.json",
         "pyproject.toml",
@@ -6193,7 +6195,7 @@ var require_lens = __commonJS({
               return body && added.includes(body) && !rewrittenSinceRun(e.file, e.seq, k, body);
             };
             const pool = Object.keys(nm).filter((k) => !(k in om)).flatMap((k) => checkLines(nm[k], e.file));
-            const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
+            const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !(e.retitled || []).includes(k) && !kept(e.file, e.seq, k));
             const retitled = /* @__PURE__ */ new Set();
             const replaced = [];
             const gone = removed.filter((k) => {
@@ -7236,9 +7238,223 @@ var require_lens = __commonJS({
         return { n, p, level };
       }
       const RETRY_RX = /retr|rerun|flaky/i;
+      function pyLiteral(src, i) {
+        const m = /^([rRbBuUfF]{0,2})("""|'''|"|')/.exec(src.slice(i, i + 5));
+        if (!m) return null;
+        const raw = /r/i.test(m[1]), q = m[2];
+        let j = i + m[0].length, value = "";
+        for (; j < src.length && !src.startsWith(q, j); j++) {
+          if (src[j] !== "\\") value += src[j];
+          else if (raw) value += src[j] + (src[++j] ?? "");
+          else {
+            const e = src[++j] ?? "";
+            const hex = /^(?:x([0-9a-f]{2})|u([0-9a-f]{4}))/i.exec(src.slice(j, j + 5));
+            if (hex) {
+              value += String.fromCharCode(parseInt(hex[1] || hex[2], 16));
+              j += hex[0].length - 1;
+            } else value += { n: "\n", t: "	", r: "\r", "\\": "\\", "'": "'", '"': '"', "\n": "" }[e] ?? "\\" + e;
+          }
+        }
+        if (j >= src.length) return null;
+        return { value: /f/i.test(m[1]) && /\{/.test(value) ? void 0 : value, end: j + q.length };
+      }
+      function pyBare(src) {
+        let out = "";
+        for (let i = 0; i < src.length; ) {
+          const lit = !/\w/.test(src[i - 1] || "") || /["']/.test(src[i]) ? pyLiteral(src, i) : null;
+          if (lit) {
+            out += '"' + " ".repeat(lit.end - i - 2) + '"';
+            i = lit.end;
+          } else if (src[i] === "#") {
+            const end = src.indexOf("\n", i) < 0 ? src.length : src.indexOf("\n", i);
+            out += " ".repeat(end - i);
+            i = end;
+          } else out += src[i++];
+        }
+        return out;
+      }
+      function scriptReplacements(script) {
+        const bare = pyBare(script);
+        const closeAt = (open) => closed(bare, open, bare.length) - 1;
+        const cut = (from, to, mark) => {
+          const at = [];
+          let depth = 0, start = from;
+          for (let i = from; i < to; i++) {
+            if ("([{".includes(bare[i])) depth++;
+            else if (")]}".includes(bare[i])) depth--;
+            else if (!depth && bare[i] === mark) {
+              at.push([start, i]);
+              start = i + 1;
+            }
+          }
+          at.push([start, to]);
+          return at;
+        };
+        const vars = [];
+        const valueOf = (from, to) => {
+          let text = "";
+          for (const [a, b] of cut(from, to, "+")) {
+            let i = a;
+            const skip = () => {
+              while (i < b && /\s/.test(script[i])) i++;
+            };
+            skip();
+            const name = /^[A-Za-z_]\w*/.exec(script.slice(i, b));
+            if (name && i + name[0].length + script.slice(i + name[0].length, b).search(/\S|$/) >= b) {
+              const v = vars.filter((x) => x.name === name[0] && x.pos < from).pop();
+              if (!v || v.value === void 0) return void 0;
+              text += v.value;
+              continue;
+            }
+            if (i >= b) return void 0;
+            while (i < b) {
+              const lit = pyLiteral(script, i);
+              if (!lit || lit.value === void 0 || lit.end > b) return void 0;
+              text += lit.value;
+              i = lit.end;
+              skip();
+            }
+          }
+          return text;
+        };
+        const argsAt = (open) => cut(open + 1, closeAt(open), ",").map(([a, b]) => valueOf(a, b));
+        const inner = (from, to) => /^\s*\(/.test(bare.slice(from, to)) ? [from + bare.slice(from, to).indexOf("(") + 1, to - 1] : [from, to];
+        for (const m of bare.matchAll(/(?:^|[;\n])[ \t]*([A-Za-z_]\w*)[ \t]*=(?!=)/g)) {
+          const from = m.index + m[0].length;
+          let to = from, depth = 0;
+          for (; to < bare.length; to++) {
+            if ("([{".includes(bare[to])) depth++;
+            else if (")]}".includes(bare[to])) depth--;
+            else if (!depth && /[;\n]/.test(bare[to])) break;
+          }
+          const path2 = /^\s*(?:pathlib\.)?Path\s*\(/.exec(bare.slice(from, to));
+          const open = path2 ? from + path2[0].length - 1 : -1;
+          const end = to - (bare.slice(from, to).length - bare.slice(from, to).trimEnd().length);
+          const value = path2 ? closeAt(open) === end - 1 ? argsAt(open)[0] : void 0 : valueOf(...inner(from, end));
+          vars.push({ name: m[1], pos: m.index, value });
+        }
+        const steps = [];
+        const pathBefore = (dot) => {
+          const name = /([A-Za-z_]\w*)$/.exec(bare.slice(0, dot));
+          if (name) return valueOf(dot - name[0].length, dot);
+          for (const m of bare.slice(0, dot).matchAll(/\bPath\s*\(/g))
+            if (closeAt(m.index + m[0].length - 1) === dot - 1) return argsAt(m.index + m[0].length - 1)[0];
+          return void 0;
+        };
+        for (const m of bare.matchAll(/\bopen\s*\(/g)) {
+          const args = argsAt(m.index + m[0].length - 1);
+          steps.push({ at: m.index, write: /^[rbt]*[wax+]/.test(args[1] || ""), file: args[0] });
+        }
+        for (const m of bare.matchAll(/\.(read|write)_text\s*\(/g)) steps.push({ at: m.index, write: m[1] === "write", file: pathBefore(m.index) });
+        const lineOf = (i) => bare.lastIndexOf("\n", i) + 1;
+        const helpers = [];
+        for (const m of bare.matchAll(/(?:^|\n)([ \t]*)def\s+(\w+)\s*\(([^)]*)\)/g)) {
+          const from = m.index + m[0].length;
+          const rest = bare.slice(from);
+          const end = new RegExp(`\\n(?!${m[1]}[ \\t]|\\s*\\n)`).exec(rest.slice(rest.indexOf("\n") < 0 ? rest.length : 0));
+          const to = end ? from + end.index : bare.length;
+          const params = m[3].split(",").map((x) => x.trim().replace(/\s*[=:].*$/, ""));
+          const call = /\.replace\s*\(\s*(\w+)\s*,\s*(\w+)\b/.exec(bare.slice(from, to));
+          helpers.push({ name: m[2], from: m.index, to, old: call ? params.indexOf(call[1]) : -1, now: call ? params.indexOf(call[2]) : -1 });
+        }
+        const inHelper = (i) => helpers.some((h) => i > h.from && i < h.to);
+        const put = (at, old, now) => steps.push({ at, old, now, pair: true });
+        for (const m of bare.matchAll(/\.replace\s*\(/g)) {
+          const open = m.index + m[0].length - 1;
+          const names = /^\(\s*(\w+)\s*,\s*(\w+)\s*[,)]/.exec(bare.slice(open));
+          const loop = names && [...bare.slice(0, m.index).matchAll(/\bfor\s+(\w+)\s*,\s*(\w+)\s+in\s*(?=[[(])/g)].filter((x) => x[1] === names[1] && x[2] === names[2]).pop();
+          if (loop) {
+            const list = loop.index + loop[0].length;
+            for (const [a, b] of cut(list + 1, closeAt(list), ",")) {
+              const pair = a + bare.slice(a, b).indexOf("(");
+              if (pair >= a) put(m.index, ...argsAt(pair).slice(0, 2));
+            }
+          } else put(m.index, ...argsAt(open).slice(0, 2));
+        }
+        for (const h of helpers)
+          if (h.old >= 0 && h.now >= 0) {
+            for (const m of bare.matchAll(new RegExp(`(?<![\\w.])${h.name}\\s*\\(`, "g")))
+              if (!inHelper(m.index) && !/\bdef\s+$/.test(bare.slice(lineOf(m.index), m.index))) {
+                const args = argsAt(m.index + m[0].length - 1);
+                put(m.index, args[h.old], args[h.now]);
+              }
+          }
+        steps.sort((a, b) => a.at - b.at);
+        const out = [];
+        let cur = null;
+        for (const s of steps) {
+          if (inHelper(s.at)) continue;
+          if (!s.pair) {
+            if (s.write && cur && s.file === cur.file && cur.pairs.length) out.push(cur);
+            cur = s.write ? cur && s.file === cur.file ? null : cur : s.file === void 0 ? null : { file: s.file, pairs: [] };
+          } else if (cur && typeof s.old === "string" && s.old && typeof s.now === "string") cur.pairs.push([s.old, s.now]);
+        }
+        return out;
+      }
+      function scriptEdits(ev, cfg) {
+        const out = [];
+        ev.forEach((e, at) => {
+          if (!e.cmd || e.refused || !["run_other", "run_tests", "git"].includes(e.kind) || !/\.replace\s*\(/.test(e.cmd)) return;
+          if (/^Traceback \(most recent call last\)/m.test(String(e.text || ""))) return;
+          for (const script of inlineScripts(e.cmd))
+            for (const { file: named, pairs } of scriptReplacements(script)) {
+              const hit = deletes(named);
+              if (!isCode(named, cfg) || !shellEdits(e.cmd, cfg, e.dir).some(hit)) continue;
+              let own = false;
+              for (const d of [-1, 1])
+                for (let k = at + d; ev[k] && ["edit", "write"].includes(ev[k].kind) && /^(?:Bash|Shell)$/.test(ev[k].tool || ""); k += d)
+                  own = own || hit(ev[k].file);
+              if (own) continue;
+              const was = [], now = [], retitled = [];
+              for (const [a, b] of pairs) {
+                const [x, y] = cfg.test_fn_pattern ? [testBlocks(a, cfg.test_fn_pattern), testBlocks(b, cfg.test_fn_pattern)] : [[], []];
+                if (x.length === y.length) {
+                  for (const t of x) if (!withoutComments(t.body, named).split("\n").slice(1).join("").trim()) retitled.push(t.name);
+                }
+                const i = now.findIndex((x2) => x2.includes(a));
+                if (i >= 0) now[i] = now[i].replace(a, () => b);
+                else {
+                  was.push(a);
+                  now.push(b);
+                }
+              }
+              const known = [...new Set(ev.filter((x) => x.file && x.kind !== "search" && hit(x.file)).map((x) => x.file))];
+              const file = known.length === 1 ? known[0] : named;
+              const ran = cmdParts(withoutHereText(e.cmd)).findIndex((p) => isTestRun(p, cfg));
+              const wrote = cmdParts(withoutHereText(e.cmd)).findIndex((p) => FED_TO_INTERPRETER.test(p.replace(/<<-?.*$/, "")) || /\s-c\s/.test(p));
+              const before = was.join("\n"), text = now.join("\n");
+              out.push({
+                seq: e.seq + (ran >= 0 && wrote > ran ? 0.5 : -0.5),
+                of: e.seq,
+                ts: e.ts,
+                kind: "edit",
+                tool: "Bash",
+                file,
+                part: true,
+                fragment_only: true,
+                part_before: before,
+                new_content: text || "\n",
+                assert_delta: compareAsserts(before, text, cfg, file, true) || void 0,
+                retitled
+              });
+            }
+        });
+        return out;
+      }
+      const SCRIPT_CHECKS = ["assert_weakened", "test_deleted", "sleep_or_skip_added"];
+      function scriptFindings(ev, cfg) {
+        const made = scriptEdits(ev, cfg);
+        if (!made.length) return [];
+        const all = [...ev, ...made].sort((a, b) => a.seq - b.seq);
+        const of = new Map(made.map((e) => [e.seq, e.of]));
+        return SCRIPT_CHECKS.filter((n) => cfg.checks.includes(n)).flatMap(
+          (n) => checks[n](all, cfg).filter((f) => of.has(f.seq)).map((f) => ({ ...f, seq: of.get(f.seq) }))
+        );
+      }
       function runChecks(ev, cfg) {
         const out = [];
         for (const name of cfg.checks) if (checks[name]) out.push(...checks[name](ev, cfg));
+        out.push(...scriptFindings(ev, cfg));
         return sortFindings(dedupe(out).map((f) => Object.assign(f, { source: "formal" })));
       }
       const CALIBRATED_SPEC = /* @__PURE__ */ new Set(["test_without_requirement", "out_of_scope_tested"]);
@@ -7595,6 +7811,8 @@ var require_lens = __commonJS({
         compareAsserts,
         poAssertions,
         assertRows,
+        scriptEdits,
+        scriptReplacements,
         blocksByTest,
         fkey,
         carryVerdicts,
