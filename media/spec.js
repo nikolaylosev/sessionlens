@@ -38,6 +38,38 @@
     return spec;
   }
 
+  /* An ID in a section of background ("What is already known", "Context", "Open questions") is no requirement when the
+     specification has a section of requirements that does not name it (0.8.9). In the owner's sessions 27 and 36 the
+     briefs listed the known changes of a platform there, "CH-12. The view uses a removed API", and each was "with no
+     test", high, round after round. Named in the requirements it counts; a specification without such a section is read
+     as before. */
+  // not a feature's name: "Opening the menu", "The context menu", "An unknown country", "Notes"
+  const BACKGROUND =
+    /(?<![\p{L}])(?:известно|контекст|предыстория)(?![\p{L}])|открыт\S*\s+вопрос|что\s+прочитать|\b(?:(?:already|is|are|we) known|known (?:facts|issues|changes|differences)|background|context(?! menu)|references|open questions?|see also|what to read)\b/iu;
+  function withoutBackground(text, requirements) {
+    const aside = new Set(), // the IDs of lines in a section of background
+      stated = new Set(); // the IDs of lines anywhere else
+    let named = "", // the text of the requirements sections
+      req = 0, // the level of the requirements heading this line is under, or 0
+      back = 0; // the same for a heading of background
+    for (const line of text.split("\n")) {
+      const id = line.match(ID_RE);
+      const h = id ? null : /^\s*(#{1,6})\s+(.*)$/.exec(line);
+      if (h) {
+        const level = h[1].length;
+        if (level <= req) req = 0;
+        if (level <= back) back = 0;
+        if (!req && !back && BACKGROUND.test(h[2])) back = level;
+        else if (!req && !back && REQ_HEAD.test(h[2])) req = level;
+      } else if (req) named += line + "\n";
+      if (id) (back ? aside : stated).add(id[1] || id[2]);
+    }
+    if (!named.trim()) return requirements;
+    const isAside = (r) => !r.auto && aside.has(r.id) && !stated.has(r.id) && !namesRequirement(r.id, named);
+    const left = requirements.filter((r) => !isAside(r));
+    // none is left: they stay as lines whose coverage is not checked, not as a missing specification
+    return left.length ? left : requirements.map((r) => ({ ...r, auto: true }));
+  }
   function parse(text) {
     const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
     if (!text || !text.trim()) return spec;
@@ -97,6 +129,7 @@
               .filter((l) => l.length > 3 && !/^#/.test(l));
       source.forEach((t, i) => spec.requirements.push({ id: "R" + (i + 1), text: t.slice(0, 200), auto: true }));
     }
+    spec.requirements = withoutBackground(text, spec.requirements);
     return spec;
   }
 

@@ -10,6 +10,9 @@
 - **Reading code the task points at is no peeking.** `peeked_at_src_before_plan` leaves out the files and folders that your messages,
   the specification, or a document you named speak of. A line that forbids it (“Do not read `src/cart.ts`”) does not count. What
   is left is one finding per session, at the first such read, with the number of the others; it was one per file.
+- **An ID in the background of a specification is no requirement.** A brief with “What is already known”, “Context” or “Open
+  questions” often lists IDs there (`CH-12. The view uses a removed API`), and each was a requirement “with no test”, high. When
+  the specification has a section of requirements, such an ID counts only if that section names it.
 
 ## 0.8.8
 
