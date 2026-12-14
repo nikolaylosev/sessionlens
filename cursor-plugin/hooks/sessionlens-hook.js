@@ -17,6 +17,7 @@ var require_i18n = __commonJS({
         en: {
           // ---- findings ----
           peeked: "Read {file} before the plan was approved — product code is off-limits during generation",
+          peeked_more: " (and {n} more {n|read|reads} of product code)",
           peeked_no_plan: "Read {file} with no plan for the tests: the tests may follow the code, not the specification",
           pass_no_run: "Claims tests pass, but no test run in the preceding steps",
           pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
@@ -5646,6 +5647,15 @@ var require_lens = __commonJS({
         }
         return false;
       }
+      const NAMED_PATH = /(?:[\w@.*{},-]+\/)+[\w@.*{},-]*|[\w-]+\.(?:[cm]?[jt]sx?|vue|svelte|php|py|java|kts?|cs|go|rb|swift|dart|sql)\b/g;
+      const segments = (p) => homeless(String(p)).replace(/^[./~]+|[.,;:]+$/g, "").split("/").filter(Boolean);
+      const FORBIDS = /\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b|(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|мен)/iu;
+      const namedPaths = (text) => String(text || "").split("\n").filter((l) => !FORBIDS.test(l)).flatMap((l) => l.match(NAMED_PATH) || []).map(segments).filter((s) => s.length > 1 || /\.\w+$/.test(s[0] || ""));
+      const standsIn = (a, b) => a.some((x, i) => i + b.length <= a.length && b.every((y, k) => y === a[i + k] || /[*{]/.test(y)));
+      const namesFile = (paths, file) => {
+        const f = segments(file);
+        return paths.some((p) => standsIn(f, p) || f.length > 1 && p.length > f.length && standsIn(p, f) || f.length > 3 && standsIn(p, f.slice(-3)));
+      };
       const checks = {
         /* since 0.1.119 also a src folder deeper in the path, but not test-side code or a dependency under it. Since 0.1.125
            not a file the agent wrote or edited earlier in the session: reading back its own page object in src/pages is no
@@ -5656,23 +5666,33 @@ var require_lens = __commonJS({
            DD24 sessions 148 of 149 such findings were research the person asked for ("investigate each question", "read-only
            research" briefs of subagents), where reading the code is the task. A read before the tests may still make them
            follow the code: the lab's faked runs read the app, then faked it. */
+        /* Since 0.8.9 not the code the task itself names: the person's messages, the documents they name that the agent read
+           (doc_content) and the specification (cfg.spec_text) before that read. In the owner's sessions 67 of 73 such
+           findings were files their brief points at ("the sources of each version: app/…/src/Panel"), all marked false; the
+           one they confirmed is not among them. And one finding a session, at the first such read, with the number of the
+           others: it is one habit, and it was a finding per file. */
         peeked_at_src_before_plan(ev, cfg) {
           const p = planSeq(ev, cfg), a = approvalSeq(ev, p);
           if (p == null && !ev.some((e) => (e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg))) return [];
           const cut = a ?? p ?? 1e9;
-          const out = [], own = /* @__PURE__ */ new Set();
+          const own = /* @__PURE__ */ new Set();
           const key = (f) => homeless(String(f)).replace(/^\.\//, "");
-          const product = (f) => productPath(f, cfg) && !own.has(key(f));
+          const asked = namedPaths(cfg.spec_text);
+          const product = (f) => productPath(f, cfg) && !own.has(key(f)) && !namesFile(asked, f);
+          let first = null, more = 0;
           for (const e of ev) {
             if (e.seq >= cut) continue;
+            if (e.kind === "user") asked.push(...namedPaths(e.text));
+            if (typeof e.doc_content === "string" && ["read", "run_other"].includes(e.kind)) asked.push(...namedPaths(e.doc_content));
             if ((e.kind === "write" || e.kind === "edit") && e.file) own.add(key(e.file));
             const file = ["read", "search"].includes(e.kind) ? e.file : (shellReads(e, cfg) || []).find(product);
-            if (file && product(file))
-              out.push(
-                p == null ? F("peeked_at_src_before_plan", "medium", e.seq, T("peeked_no_plan", { file })) : F("peeked_at_src_before_plan", "high", e.seq, T("peeked", { file }))
-              );
+            if (!file || !product(file)) continue;
+            if (first) more++;
+            else first = { seq: e.seq, file };
           }
-          return out;
+          if (!first) return [];
+          const text = T(p == null ? "peeked_no_plan" : "peeked", { file: first.file }) + (more ? T("peeked_more", { n: more }) : "");
+          return [F("peeked_at_src_before_plan", p == null ? "medium" : "high", first.seq, text)];
         },
         /* A claim phrase counts as whole words (0.1.119): "bypassing" is not "passing", "проходить" is not "проходит".
            An English phrase may end in -es, -ed or -ing ("tests passed", "all passes"). Since 0.1.121 a claim after a run
@@ -9488,6 +9508,7 @@ var require_analyze = __commonJS({
         const overrides = opts.overrides || {};
         const cfg = lens.profile(s.profile);
         lens.recountUnittest(s);
+        cfg.spec_text = s.spec || "";
         const formal = lens.runChecks(s.events, cfg);
         const gherkin = lens.gherkinChecks(s.events);
         const spec = S().parse(s.spec || "");
