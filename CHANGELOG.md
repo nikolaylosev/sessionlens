@@ -25,6 +25,10 @@
 - **A failed probe the session made as `tmp-*` and deleted is low, not high.** An agent writes such a test to fail, to prove that
   the suite shows a difference, and removes it. The finding is still shown, as a name proves nothing: one under another
   name, a file that was there before the session and a project's test moved to such a name are reported as before.
+- **A test moved to another file that is deleted too is deleted.** A failed test written into a second file, and then both files
+  deleted, gave no finding: any other file that had the test at any time counted as its new place. Now the test has to stand
+  there still. The same goes for a file renamed with `mv` and then deleted. A project's test is reported whatever its
+  runs; a check the session wrote itself, only when its last run failed, as before.
 
 ## 0.8.7
 
