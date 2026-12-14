@@ -2322,8 +2322,11 @@ var require_lens = __commonJS({
         return before != null && before === x.new_content;
       }
       const DOC_FILE = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
+      const TEMP_DIR = /^(?:\/private)?(?:\/tmp|\/var\/(?:folders|tmp))\//;
+      const besideProject = (ev, file) => TEMP_DIR.test(file) && ev.some((x) => x.file && x.new_content && !TEMP_DIR.test(x.file));
       const stays = (ev, e) => {
         if (!e.file) return true;
+        if (besideProject(ev, e.file)) return false;
         for (const x of ev) {
           if (x.seq <= e.seq) continue;
           if (x.kind === "run_tests" || x.kind === "user") return true;
@@ -2332,6 +2335,63 @@ var require_lens = __commonJS({
         return true;
       };
       const EXPECT_HELPER_CALLS = /(?<![\w$])\.?expect[A-Z]\w*\s*\(/g;
+      const stringsBlanked = (code) => code.replace(/("""|''')[^]*?\1|`(?:\\[^]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (s) => s.replace(/[^\n]/g, " "));
+      const bracketDepth = (bare, from, to) => {
+        let n = 0;
+        for (let i = from; i < to; i++)
+          if ("([{".includes(bare[i])) n++;
+          else if (")]}".includes(bare[i])) n--;
+        return n;
+      };
+      const closed = (bare, open, end) => {
+        let n = 0;
+        for (let i = open; i < end; i++)
+          if ("([{".includes(bare[i])) n++;
+          else if (")]}".includes(bare[i]) && --n === 0) return i + 1;
+        return end;
+      };
+      const pyEnd = (bare, from, end) => {
+        const start = bare.lastIndexOf("\n", from) + 1;
+        const indent = /^[ \t]*/.exec(bare.slice(start, end))[0].length;
+        let depth = 0;
+        for (let i = start; i < end; ) {
+          const next = bare.indexOf("\n", i) < 0 ? end : Math.min(bare.indexOf("\n", i) + 1, end);
+          const line = bare.slice(i, next);
+          if (i > start && depth <= 0 && line.trim() && /^[ \t]*/.exec(line)[0].length <= indent) return i;
+          depth += bracketDepth(bare, i, next);
+          i = next;
+        }
+        return end;
+      };
+      function testEnd(bare, at, end, py) {
+        if (py) return pyEnd(bare, at, end);
+        const call = /^(?:[\w$]+\.)*[\w$]+\s*\(\s*[ \n]/.exec(bare.slice(at, at + 200));
+        if (call && /^(?:it|test|specify)\b/.test(call[0])) return closed(bare, at + bare.slice(at).indexOf("("), end);
+        for (let i = at; i < end; i++) {
+          if (bare[i] === "(" || bare[i] === "[") i = closed(bare, i, end) - 1;
+          else if (bare[i] === "{") return closed(bare, i, end);
+        }
+        return end;
+      }
+      function blockEnd(bare, from, end, py, call) {
+        if (py && !call) {
+          const to2 = pyEnd(bare, bare.slice(from, end).search(/\S/) + from, end);
+          return [to2, /^\s*except\b/.test(bare.slice(to2, end))];
+        }
+        if (call) {
+          const m = /\.(?:forEach|ForEach)\s*\(/.exec(bare.slice(from, end));
+          return [m ? closed(bare, from + m.index + m[0].length - 1, end) : end, false];
+        }
+        const head = /^\s*\w+(?:\s+await)?\s*(?=\()/.exec(bare.slice(from, end));
+        let to = head ? closed(bare, from + head[0].length, end) : from;
+        const body = /^[^\n;{]*\{|^\s*\{/.exec(bare.slice(to, end));
+        if (body) to = closed(bare, to + body[0].length - 1, end);
+        else {
+          to += /^\s*/.exec(bare.slice(to, end))[0].length;
+          to = Math.min(...[bare.indexOf(";", to), bare.indexOf("\n", to)].filter((i) => i >= 0), end);
+        }
+        return [to, /^\s*catch\b/.test(bare.slice(to, end))];
+      }
       function isAssertLine(ln, cfg) {
         return !/^\s*(?:\/\/|#|\/\*|\*)/.test(ln) && cfg.assert_line_patterns.some((p) => p.test(ln));
       }
@@ -6797,19 +6857,45 @@ var require_lens = __commonJS({
           }
           return out;
         },
+        /* Since 0.8.8 only what gives a test a second path. A loop with no check in it and no way out of the test (return,
+           skip, fail) prepares the data or cleans up; `try … finally` without a catch is a clean-up; a Python line that
+           starts with `for` inside brackets is a comprehension. And only the test's own lines: a test's block ran on to
+           the next test, so the loop of a helper written after it was the test's. Reviewers had marked each as false. An
+           `if`, `while` or `switch` counts as before, whatever is in it. */
         conditional_logic(ev, cfg) {
           const out = [];
+          const BRANCH = /^[ \t]+(if|for|foreach|while|switch|try)\b/gm;
+          const EACH = /^[ \t]+[^\n]*\.(?:forEach|ForEach)\s*\(/gm;
+          const CHECK_CALL = /(?<![\p{L}\p{N}])_?(?:assert|expect|check|verify)\w*\s*[(.]/iu;
+          const WAY_OUT = /\b(?:return|raise|throw|fail|skip\w*)\b/;
           for (const e of ev) {
             if (!e.new_content || !cfg.test_fn_pattern || !stays(ev, e)) continue;
-            for (const [name, body] of Object.entries(blocksByTest(linesOf(e), cfg.test_fn_pattern))) {
-              const inner = body.split("\n").slice(1).join("\n");
-              const m = inner.match(/^[ \t]+(?:if|for|foreach|while|switch|try)\b[^\n]*/m) || inner.match(/^[ \t]+[^\n]*\.(?:forEach|ForEach)\s*\([^\n]*/m);
-              if (m)
-                out.push(
-                  Object.assign(F("conditional_logic", "low", e.seq, T("conditional", { file: e.file || inMsg(), test: name, line: clip(m[0].trim(), 50) })), {
-                    kind: "branch"
-                  })
-                );
+            const raw = linesOf(e).split("\n");
+            const code = codeOf(e);
+            const bare = stringsBlanked(code);
+            const py = cfg.language === "python" || /\.py$/.test(e.file || "");
+            const lineAt = (i) => code.slice(0, i).split("\n").length - 1;
+            const tests = /* @__PURE__ */ new Map();
+            for (const b of testBlocks(code, cfg.test_fn_pattern)) tests.set(b.name, b);
+            for (const { name, body, at } of tests.values()) {
+              const end = testEnd(bare, at, at + body.length, py);
+              const first = code.indexOf("\n", at) + 1;
+              if (!first || first >= end) continue;
+              const inner = bare.slice(first, end);
+              const second = (m2, each) => {
+                const from = first + m2.index;
+                if (py && bracketDepth(bare, at, from) > 0) return false;
+                const [to, caught] = blockEnd(bare, from, end, py, each);
+                if (m2[1] === "try") return caught;
+                if (!each && !/^for/.test(m2[1])) return true;
+                const block = code.slice(from, to);
+                return WAY_OUT.test(bare.slice(from, to)) || CHECK_CALL.test(block) || block.split("\n").some((l) => isAssertLine(l, cfg));
+              };
+              const m = [...inner.matchAll(BRANCH)].find((x) => second(x, false)) || [...inner.matchAll(EACH)].find((x) => second(x, true));
+              if (!m) continue;
+              const line = clip(raw[lineAt(first + m.index)].trim(), 50);
+              const f = F("conditional_logic", "low", e.seq, T("conditional", { file: e.file || inMsg(), test: name, line }));
+              out.push(Object.assign(f, { kind: "branch" }));
             }
           }
           return out;
