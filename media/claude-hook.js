@@ -7274,7 +7274,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.8";
+      const ANALYSIS_VERSION = "0.8.9";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -7962,7 +7962,8 @@ var require_spec = __commonJS({
         });
         if (x === "typescript") {
           const groups = describes(code);
-          for (const t of out) for (const g of groups) if (t.at > g.from && t.at < g.to) t.header += " " + g.text;
+          for (const t of out)
+            for (const g of groups) if (t.at > g.from && t.at < g.to) [t.header, t.within] = [t.header + " " + g.text, (t.within || "") + " " + g.text];
         }
         return out;
       }
@@ -8041,6 +8042,16 @@ var require_spec = __commonJS({
             for (const rx of RESULT_LINES) for (const m of e.text.matchAll(rx)) out.add(m.slice(1).filter(Boolean).join(" "));
         return [...out];
       }
+      const FAMILY = new RegExp(KEY, "g");
+      const familyOf = (id) => id.replace(/\d+$/, "").toUpperCase();
+      const UNIT_FILE = /(?:^|\/)units?(?:[-_]tests?)?\/|\.unit\.(?:spec|test)\.[cm]?[jt]sx?$/i;
+      function elsewhereNamed(spec, t) {
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        const ids = (t.name + " " + (t.within || "")).match(FAMILY) || [];
+        const own = new Set(spec.requirements.filter((r) => !r.auto).map((r) => familyOf(r.id)));
+        const named = ids.filter((id) => lens.guessTask(id) || /[a-z]/.test(id));
+        return named.length > 0 && named.every((id) => !own.has(familyOf(id)) || namesKey(id, spec.raw));
+      }
       const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
       function coverage(spec, events, language) {
         const byFile = {};
@@ -8063,6 +8074,9 @@ var require_spec = __commonJS({
         const covered = {};
         ids.forEach((id) => covered[id] = []);
         const unlinked = [];
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        const gone = new Set(lens.filesAtEnd(events).flatMap((f) => f.gone ? [f.file] : []));
+        const passing = (file) => gone.has(file) || /^tmp-/i.test(file.split("/").pop() || "");
         const seeds = spec.seeds || [];
         const idsOf = (t) => {
           const named = refs(t.header);
@@ -8072,8 +8086,12 @@ var require_spec = __commonJS({
         };
         for (const t of all) {
           const r = idsOf(t);
-          if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
+          if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file) && !passing(t.file) && !elsewhereNamed(spec, t)) unlinked.push(t);
           r.forEach((id) => covered[id].push(t.name));
+        }
+        const linkedFiles = new Set(all.filter((t) => idsOf(t).length || elsewhereNamed(spec, t)).map((t) => t.file));
+        if ([...linkedFiles].some((f) => !UNIT_FILE.test(f))) {
+          for (let i = unlinked.length - 1; i >= 0; i--) if (UNIT_FILE.test(unlinked[i].file) && !linkedFiles.has(unlinked[i].file)) unlinked.splice(i, 1);
         }
         const others = {};
         for (const e of events) if (typeof e.other_tests === "string" && e.file) others[e.file] = e.other_tests;

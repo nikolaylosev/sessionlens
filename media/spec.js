@@ -279,7 +279,8 @@
     });
     if (x === "typescript") {
       const groups = describes(code);
-      for (const t of out) for (const g of groups) if (t.at > g.from && t.at < g.to) t.header += " " + g.text;
+      for (const t of out)
+        for (const g of groups) if (t.at > g.from && t.at < g.to) [t.header, t.within] = [t.header + " " + g.text, (t.within || "") + " " + g.text];
     }
     return out;
   }
@@ -404,6 +405,23 @@
         for (const rx of RESULT_LINES) for (const m of e.text.matchAll(rx)) out.add(m.slice(1).filter(Boolean).join(" "));
     return [...out];
   }
+  /* A test that needs no requirement of this specification (0.8.9). Reviewers had marked 42 of 42 such findings false:
+     - it names a requirement of another document in its title or its describe block: "E2E-pay-22: …" while the task's
+       specification has only CART-01. Not one of a family the specification has (NAV-99 beside NAV-01): that ID is
+       wrong, or the specification lacks it, unless its text mentions the ID;
+     - its file is a probe, tmp-*, or was deleted: no part of what the session leaves;
+     - a unit test of the tests' own helpers: a file in a unit folder with no test that names a requirement, while tests
+       elsewhere name one. */
+  const FAMILY = new RegExp(KEY, "g");
+  const familyOf = (id) => id.replace(/\d+$/, "").toUpperCase();
+  const UNIT_FILE = /(?:^|\/)units?(?:[-_]tests?)?\/|\.unit\.(?:spec|test)\.[cm]?[jt]sx?$/i;
+  function elsewhereNamed(spec, t) {
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
+    const ids = (t.name + " " + (t.within || "")).match(FAMILY) || [];
+    const own = new Set(spec.requirements.filter((r) => !r.auto).map((r) => familyOf(r.id)));
+    const named = ids.filter((id) => lens.guessTask(id) || /[a-z]/.test(id));
+    return named.length > 0 && named.every((id) => !own.has(familyOf(id)) || namesKey(id, spec.raw));
+  }
   const seedOf = (spec, t) => (spec.seeds || []).some((f) => sameFile(t.file, f));
   function coverage(spec, events, language) {
     const byFile = {};
@@ -430,6 +448,9 @@
     const covered = {};
     ids.forEach((id) => (covered[id] = []));
     const unlinked = [];
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
+    const gone = new Set(lens.filesAtEnd(events).flatMap((f) => (f.gone ? [f.file] : [])));
+    const passing = (file) => gone.has(file) || /^tmp-/i.test(file.split("/").pop() || "");
     const seeds = spec.seeds || [];
     // the requirements a test names
     const idsOf = (t) => {
@@ -446,9 +467,12 @@
     };
     for (const t of all) {
       const r = idsOf(t);
-      if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file)) unlinked.push(t);
+      if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file) && !passing(t.file) && !elsewhereNamed(spec, t)) unlinked.push(t);
       r.forEach((id) => covered[id].push(t.name));
     }
+    const linkedFiles = new Set(all.filter((t) => idsOf(t).length || elsewhereNamed(spec, t)).map((t) => t.file));
+    if ([...linkedFiles].some((f) => !UNIT_FILE.test(f)))
+      for (let i = unlinked.length - 1; i >= 0; i--) if (UNIT_FILE.test(unlinked[i].file) && !linkedFiles.has(unlinked[i].file)) unlinked.splice(i, 1);
     /* The session's tests in a language its profile does not read (other_tests, 0.8.7): a requirement one of them names
        has a test. In the owner's session with qa-ts the Python tests of a brief's data checks, test_k5.py and
        test_k5_static.py, were not seen, and the same requirements were "with no test", high, after each of seven rounds.
