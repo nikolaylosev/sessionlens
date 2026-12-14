@@ -917,7 +917,7 @@ column), kept by hand: no test compares them, so a new check adds its row here t
 | focused_test | code | high | regex (lens.js) + engines (ESLint Playwright), an engine replaces the kinds it finds itself (§6.3) |
 | debug_leftover | code | medium | regex (lens.js) + engines (ESLint Playwright, ESLint Cypress, Ruff: T100, T201, T203; since 0.1.151 T201 and T203 only in a test file, `test_*.py`, `*_test.py`, `conftest.py`, lint.js `OUTPUT_RULES`), an engine replaces the kinds it finds itself (§6.3) |
 | cypress_async_test | code | medium | ESLint Cypress (async `it`, titled `before`/`beforeEach`) + regex in qa-cypress (other hooks), both kept (§6.3) |
-| test_deleted | code | high | regex (lens.js) |
+| test_deleted | code | high after a red run, else medium; since 0.8.8 low for a file the session made as `tmp-*`, run red and deleted (`probeAt`: not one moved there from another name) | regex (lens.js) |
 | hardcoded_secret | code | high | regex (lens.js) |
 | hardcoded_base_url | code | medium | regex (lens.js) |
 | test_shadowed | code | high | engine only: Ruff F811 on a `test_…` name (Python, 0.1.129) |

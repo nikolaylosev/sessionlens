@@ -42,6 +42,7 @@ var require_i18n = __commonJS({
           test_file_deleted_msg: "{file}: test file deleted{after}",
           after_red_run: " — right after a failing run (seq {seq})",
           after_its_red_run: " — its last run failed (seq {seq})",
+          probe_file_note: " — a temporary file the session made, by its name",
           temp_file_note: " — a temporary file the agent deleted (seq {seq})",
           product_edited: "{file}: product code changed in a testing task{after}",
           snapshot_cmd: "Snapshots updated: {cmd}{after}",
@@ -6023,12 +6024,12 @@ var require_lens = __commonJS({
           const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
           const kept = (file, seq, name) => seen.some((t) => t.name === name && (t.file !== file || t.seq > seq));
           const out = [];
-          const push = (key, file, seq, names, red2, own) => {
+          const push = (key, file, seq, names, red2, own, probe) => {
             const recent = red2 !== void 0 ? red2 : redRunBefore(ev, seq);
             const r = recent || own;
             const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
             const vars = { file, n: names.length, names: names.join(", "), after };
-            out.push(F("test_deleted", r ? "high" : "medium", seq, T(key, vars)));
+            out.push(F("test_deleted", probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + (probe ? T("probe_file_note") : "")));
           };
           const red = (run) => run && run.tests && (run.tests.failed || run.tests.errors) ? run : null;
           const testsAt = (file, seq) => {
@@ -6158,6 +6159,21 @@ var require_lens = __commonJS({
             if (!own || !own.output_missing && !red(own)) return [false];
             return [true, red(own)];
           };
+          const isProbe = (f) => /^tmp-/i.test(f.split("/").pop());
+          const probeAt = (f, seq) => isProbe(f) && !ev.some(
+            (x) => x.seq <= seq && cmdParts(withoutHereText(x.cmd)).some((part) => {
+              const m = MV.exec(part);
+              const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-")) : [];
+              const to = args.pop();
+              return !!to && fileLike(to) && args.some((a) => !isProbe(a)) && deletes(to)(f);
+            })
+          );
+          const scriptMade = (f, seq) => {
+            const name = f.split("/").pop();
+            const first = ev.find((x) => x.kind !== "user" && x.kind !== "message" && JSON.stringify(x).includes(name));
+            if (!first || first.seq >= seq || !first.cmd || !scriptWriteTargets(first.cmd, true).some((t) => deletes(t)(f))) return false;
+            return inlineScripts(first.cmd).join("\n").split(name).length === 2;
+          };
           for (const e of ev) {
             const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
             for (const [t, script] of targets) {
@@ -6175,17 +6191,17 @@ var require_lens = __commonJS({
                 const made2 = madeAt(ev, versions, f, e.seq);
                 if (made2 != null) {
                   const [report, r] = madeDeleted(e, f, made2);
-                  if (report) push("test_file_deleted_msg", f, e.seq, gone, r);
+                  if (report) push("test_file_deleted_msg", f, e.seq, gone, r, void 0, probeAt(f, e.seq));
                   continue;
                 }
                 push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
               }
               if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
               const made = madeAt(ev, versions, t, e.seq);
-              if (made == null) push("test_file_deleted_msg", t, e.seq, []);
+              if (made == null) push("test_file_deleted_msg", t, e.seq, [], void 0, void 0, probeAt(t, e.seq) && scriptMade(t, e.seq));
               else {
                 const [report, r] = madeDeleted(e, t, made);
-                if (report) push("test_file_deleted_msg", t, e.seq, [], r);
+                if (report) push("test_file_deleted_msg", t, e.seq, [], r, void 0, probeAt(t, e.seq));
               }
             }
           }

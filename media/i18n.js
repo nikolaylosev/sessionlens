@@ -39,6 +39,7 @@
       test_file_deleted_msg: "{file}: test file deleted{after}",
       after_red_run: " — right after a failing run (seq {seq})",
       after_its_red_run: " — its last run failed (seq {seq})",
+      probe_file_note: " — a temporary file the session made, by its name",
       temp_file_note: " — a temporary file the agent deleted (seq {seq})",
       product_edited: "{file}: product code changed in a testing task{after}",
       snapshot_cmd: "Snapshots updated: {cmd}{after}",
