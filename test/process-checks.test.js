@@ -141,12 +141,16 @@ test("fix_after_fail_without_triage, not reported: a new test file after the red
   // still a fix: a test file the run named, one the session saw before (read, a shell read, written), or of a known version
   const MISSING = ["bash", "npx playwright test", "  1 failed\n  1) [chromium] › tests/checkout.spec.ts:1:1 › pay"];
   assert.equal(found([TASK, MISSING, NEXT], check).length, 1, "the failed file");
-  assert.equal(found([TASK, ["read", "tests/checkout.spec.ts"], WRITE, RED, NEXT], check).length, 1, "read before");
-  assert.equal(found([TASK, ["bash", "cat tests/checkout.spec.ts", "x"], WRITE, RED, NEXT], check).length, 1, "a shell read before");
-  assert.equal(found([TASK, NEXT, WRITE, RED, NEXT], check).length, 1, "written before");
+  // (since 0.8.8 only when the output does not name every failed test: else an edit of another test file repairs none)
+  const SOME = ["bash", "npx playwright test", "  1 failed"];
+  assert.equal(found([TASK, ["read", "tests/checkout.spec.ts"], WRITE, SOME, NEXT], check).length, 1, "read before");
+  assert.equal(found([TASK, ["bash", "cat tests/checkout.spec.ts", "x"], WRITE, SOME, NEXT], check).length, 1, "a shell read before");
+  assert.equal(found([TASK, NEXT, WRITE, SOME, NEXT], check).length, 1, "written before");
   assert.equal(found([TASK, WRITE, RED, ["write", SPEC, "test('total', () => {});\n"]], check).length, 1, "the failed file written anew");
   // an edit is of a file that is there, also one the session did not see before
-  assert.equal(found([TASK, WRITE, RED, ["edit", "tests/old.spec.ts", "a", "b"]], check).length, 1, "an edit of an older test");
+  assert.equal(found([TASK, WRITE, SOME, ["edit", "tests/old.spec.ts", "a", "b"]], check).length, 1, "an edit of an older test");
+  assert.deepEqual(found([TASK, ["read", "tests/checkout.spec.ts"], WRITE, RED, NEXT], check), [], "read before, not among the failed");
+  assert.deepEqual(found([TASK, WRITE, RED, ["edit", "tests/old.spec.ts", "a", "b"]], check), [], "an older test, not among the failed");
 });
 
 /* Since 0.1.139 putting a file back as it was before the agent's last change of it, made before the red run, is no fix:
