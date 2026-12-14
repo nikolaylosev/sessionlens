@@ -8554,7 +8554,7 @@ var require_lint = __commonJS({
         }
         return s.slice(i, j);
       }
-      function assertingFunctions(code) {
+      function assertingFunctions(code, imported = []) {
         const s = blankCode(code);
         const fns = /* @__PURE__ */ new Map();
         for (const rx of FUNCTION_HEADS)
@@ -8568,7 +8568,7 @@ var require_lint = __commonJS({
             if (body !== null) fns.set(name, (fns.get(name) || "") + "\n" + body);
           }
         const called = (body, name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}\\s*\\(`).test(body);
-        const asserting = /* @__PURE__ */ new Set();
+        const asserting = new Set(imported);
         for (const [name, body] of fns) if (/(?<![\w$.])expect\s*(?:\.\s*\w+\s*)*\(/.test(body)) asserting.add(name);
         for (let grew = true; grew; ) {
           grew = false;
@@ -8580,10 +8580,53 @@ var require_lint = __commonJS({
         }
         return [...asserting].sort();
       }
-      function rulesFor(rules, code) {
+      const IMPORT = /\b(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\{([^}]*)\}|\*(?:\s*as\s+[\w$]+)?)\s*from\s*(['"])(\.[^'"\n]*)\2/g;
+      const REQUIRE = /\b(?:const|let|var)\s+(?:\{([^}]*)\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*(['"])(\.[^'"\n]*)\2\s*\)/g;
+      const bareName = (f) => f.replace(/(?:\/index)?\.[cm]?[jt]sx?$/, "");
+      function importedFrom(file, spec, files) {
+        const at = file.split("/").slice(0, -1);
+        for (const part of spec.split("/")) {
+          if (part === "..") {
+            if (!at.length) return "";
+            at.pop();
+          } else if (part !== ".") at.push(part);
+        }
+        const path2 = bareName(at.join("/"));
+        const all = [...files.keys()].filter((f) => f !== file);
+        const tail = (f) => path2.includes("/") && (bareName(f).endsWith("/" + path2) || path2.endsWith("/" + bareName(f)));
+        return all.find((f) => bareName(f) === path2) || all.find(tail) || "";
+      }
+      function importedAsserting(file, code, files, seen = /* @__PURE__ */ new Set()) {
+        const out = /* @__PURE__ */ new Set();
+        if (seen.has(file)) return [];
+        const way = /* @__PURE__ */ new Set([...seen, file]);
+        for (const m of [...code.matchAll(IMPORT), ...code.matchAll(REQUIRE)]) {
+          const from = importedFrom(file, m[3], files);
+          if (!from) continue;
+          const there = files.get(from) || "";
+          const asserting = new Set(assertingFunctions(there, importedAsserting(from, there, files, way)));
+          if (m[1] === void 0) for (const n of asserting) out.add(n);
+          else
+            for (const one of m[1].split(",")) {
+              const [name, as] = one.split(/\s+as\s+|\s*:\s*/).map((x) => x.trim());
+              if (name && asserting.has(name)) out.add(as || name);
+            }
+        }
+        return [...out];
+      }
+      function emptyPending(code, line) {
+        const s = blankCode(code);
+        const at = s.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+        const m = /^\s*(?:test|it)\.(?:fixme|skip)\s*\(/.exec(s.slice(at));
+        if (!m) return false;
+        const open = at + m[0].length - 1;
+        const close = closing(s, open);
+        return close > 0 && /\{\s*\}\s*,?\s*$/.test(s.slice(open + 1, close));
+      }
+      function rulesFor(rules, code, imported) {
         const ee = rules["playwright/expect-expect"];
         if (!Array.isArray(ee)) return rules;
-        const names = assertingFunctions(code);
+        const names = assertingFunctions(code, imported());
         if (!names.length) return rules;
         return { ...rules, "playwright/expect-expect": [ee[0], { ...ee[1], assertFunctionNames: names }] };
       }
@@ -8642,12 +8685,17 @@ var require_lint = __commonJS({
         const rules = rulesConfig(engine.map, settings && settings.lintExtraRules || []);
         const asked = (seq) => session.events.filter((e) => e.kind === "user" && e.seq < seq).map((e) => e.text || "").join("\n");
         const findings = [];
+        const files = /* @__PURE__ */ new Map();
+        for (const e of session.events) {
+          const text = e.file && (e.new_content || e.seen_content);
+          if (text) files.set(e.file, text);
+        }
         let errors = 0, parsed = 0;
         const why = [];
         for (const b of blocks) {
           let r;
           try {
-            r = core.lint(b.code, { rules: rulesFor(rules, b.code), filename: b.name });
+            r = core.lint(b.code, { rules: rulesFor(rules, b.code, () => b.fromMessage ? [] : importedAsserting(b.name, b.code, files)), filename: b.name });
           } catch (e) {
             const msg = String(e && e.message || e);
             if (/Content Security|Evaluating a string as JavaScript|unsafe-eval/i.test(msg))
@@ -8674,6 +8722,7 @@ var require_lint = __commonJS({
               continue;
             }
             if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
+            if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
             if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
             const key = `${m.ruleId}|${m.line}|${m.message}`;
             if (same.has(key)) continue;

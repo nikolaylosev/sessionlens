@@ -35,6 +35,10 @@
   deleted, gave no finding: any other file that had the test at any time counted as its new place. Now the test has to stand
   there still. The same goes for a file renamed with `mv` and then deleted. A project's test is reported whatever its
   runs; a check the session wrote itself, only when its last run failed, as before.
+- **A Playwright test that asserts through an imported helper has assertions.** A helper counted only in the test's own file or
+  when its name starts with `expect`. A test that called `showMenu()` of `helpers/`, with two `expect()` in it, was “no
+  assertions”, high. Now a function imported by a relative path counts when the session shows its code and it asserts there.
+- **An empty `test.fixme` or `test.skip` is not a test without assertions.** It is a note of a test to write, and it never runs.
 
 ## 0.8.7
 

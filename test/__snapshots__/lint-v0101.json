@@ -1,7 +1,7 @@
 {
  "qa-ts": {
   "ran": true,
-  "note": "ESLint: 7 findings in 1 block",
+  "note": "ESLint: 6 findings in 1 block",
   "findings": [
    {
     "check": "sleep_or_skip_added",
@@ -37,13 +37,6 @@
     "rule": "playwright/no-nth-methods",
     "line": 6,
     "message": "e2e/cart.spec.ts:6 — Unexpected use of nth() [playwright/no-nth-methods]"
-   },
-   {
-    "check": "no_assertion_after_action",
-    "severity": "high",
-    "rule": "playwright/expect-expect",
-    "line": 9,
-    "message": "e2e/cart.spec.ts:9 — Test has no assertions [playwright/expect-expect]"
    },
    {
     "check": "sleep_or_skip_added",
