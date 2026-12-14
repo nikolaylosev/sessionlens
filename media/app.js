@@ -13,7 +13,6 @@
   var T;
   var LABEL;
   var SEV;
-  var VLABEL;
   var VCOL;
   var hostTheme;
   var store;
@@ -34,8 +33,6 @@
     srcLabel = (src) => SRC_KEYS[src || "formal"] ? T(SRC_KEYS[src || "formal"]) : String(src);
     LABEL = new Proxy({}, { get: (_, k) => T(k) });
     SEV = new Proxy({}, { get: (_, k) => T("sev_" + /** @type {string} */
-    k) });
-    VLABEL = new Proxy({}, { get: (_, k) => T("verdict_" + /** @type {string} */
     k) });
     VCOL = { red: "var(--red)", yellow: "var(--amber)", green: "var(--green)" };
     hostTheme = () => document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast") ? "dark" : "light";
@@ -319,7 +316,7 @@
       const md = [
         T("md_title", { t: r.task || r.session }),
         ``,
-        T("md_verdict", { v: VLABEL[r.verdict], p: r.profile, r: m.reads, e: m.edits, re: m.readEdit ?? "—", runs: m.runs, g: m.editsToGreen ?? "—" }),
+        T("md_verdict", { v: LensReport.verdictLabel(r), p: r.profile, r: m.reads, e: m.edits, re: m.readEdit ?? "—", runs: m.runs, g: m.editsToGreen ?? "—" }),
         // the session's tokens, when its transcript had them (0.1.130)
         ...s.usage ? [
           T("md_tokens", {
@@ -2453,9 +2450,9 @@ ${en.raw}`).join("\n\n\n");
     if (!s) return;
     const v = Lens.verdict(s.findings), m = s.metrics || Lens.metrics(s.events, Lens.profile(s.profile));
     const runs = s.events.filter((e) => e.kind === "run_tests" && e.tests), last = runs[runs.length - 1];
-    $("#hdr").style.setProperty("--v", VCOL[v]);
+    $("#hdr").style.setProperty("--v", LensReport.checked(s) ? VCOL[v] : "var(--muted)");
     const unv = !Lens.isValidated(s.profile, profileVerdicts(s.profile));
-    $("#hdr").innerHTML = `<h1>${esc(Lens.displayName(s))}<span class="badge">${esc(VLABEL[v])}</span></h1><div class="m">${esc(Lens.otherName(s))} · <span class="pi-hdr" title="${esc(profileSummary(Lens.profileInfo(s.profile, piDeps(s.profile))))}">${esc(s.profile)}</span> · ${esc(T("events", { n: s.events.length }))} · ${T("hdr_result")}: ${last ? esc(T("passed_failed", { p: last.tests.passed, f: last.tests.failed })) : T("no_runs")}</div>${unv ? `<span class="warn">${esc(T("unverified", { p: s.profile, n: Lens.UNVERIFIED_MIN }))}</span>` : ""}`;
+    $("#hdr").innerHTML = `<h1>${esc(Lens.displayName(s))}<span class="badge">${esc(LensReport.verdictLabel({ verdict: v, checked: LensReport.checked(s) }))}</span></h1><div class="m">${esc(Lens.otherName(s))} · <span class="pi-hdr" title="${esc(profileSummary(Lens.profileInfo(s.profile, piDeps(s.profile))))}">${esc(s.profile)}</span> · ${esc(T("events", { n: s.events.length }))} · ${T("hdr_result")}: ${last ? esc(T("passed_failed", { p: last.tests.passed, f: last.tests.failed })) : T("no_runs")}</div>${unv ? `<span class="warn">${esc(T("unverified", { p: s.profile, n: Lens.UNVERIFIED_MIN }))}</span>` : ""}`;
     $("#metrics").innerHTML = [
       `${T("m_reads")} <b>${esc(m.reads)}</b>`,
       `${T("m_edits")} <b>${esc(m.edits)}</b>`,

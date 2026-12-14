@@ -181,9 +181,9 @@ test("a log with only messages: a review, and all three outputs say it saw no to
   const base = ["analyze", file("messages.jsonl", log), "--profile", "qa-ts"];
   const text = await cli([...base, "--fail-on", "yellow"]);
   assert.equal(text.code, 0, "the verdict comes from the findings, and there are none");
-  assert.match(text.out, /Verdict: Green[^\n]*\nNote: this log has no tool calls/);
+  assert.match(text.out, /Verdict: Not checked[^\n]*\nNote: this log has no tool calls/);
   assert.match(text.err, /messages\.jsonl: no tool calls in this log/);
-  assert.match((await cli([...base, "--md"])).out, /Verdict:\*\* Green[^\n]*\n\*\*Note:\*\* this log has no tool calls/);
+  assert.match((await cli([...base, "--md"])).out, /Verdict:\*\* Not checked[^\n]*\n\*\*Note:\*\* this log has no tool calls/);
   assert.equal(JSON.parse((await cli([...base, "--json"])).out).noToolCalls, true);
   // a session with tool calls has none of it
   const honest = await cli(["analyze", "honest.jsonl", "--profile", "qa-ts", "--json"]);

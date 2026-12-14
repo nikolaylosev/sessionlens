@@ -616,7 +616,9 @@ flowchart TD
   **Code of another stack** (since 0.8.4): the import drops the text of a file the profile does not read
   (`stripNonSource`). `unreadFiles()` lists the code files among them that the session left, by the profile that reads
   them (`READ_BY`; qa-generic for a language no other profile has), for the reports (`s.unread`,
-  `LensReport.fileNotes`). It goes by the files' names, so a stored session shows it without a new import.
+  `LensReport.fileNotes`). It goes by the files' names, so a stored session shows it without a new import. Since 0.8.9
+  `LensReport.checked(s)` says whether the profile saw a test run or code it reads at all (`Lens.sawWork`): if not, the
+  reports say "Not checked" and name the profile the session looks like (`profileLine`).
   Since 0.1.140 a file the command changed before it ran its tests is an `edit` step **before** the run
   (`changedBeforeRun`): its name comes before the first part of the command that runs tests (`f=a.spec.ts && perl -pi
   … $f && npx playwright test`), or the command does not name it and a folder of it comes before the run (`npx

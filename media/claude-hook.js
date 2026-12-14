@@ -205,6 +205,7 @@ var require_i18n = __commonJS({
           verdict_red: "Red",
           verdict_yellow: "Yellow",
           verdict_green: "Green",
+          verdict_unchecked: "Not checked",
           no_events: "Could not recognise any event. Supported: Claude Code, Codex and Cursor Agent JSONL, a Cursor Agent CLI stream-json log, claude.ai conversations.json, /export, chat text.",
           unread_tools: "This file has tool calls in a format SessionLens does not read, so only the conversation text was found: no files, edits or test runs to review. Import the text anyway?",
           many_convs: "The file has {n} conversations. Part of a name to load only that one (empty — all):",
@@ -495,6 +496,8 @@ var require_i18n = __commonJS({
           guess_run: "the agent ran {x}",
           guess_file: "it wrote {x}",
           guess_manifest: "{x} lists {d}",
+          guess_report: "This session looks like {p}, not {cur}: {why}. Review its log again with that profile.",
+          unchecked: "Nothing was checked: with the profile {p} this session shows no test run and no code the profile reads.",
           guess_cli: "this session looks like {p}, not {cur}: {why}. If it is, run it again with --profile {p}",
           starter_write: "Write to project",
           starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",
@@ -4479,6 +4482,7 @@ var require_lens = __commonJS({
         const order = { manifest: 0, run: 1, file: 2 };
         return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
       }
+      const sawWork = (events, cfg) => (events || []).some((e) => e.kind === "run_tests" || !!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true));
       const MANIFEST_NAMES = [
         "package.json",
         "pyproject.toml",
@@ -7545,6 +7549,7 @@ var require_lens = __commonJS({
         clip,
         transcriptOrigin,
         profileHint,
+        sawWork,
         MANIFEST_NAMES,
         isTestFile,
         usageOf,

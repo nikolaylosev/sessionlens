@@ -124,7 +124,7 @@ test("the line of the reports and Report .json", () => {
   s.profile = "qa-generic";
   LensAnalyze.analyze(s, { settings: { lint: false } });
   assert.ok(!("unread" in s) && !("unreadFiles" in LensReport.json(s)));
-  assert.deepEqual(LensReport.fileNotes(s), []);
+  assert.deepEqual(LensReport.fileNotes(s), [], "qa-generic reads every stack: no other profile is named");
   assert.match(
     LensReport.unreadLine({ profile: "qa-ts", unread: [{ profile: "qa-python", files: ["a.py"] }] }),
     /^1 code file of this session was not .* read it\. To cover it, .*: qa-python for a\.py$/,

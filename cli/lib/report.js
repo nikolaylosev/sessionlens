@@ -80,7 +80,7 @@ function parts(s, opts) {
     r,
     title: r.task || (opts.file ? path.basename(opts.file) : r.session) || "",
     verdict: T("md_verdict", {
-      v: T("verdict_" + r.verdict),
+      v: LensReport.verdictLabel(r),
       p: r.profile,
       r: m.reads,
       e: m.edits,
@@ -240,7 +240,7 @@ function summaryText(sessions, skipped, opts = {}) {
 function summaryMd(sessions, skipped, opts = {}) {
   const { rows, checks, head } = summary(sessions, skipped, opts);
   const out = [`## Sessions: ${esc(opts.folder)}`, "", head, "", "| Verdict | High | Medium | Low | Session |", "|---|---|---|---|---|"];
-  for (const r of rows) out.push(`| ${T("verdict_" + r.verdict)} | ${r.high} | ${r.medium} | ${r.low} | \`${esc(r.file)}\` |`);
+  for (const r of rows) out.push(`| ${LensReport.verdictLabel(r.report)} | ${r.high} | ${r.medium} | ${r.low} | \`${esc(r.file)}\` |`);
   if (checks.length) out.push("", "| Check | Sessions |", "|---|---|", ...checks.map((x) => `| \`${x.check}\` | ${x.sessions} |`));
   if (skipped.length) out.push("", "### Skipped", ...skipped.map((x) => `- ${esc(x.reason)}`));
   out.push("", `_${footer(opts)}_`);

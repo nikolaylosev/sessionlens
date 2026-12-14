@@ -3814,6 +3814,12 @@
     const order = { manifest: 0, run: 1, file: 2 };
     return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
   }
+  /* Whether a profile saw anything to check in a session (0.8.9): a test run it knows, or code it reads, in a file or in a
+     message. Not a session of Python tests under qa-ts, nor research: "green, no findings" of such a session says nothing
+     of its tests. */
+  const sawWork = (events, cfg) =>
+    (events || []).some((e) => e.kind === "run_tests" || (!!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true)));
+
   // the manifests the host reads in the project's folder (= extension.js), by name or pattern
   const MANIFEST_NAMES = [
     "package.json",
@@ -7954,6 +7960,7 @@
     clip,
     transcriptOrigin,
     profileHint,
+    sawWork,
     MANIFEST_NAMES,
     isTestFile,
     usageOf,

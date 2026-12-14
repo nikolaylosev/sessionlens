@@ -1,7 +1,7 @@
 // @ts-check
 /* SessionLens panel — export of verdicts and the Calibration tab. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
-import { $, SEV, T, VLABEL, devLog, esc, fkey, genId, rulesFileText, rulesTargetLabel, save, srcLabel, state } from "./common.js";
+import { $, SEV, T, devLog, esc, fkey, genId, rulesFileText, rulesTargetLabel, save, srcLabel, state } from "./common.js";
 import {
   calibStatsBySource,
   curS,
@@ -40,7 +40,7 @@ export function initCalibration() {
     const md = [
       T("md_title", { t: r.task || r.session }),
       ``,
-      T("md_verdict", { v: VLABEL[r.verdict], p: r.profile, r: m.reads, e: m.edits, re: m.readEdit ?? "—", runs: m.runs, g: m.editsToGreen ?? "—" }),
+      T("md_verdict", { v: LensReport.verdictLabel(r), p: r.profile, r: m.reads, e: m.edits, re: m.readEdit ?? "—", runs: m.runs, g: m.editsToGreen ?? "—" }),
       // the session's tokens, when its transcript had them (0.1.130)
       ...(s.usage
         ? [

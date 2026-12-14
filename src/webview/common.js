@@ -15,7 +15,6 @@ export let $,
   T,
   LABEL,
   SEV,
-  VLABEL,
   VCOL,
   hostTheme,
   store,
@@ -44,7 +43,6 @@ export function initCommon() {
   srcLabel = (src) => (SRC_KEYS[src || "formal"] ? T(SRC_KEYS[src || "formal"]) : String(src));
   LABEL = new Proxy({}, { get: (_, k) => T(k) });
   SEV = new Proxy({}, { get: (_, k) => T("sev_" + /** @type {string} */ (k)) });
-  VLABEL = new Proxy({}, { get: (_, k) => T("verdict_" + /** @type {string} */ (k)) });
   VCOL = { red: "var(--red)", yellow: "var(--amber)", green: "var(--green)" };
   hostTheme = () => (document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast") ? "dark" : "light");
   applyTheme(hostTheme());
