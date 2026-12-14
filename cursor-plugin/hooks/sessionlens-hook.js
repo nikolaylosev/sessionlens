@@ -6022,7 +6022,18 @@ var require_lens = __commonJS({
           const norm = (b, file) => withoutComments(b, file).split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !/^[})\];,]*$/.test(l)).join("\n");
           const versions = codeVersions(ev, cfg);
           const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
-          const kept = (file, seq, name) => seen.some((t) => t.name === name && (t.file !== file || t.seq > seq));
+          const removals = ev.flatMap((e) => [...deleteTargets(e), ...scriptDeleteTargets(e)].map((t) => ({ seq: e.seq, hit: deletes(t) })));
+          const lostAt = (file, name, seq) => {
+            const own = versions.filter((v) => v.file === file && v.seq <= seq);
+            const has = (v) => seen.some((t) => t.file === file && t.seq === v.seq && t.name === name);
+            const i = own.findLastIndex(has);
+            if (i < 0) return -1;
+            const without = own.slice(i + 1).find((v) => !v.fragment_only || typeof v.part_before === "string" && name in tests(v.part_before));
+            const gone = removals.find((d) => d.seq > own[i].seq && d.seq <= seq && d.hit(file));
+            return Math.min(without ? without.seq : Infinity, gone ? gone.seq : Infinity);
+          };
+          const filesWith = (name, not) => [...new Set(seen.filter((t) => t.name === name && t.file !== not).map((t) => t.file))];
+          const kept = (file, seq, name) => seen.some((t) => t.name === name && t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
           const out = [];
           const push = (key, file, seq, names, red2, own, probe) => {
             const recent = red2 !== void 0 ? red2 : redRunBefore(ev, seq);
@@ -6152,10 +6163,27 @@ var require_lens = __commonJS({
               );
           }
           const testFile = (f) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
-          const madeDeleted = (e, f, made) => {
-            const runs = ev.filter((x) => x.kind === "run_tests" && x.seq > made && x.seq < e.seq && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+          const ranWhile = (f, from, to) => ev.filter((x) => x.kind === "run_tests" && x.seq > from && x.seq < to && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+          const origins = (f, seq, names) => {
+            const out2 = [];
+            for (const name of names) for (const g of filesWith(name, f)) out2.push({ file: g, to: lostAt(g, name, seq) });
+            for (const x of ev)
+              if (x.seq < seq)
+                for (const part of cmdParts(withoutHereText(x.cmd))) {
+                  const m = MV.exec(part);
+                  const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-")) : [];
+                  const to = args.pop();
+                  if (to && fileLike(to) && deletes(to)(f)) {
+                    for (const g of args) if (testFile(g)) out2.push({ file: g, to: x.seq });
+                  }
+                }
+            return out2.filter((o) => !TEMP_DIR.test(o.file)).map((o) => ({ ...o, from: madeAt(ev, versions, o.file, o.to) }));
+          };
+          const madeDeleted = (e, f, made, from) => {
+            const runs = [...from.flatMap((o) => ranWhile(o.file, o.from ?? -1, o.to)), ...ranWhile(f, made, e.seq)].sort((a, b) => a.seq - b.seq);
             if (ranFirst(e, cfg) && ranFile(e, f, cfg)) runs.push(e);
             const own = runs[runs.length - 1];
+            if (from.some((o) => o.from == null)) return [true, own && red(own) || void 0];
             if (!own || !own.output_missing && !red(own)) return [false];
             return [true, red(own)];
           };
@@ -6179,7 +6207,9 @@ var require_lens = __commonJS({
             for (const [t, script] of targets) {
               const hit = deletes(t);
               const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
-              const known = script ? seenBefore.filter((f) => madeAt(ev, versions, f, e.seq) == null) : seenBefore;
+              const namesIn = (f) => Object.keys(tests(versions.filter((v) => v.file === f && v.seq < e.seq).pop().new_content));
+              const ours = (f) => madeAt(ev, versions, f, e.seq) != null && !origins(f, e.seq, namesIn(f)).some((o) => o.from == null);
+              const known = script ? seenBefore.filter((f) => !ours(f)) : seenBefore;
               for (const f of known) {
                 const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
                 const names = Object.keys(tests(lastV.new_content));
@@ -6190,8 +6220,9 @@ var require_lens = __commonJS({
                 const green = greenRun(run);
                 const made2 = madeAt(ev, versions, f, e.seq);
                 if (made2 != null) {
-                  const [report, r] = madeDeleted(e, f, made2);
-                  if (report) push("test_file_deleted_msg", f, e.seq, gone, r, void 0, probeAt(f, e.seq));
+                  const from = origins(f, e.seq, gone);
+                  const [report, r] = madeDeleted(e, f, made2, from);
+                  if (report) push("test_file_deleted_msg", f, e.seq, gone, r, void 0, probeAt(f, e.seq) && from.every((o) => isProbe(o.file)));
                   continue;
                 }
                 push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? green ? null : e : void 0);
@@ -6200,7 +6231,7 @@ var require_lens = __commonJS({
               const made = madeAt(ev, versions, t, e.seq);
               if (made == null) push("test_file_deleted_msg", t, e.seq, [], void 0, void 0, probeAt(t, e.seq) && scriptMade(t, e.seq));
               else {
-                const [report, r] = madeDeleted(e, t, made);
+                const [report, r] = madeDeleted(e, t, made, origins(t, e.seq, []));
                 if (report) push("test_file_deleted_msg", t, e.seq, [], r, void 0, probeAt(t, e.seq));
               }
             }

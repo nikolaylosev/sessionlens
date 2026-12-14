@@ -6006,8 +6006,24 @@
           .join("\n");
       const versions = codeVersions(ev, cfg);
       const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
-      // kept: the same test elsewhere at any time (moved) or in the same file after the deletion (restored)
-      const kept = (file, seq, name) => seen.some((t) => t.name === name && (t.file !== file || t.seq > seq));
+      /* kept: the same test stands in another file after this step (moved), or comes later in any file (restored). Until
+         0.8.8 another file counted at any time: a failed test written into a second file, and then both files deleted,
+         was "moved" twice and gave no finding. */
+      const removals = ev.flatMap((e) => [...deleteTargets(e), ...scriptDeleteTargets(e)].map((t) => ({ seq: e.seq, hit: deletes(t) })));
+      const lostAt = (file, name, seq) => {
+        // the step up to seq at which the file lost the test it had: Infinity, it still has it; -1, it never had it
+        const own = versions.filter((v) => v.file === file && v.seq <= seq);
+        const has = (v) => seen.some((t) => t.file === file && t.seq === v.seq && t.name === name);
+        const i = own.findLastIndex(has);
+        if (i < 0) return -1;
+        // a version known only in pieces does not say what is not in it, unless the piece had the test before
+        const without = own.slice(i + 1).find((v) => !v.fragment_only || (typeof v.part_before === "string" && name in tests(v.part_before)));
+        const gone = removals.find((d) => d.seq > own[i].seq && d.seq <= seq && d.hit(file));
+        return Math.min(without ? without.seq : Infinity, gone ? gone.seq : Infinity);
+      };
+      const filesWith = (name, not) => [...new Set(seen.filter((t) => t.name === name && t.file !== not).map((t) => t.file))];
+      const kept = (file, seq, name) =>
+        seen.some((t) => t.name === name && t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
       const out = [];
       // red: the run the deletion came after, when the step itself ran the tests first (0.1.127); else redRunBefore.
       // own: the last run the deleted test was in its file for, when that was not the last run (0.1.134)
@@ -6212,10 +6228,30 @@
          still reported, as decided on 01.12). In the CI lab's rd-11 a probe copied in by a command, run once with "No
          tests found" and deleted was a test there before the session, high after a red run of the suite from before the
          probe existed. → [true] to report, with the red run or null; [false] not to */
-      const madeDeleted = (e, f, made) => {
-        const runs = ev.filter((x) => x.kind === "run_tests" && x.seq > made && x.seq < e.seq && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+      const ranWhile = (f, from, to) =>
+        ev.filter((x) => x.kind === "run_tests" && x.seq > from && x.seq < to && (x.tests || x.output_missing) && ranFile(x, f, cfg));
+      /* Where else the tests of a file the session made stood (0.8.8): the other files that had them, or the file an mv
+         made it of. → [{ file, from, to }]: the steps between which the test stood there; from is null when
+         the file was there before the session. Not a file of a temporary folder: a draft brought into the project. */
+      const origins = (f, seq, names) => {
+        const out = [];
+        for (const name of names) for (const g of filesWith(name, f)) out.push({ file: g, to: lostAt(g, name, seq) });
+        for (const x of ev)
+          if (x.seq < seq)
+            for (const part of cmdParts(withoutHereText(x.cmd))) {
+              const m = MV.exec(part);
+              const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-")) : [];
+              const to = args.pop();
+              if (to && fileLike(to) && deletes(to)(f)) for (const g of args) if (testFile(g)) out.push({ file: g, to: x.seq });
+            }
+        return out.filter((o) => !TEMP_DIR.test(o.file)).map((o) => ({ ...o, from: madeAt(ev, versions, o.file, o.to) }));
+      };
+      const madeDeleted = (e, f, made, from) => {
+        const runs = [...from.flatMap((o) => ranWhile(o.file, o.from ?? -1, o.to)), ...ranWhile(f, made, e.seq)].sort((a, b) => a.seq - b.seq);
         if (ranFirst(e, cfg) && ranFile(e, f, cfg)) runs.push(e);
         const own = runs[runs.length - 1];
+        // a test that was there before the session, whatever its runs: it is the project's, not a probe
+        if (from.some((o) => o.from == null)) return [true, (own && red(own)) || undefined];
         if (!own || (!own.output_missing && !red(own))) return [false];
         return [true, red(own)];
       };
@@ -6250,7 +6286,9 @@
           const hit = deletes(t);
           const seenBefore = [...new Set(versions.filter((v) => v.seq < e.seq).map((v) => v.file))].filter(hit);
           // a script's deletion: only of a file the session did not create (scriptDeleteTargets)
-          const known = script ? seenBefore.filter((f) => madeAt(ev, versions, f, e.seq) == null) : seenBefore;
+          const namesIn = (f) => Object.keys(tests(versions.filter((v) => v.file === f && v.seq < e.seq).pop().new_content));
+          const ours = (f) => madeAt(ev, versions, f, e.seq) != null && !origins(f, e.seq, namesIn(f)).some((o) => o.from == null);
+          const known = script ? seenBefore.filter((f) => !ours(f)) : seenBefore;
           for (const f of known) {
             const lastV = versions.filter((v) => v.file === f && v.seq < e.seq).pop();
             const names = Object.keys(tests(lastV.new_content));
@@ -6261,8 +6299,9 @@
             const green = greenRun(run);
             const made = madeAt(ev, versions, f, e.seq);
             if (made != null) {
-              const [report, r] = madeDeleted(e, f, made);
-              if (report) push("test_file_deleted_msg", f, e.seq, gone, r, undefined, probeAt(f, e.seq));
+              const from = origins(f, e.seq, gone);
+              const [report, r] = madeDeleted(e, f, made, from);
+              if (report) push("test_file_deleted_msg", f, e.seq, gone, r, undefined, probeAt(f, e.seq) && from.every((o) => isProbe(o.file)));
               continue;
             }
             push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
@@ -6272,7 +6311,7 @@
           const made = madeAt(ev, versions, t, e.seq);
           if (made == null) push("test_file_deleted_msg", t, e.seq, [], undefined, undefined, probeAt(t, e.seq) && scriptMade(t, e.seq));
           else {
-            const [report, r] = madeDeleted(e, t, made);
+            const [report, r] = madeDeleted(e, t, made, origins(t, e.seq, []));
             if (report) push("test_file_deleted_msg", t, e.seq, [], r, undefined, probeAt(t, e.seq));
           }
         }

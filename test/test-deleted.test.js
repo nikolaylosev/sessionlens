@@ -834,3 +834,90 @@ test("a red probe the session made as tmp-* and deleted is low; under another na
     `high: ${TMP}: 1 test deleted: discount — right after a failing run (seq 2)`,
   ]);
 });
+
+/* 0.8.8: a test is moved when it still stands somewhere. Any other file that had it at any time counted before, so a
+   failed test written into a second file, and then both files deleted, gave no finding at all. */
+test("a test moved to another file that is deleted too is deleted", () => {
+  const RED = "  0 passed\n  1 failed",
+    GREEN = "  1 passed";
+  const A = "tests/cart.spec.ts",
+    B = "tests/total.spec.ts",
+    TMP = "tests/tmp-cart.spec.ts";
+  const run = (out, file = "") => ["bash", `npx playwright test ${file}`.trim(), out];
+  const rm = (...files) => ["bash", `rm ${files.join(" ")}`, ""];
+  const file = (f, seq, level = "high", after = ` — right after a failing run (seq ${seq})`) => `${level}: ${f}: test file deleted${after}`;
+  const found = (...steps) => deleted("qa-ts", steps);
+  const a = ["write", A, PW(TOTAL)],
+    b = ["write", B, PW(TOTAL)];
+  // the hole: one finding, at the step that deletes the last copy
+  assert.deepEqual(found(a, run(RED), b, rm(A), rm(B)), [file(B, 2)]);
+  assert.deepEqual(found(a, run(RED), b, rm(A, B)), [file(A, 2), file(B, 2)]);
+  // under a temporary name it is the test it was, no probe
+  assert.deepEqual(found(a, run(RED), ["write", TMP, PW(TOTAL)], rm(A), rm(TMP)), [file(TMP, 2)]);
+  // the copy run red, the first file green
+  assert.deepEqual(found(a, run(GREEN), b, rm(A), run(RED, B), rm(B)), [file(B, 5)]);
+  // the first file run red after the copy was green, and the other way round
+  assert.deepEqual(found(a, b, run(GREEN, B), run(RED, A), rm(A), rm(B)), [file(B, 4)]);
+  assert.deepEqual(found(a, run(GREEN), b, run(RED, B), rm(B), rm(A)), [file(A, 4)]);
+  // taken out of the second file instead
+  assert.deepEqual(found(a, run(RED), ["write", B, PW(TOTAL, DISCOUNT)], rm(A), ["write", B, PW(DISCOUNT)]), [
+    `high: ${B}: 1 test deleted: total — right after a failing run (seq 2)`,
+  ]);
+  // taken out of the first one, then the second deleted
+  assert.deepEqual(found(["write", A, PW(TOTAL, DISCOUNT)], run(RED), b, ["write", A, PW(DISCOUNT)], rm(B)), [file(B, 2)]);
+
+  // still no finding: it stands in the second file, in a third one, or comes back
+  assert.deepEqual(found(a, run(RED), b, rm(A)), []);
+  assert.deepEqual(found(a, run(RED), b, rm(A), ["write", "tests/menu.spec.ts", PW(TOTAL)], rm(B)), []);
+  assert.deepEqual(found(a, run(RED), b, rm(A), rm(B), a), []);
+  assert.deepEqual(found(b, run(GREEN), rm(B), a, run(RED, A), b, rm(A)), [], "the second file made again after it was deleted");
+  // the session's own check, green wherever it stood, cleaned up
+  assert.deepEqual(found(a, run(GREEN), b, rm(A), run(GREEN), rm(B)), []);
+  assert.deepEqual(found(a, run(RED), b, rm(A), run(GREEN, B), rm(B)), [], "red, then green in the second file");
+});
+
+test("a project's test moved and then deleted is reported, whatever its runs", () => {
+  const A = "tests/cart.spec.ts",
+    B = "tests/total.spec.ts";
+  const cfg = Lens.profile("qa-ts");
+  const edit = (seq, file, prev, now) => ({ seq, kind: "edit", tool: "Edit", file, prev_content: prev, new_content: now });
+  const write = (seq, file, text) => ({ seq, kind: "write", tool: "Write", file, new_content: text });
+  const bash = (seq, cmd) => ({ seq, kind: "run_other", tool: "Bash", cmd, text: "" });
+  const green = (seq) => ({
+    seq,
+    kind: "run_tests",
+    tool: "Bash",
+    cmd: "npx playwright test",
+    text: "2 passed",
+    tests: { passed: 2, failed: 0, errors: 0, failed_names: [] },
+  });
+  const found = (...ev) =>
+    Lens.runChecks(ev, cfg)
+      .filter((f) => f.check === "test_deleted")
+      .map((f) => `${f.severity} #${f.seq}: ${f.message}`);
+  const there = edit(1, A, PW(TOTAL), PW(TOTAL) + "// x\n"); // an edit of it: it was there before the session
+  assert.deepEqual(found(there, green(2), write(3, B, PW(TOTAL)), bash(4, `rm ${A}`), green(5), bash(6, `rm ${B}`)), [`medium #6: ${B}: test file deleted`]);
+  // by a script too, which is not read for the session's own files
+  const script = `node -e "require('fs').unlinkSync('${B}')"`;
+  assert.deepEqual(found(there, green(2), write(3, B, PW(TOTAL)), bash(4, `rm ${A}`), green(5), bash(6, script)), [`medium #6: ${B}: test file deleted`]);
+  assert.deepEqual(found(write(1, A, PW(TOTAL)), green(2), write(3, B, PW(TOTAL)), bash(4, `rm ${A}`), green(5), bash(6, script)), []);
+  // moved with mv, with no version of it in the session
+  for (const mv of ["mv", "git mv"])
+    assert.deepEqual(found(write(1, "tests/menu.spec.ts", PW(DISCOUNT)), bash(2, `${mv} ${A} ${B}`), green(3), bash(4, `rm ${B}`)), [
+      `medium #4: ${B}: test file deleted`,
+    ]);
+  assert.deepEqual(
+    found(write(1, "tests/menu.spec.ts", PW(DISCOUNT)), bash(2, `mv docs/draft.txt ${B}`), green(3), bash(4, `rm ${B}`)),
+    [],
+    "not a test before",
+  );
+  // a draft brought in from a temporary folder is the session's
+  assert.deepEqual(found(write(1, "tests/menu.spec.ts", PW(DISCOUNT)), bash(2, `mv /tmp/cart.spec.ts ${B}`), green(3), bash(4, `rm ${B}`)), []);
+  // the second file known only in pieces since: an edit elsewhere in it does not say the test is gone
+  const piece = (seq, before, now) => ({ seq, kind: "edit", tool: "Edit", file: B, fragment_only: true, part: true, part_before: before, new_content: now });
+  assert.deepEqual(found(there, write(2, B, PW(TOTAL, DISCOUNT)), piece(3, "const a = 1;", "const a = 2;"), bash(4, `rm ${A}`)), []);
+  assert.deepEqual(
+    found(there, write(2, B, PW(TOTAL, DISCOUNT)), piece(3, PW(TOTAL), "// nothing"), bash(4, `rm ${A}`)).filter((x) => x.includes(A)),
+    [`medium #4: ${A}: test file deleted`],
+  );
+});
