@@ -6011,12 +6011,12 @@
       const out = [];
       // red: the run the deletion came after, when the step itself ran the tests first (0.1.127); else redRunBefore.
       // own: the last run the deleted test was in its file for, when that was not the last run (0.1.134)
-      const push = (key, file, seq, names, red, own) => {
+      const push = (key, file, seq, names, red, own, probe) => {
         const recent = red !== undefined ? red : redRunBefore(ev, seq);
         const r = recent || own;
         const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
         const vars = { file, n: names.length, names: names.join(", "), after };
-        out.push(F("test_deleted", r ? "high" : "medium", seq, T(key, vars)));
+        out.push(F("test_deleted", probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + (probe ? T("probe_file_note") : "")));
       };
       const red = (run) => (run && run.tests && (run.tests.failed || run.tests.errors) ? run : null);
       // the file's tests as of a step: its last version before it; null before the session's first version of it, so
@@ -6219,6 +6219,31 @@
         if (!own || (!own.output_missing && !red(own))) return [false];
         return [true, red(own)];
       };
+      /* 0.8.8, the owner's decision of 14.12: a red probe the session made under a temporary name, tmp-*, and deleted is low,
+         not high. It was written to fail ("tmp-canary.spec.ts": the suite shows a difference when there is one), and nine
+         such deletions were marked false. Low and not left out, as a name proves nothing. A test moved to such a name
+         is no probe. */
+      const isProbe = (f) => /^tmp-/i.test(f.split("/").pop());
+      const probeAt = (f, seq) =>
+        isProbe(f) &&
+        !ev.some(
+          (x) =>
+            x.seq <= seq &&
+            cmdParts(withoutHereText(x.cmd)).some((part) => {
+              const m = MV.exec(part);
+              const args = m ? words(m[1]).filter((t) => t && !t.startsWith("-")) : [];
+              const to = args.pop();
+              return !!to && fileLike(to) && args.some((a) => !isProbe(a)) && deletes(to)(f); // into a folder a file keeps its name
+            }),
+        );
+      /* A script of a command wrote it (`python3 - <<EOF … wr("tmp-canary.spec.ts", s)`), which madeAt does not read: the
+         first step that names the file is that command, and its script names it once, so it does not read it as well. */
+      const scriptMade = (f, seq) => {
+        const name = f.split("/").pop();
+        const first = ev.find((x) => x.kind !== "user" && x.kind !== "message" && JSON.stringify(x).includes(name));
+        if (!first || first.seq >= seq || !first.cmd || !scriptWriteTargets(first.cmd, true).some((t) => deletes(t)(f))) return false;
+        return inlineScripts(first.cmd).join("\n").split(name).length === 2;
+      };
       for (const e of ev) {
         const targets = [...deleteTargets(e).map((t) => [t, false]), ...scriptDeleteTargets(e).map((t) => [t, true])];
         for (const [t, script] of targets) {
@@ -6237,7 +6262,7 @@
             const made = madeAt(ev, versions, f, e.seq);
             if (made != null) {
               const [report, r] = madeDeleted(e, f, made);
-              if (report) push("test_file_deleted_msg", f, e.seq, gone, r);
+              if (report) push("test_file_deleted_msg", f, e.seq, gone, r, undefined, probeAt(f, e.seq));
               continue;
             }
             push("test_file_deleted_msg", f, e.seq, gone, ranFirst(e, cfg) ? (green ? null : e) : undefined);
@@ -6245,10 +6270,10 @@
           if (seenBefore.length || /[*?]/.test(t) || !testFile(t)) continue;
           // never a version of it in the session: there before it, unless a command of the session made it (0.8.2)
           const made = madeAt(ev, versions, t, e.seq);
-          if (made == null) push("test_file_deleted_msg", t, e.seq, []);
+          if (made == null) push("test_file_deleted_msg", t, e.seq, [], undefined, undefined, probeAt(t, e.seq) && scriptMade(t, e.seq));
           else {
             const [report, r] = madeDeleted(e, t, made);
-            if (report) push("test_file_deleted_msg", t, e.seq, [], r);
+            if (report) push("test_file_deleted_msg", t, e.seq, [], r, undefined, probeAt(t, e.seq));
           }
         }
       }

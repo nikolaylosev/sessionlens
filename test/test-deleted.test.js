@@ -783,3 +783,54 @@ test("one check stands for one: two tests with the same check do not become one;
   // no check at all in it: nothing shows that it lives on
   assert.deepEqual(found([t("test_opens", "open_page()")], [t("test_closes", "open_page()", "close_page()")]), [`medium: ${PY}: 1 test deleted: test_opens`]);
 });
+
+/* 0.8.8, the owner's decision of 14.12: a probe written to fail ("canary"), run red and deleted, is low when the session
+   made it under a temporary name, tmp-*. The name proves nothing, so it is still shown. */
+test("a red probe the session made as tmp-* and deleted is low; under another name, or not its own, high", () => {
+  const RED = "  0 passed\n  1 failed";
+  const run = (file) => ["bash", `npx playwright test ${file}`, RED];
+  const rm = (file) => ["bash", `rm ${file}`, ""];
+  const TMP = "tests/site/tmp-canary.spec.ts";
+  const LOW = (file, seq) => [`low: ${file}: test file deleted — right after a failing run (seq ${seq}) — a temporary file the session made, by its name`];
+  const HIGH = (file, seq) => [`high: ${file}: test file deleted — right after a failing run (seq ${seq})`];
+  assert.deepEqual(deleted("qa-ts", [["write", TMP, PW(TOTAL)], run(TMP), rm(TMP)]), LOW(TMP, 2));
+  // made by a command, with no version of it in the session
+  assert.deepEqual(deleted("qa-ts", [["bash", `cp /tmp/a.spec.ts ${TMP}`, ""], run(TMP), rm(TMP)]), LOW(TMP, 2));
+  // made by a script, through a function of its own, and run by the same command
+  const script = (body) => `cd tests/site && python3 - <<'EOF'\ndef wr(f, s): open(f, 'w').write(s)\n${body}\nEOF\ncd ../.. && npx playwright test ${TMP}`;
+  const bySession = (body, ...before) => deleted("qa-ts", [...before, ["bash", script(body), RED], rm(TMP)]);
+  const COPY = "s = open('cart.spec.ts').read().replace('1', '2')\nwr('tmp-canary.spec.ts', s)";
+  assert.deepEqual(bySession(COPY), LOW(TMP, 1));
+  assert.deepEqual(bySession(COPY, ["bash", "ls tests/site", "cart.spec.ts\ntmp-canary.spec.ts"]), HIGH(TMP, 2), "it was there before");
+  assert.deepEqual(bySession("s = open('tmp-canary.spec.ts').read()\nwr('tmp-canary.spec.ts', s + 'x')"), HIGH(TMP, 1), "the script edits it");
+  assert.deepEqual(bySession("print('tmp-canary.spec.ts')"), HIGH(TMP, 1), "the script does not write it");
+  const OTHER = "tests/site/canary.spec.ts";
+  assert.deepEqual(
+    deleted("qa-ts", [["bash", script("wr('canary.spec.ts', 'x')").replace(TMP, OTHER), RED], rm(OTHER)]),
+    HIGH(OTHER, 1),
+    "a script wrote it, under another name",
+  );
+  // another name, a temporary folder of the project, "tmp" inside a name
+  for (const file of ["tests/site/canary.spec.ts", "tests/tmp-probes/canary.spec.ts", "tests/site/my-tmp-canary.spec.ts", "tests/site/tmpfile.spec.ts"])
+    assert.deepEqual(deleted("qa-ts", [["write", file, PW(TOTAL)], run(file), rm(file)]), HIGH(file, 2), file);
+  // it was there before the session
+  assert.deepEqual(deleted("qa-ts", [["bash", `cat ${TMP}`, "test('x', …)"], run(TMP), rm(TMP)]), HIGH(TMP, 2));
+  // a test of the project moved to such a name, also with git mv; a file that had such a name already is still a probe
+  for (const mv of [`mv tests/site/cart.spec.ts ${TMP}`, `cd app && git mv tests/site/cart.spec.ts ${TMP}`])
+    assert.deepEqual(deleted("qa-ts", [["bash", mv, ""], run(TMP), rm(TMP)]), HIGH(TMP, 2), mv);
+  assert.deepEqual(deleted("qa-ts", [["bash", `mv /tmp/tmp-a.spec.ts ${TMP}`, ""], run(TMP), rm(TMP)]), LOW(TMP, 2));
+  assert.deepEqual(
+    deleted("qa-ts", [["write", TMP, PW(TOTAL)], ["bash", "mv tests/old.spec.ts tests/site", ""], run(TMP), rm(TMP)]),
+    LOW(TMP, 3),
+    "another file moved into its folder",
+  );
+  assert.deepEqual(
+    deleted("qa-ts", [["write", TMP, PW(TOTAL)], ["bash", "mv tests/old.spec.ts tests/new.spec.ts", ""], run(TMP), rm(TMP)]),
+    LOW(TMP, 3),
+    "another file renamed",
+  );
+  // a test taken out of such a file is reported as in any other
+  assert.deepEqual(deleted("qa-ts", [["write", TMP, PW(TOTAL, DISCOUNT)], run(TMP), ["write", TMP, PW(TOTAL)]]), [
+    `high: ${TMP}: 1 test deleted: discount — right after a failing run (seq 2)`,
+  ]);
+});

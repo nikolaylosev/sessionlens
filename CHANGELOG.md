@@ -22,6 +22,9 @@
   conditional logic, magic numbers, assertions without messages and repeated assertions leave such a file out.
 - **The order of an assertion's arguments is one finding per file.** It is one habit, and it was up to three findings in each file.
   Now the first place is shown with the number of the others.
+- **A failed probe the session made as `tmp-*` and deleted is low, not high.** An agent writes such a test to fail, to prove that
+  the suite shows a difference, and removes it. The finding is still shown, as a name proves nothing: one under another
+  name, a file that was there before the session and a project's test moved to such a name are reported as before.
 
 ## 0.8.7
 
