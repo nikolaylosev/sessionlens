@@ -110,6 +110,16 @@ test("the Assertions panel lists them; a method no file of the session defines s
         part: true,
         assert_delta: { old: 0, new: 1, weakened: [], removed: [] },
       },
+      // an edit of its imports: counted under the table, no row (0.8.8)
+      {
+        seq: 5,
+        kind: "edit",
+        file: "tests/cart.spec.ts",
+        new_content: "import { a } from './a';",
+        fragment_only: true,
+        part: true,
+        assert_delta: { old: 0, new: 0, weakened: [], removed: [] },
+      },
     ],
     findings: [],
     verdicts: {},
@@ -129,9 +139,14 @@ test("the Assertions panel lists them; a method no file of the session defines s
   await until(() => p.document.querySelector("#asserts h4"));
   const box = p.document.querySelector("#asserts");
   assert.deepEqual(
-    [...box.querySelectorAll("table")[0].querySelectorAll("td")].slice(0, 4).map((td) => td.textContent),
-    ["4", "tests/cart.spec.ts (the edited lines only)", "0", "1"],
+    [...box.querySelectorAll("table")[0].querySelectorAll("tr")].slice(1).map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent)),
+    [
+      ["1", "tests/pages/search.page.ts", "—", "2", "first version in this session"],
+      ["2", "tests/search.spec.ts", "—", "2", "first version in this session"],
+      ["4", "tests/cart.spec.ts (the edited lines only)", "0", "1", "no weakening"],
+    ],
   );
+  assert.equal(box.querySelector("p").textContent, "1 more edit with no assertion before or after.");
   assert.equal(box.querySelector("h4").textContent, "Assertions through page objects");
   const rows = [...box.querySelectorAll("table")].at(-1).querySelectorAll("tr");
   assert.deepEqual(

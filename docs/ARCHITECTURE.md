@@ -443,7 +443,8 @@ Key points:
   finding has `evidence`, and `model` / `verifier` (`provider/model`, since 0.1.115); an engine finding has `rule`,
   `line` and `code` (the lines around it). `demoted` marks a finding calibration made low, `trial` (0.1.130) one of a
   new check on trial made low until it has 10 verdicts (RA §5.2).
-- **Assertions panel** (`#asserts` in `review.js`): the `assert_delta` of each edit, and since 0.1.127 the tests that
+- **Assertions panel** (`#asserts` in `review.js`): the `assert_delta` of each edit and the first version of a file
+  (`Lens.assertRows`, 0.8.8: an edit with no assertion before or after is only counted), and since 0.1.127 the tests that
   assert through a page object (`Lens.poAssertions`): each test of the last version of a test file that calls an
   `expect…()` method, its own assertions, and each method's in the last version of the file that defines it (a file
   with no test, read by `helperBlocks`); a method no file of the session defines is "not in this session".

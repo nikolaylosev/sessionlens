@@ -1143,6 +1143,30 @@
     });
     return out;
   }
+  /* The Assertions table (0.8.8): → { rows, idle }. An edit with no assertion before and none after is only counted
+     (idle): in the owner's session of 14.12 those were 20 rows of 40, "0 → 0", edits of imports, comments and helpers, and
+     they read as tests without assertions. The first version of a file has nothing to compare with, and until then it was
+     not in the table at all: a row with the number of its assertions, old null; of a file with no test in it, only when
+     it has some. */
+  function assertRows(events, cfg) {
+    const rows = [];
+    let idle = 0;
+    const known = new Set();
+    for (const e of events || []) {
+      const first = !!e.file && !known.has(e.file);
+      if (e.file && e.new_content) known.add(e.file);
+      const d = e.assert_delta;
+      if (d) {
+        if (d.old || d.new || d.weakened.length || d.removed.length) rows.push({ seq: e.seq, file: e.file, part: !!e.part, old: d.old, new: d.new, delta: d });
+        else idle++;
+      } else if (first && ["write", "edit"].includes(e.kind) && e.new_content && !e.fragment_only && cfg.assert_line_patterns && isCode(e.file, cfg)) {
+        const c = compareAsserts("", e.new_content, cfg, e.file);
+        const tests = cfg.test_fn_pattern ? Object.keys(blocksByTest(commentLinesBlanked(e.new_content, e.file), cfg.test_fn_pattern)).length : 0;
+        if (c && (c.new || tests)) rows.push({ seq: e.seq, file: e.file, part: false, old: null, new: c.new, delta: null });
+      }
+    }
+    return { rows, idle };
+  }
   /* Where a test's assertions are when it asserts through a page object (0.1.127): each test of the last version of a
      test file that calls a page object's expect…() method, with its own assertions and, for each method, the
      assertions in the last version of the file that defines it (a file with no test: helperBlocks). null for a method
@@ -7906,6 +7930,7 @@
     parseTests,
     compareAsserts,
     poAssertions,
+    assertRows,
     blocksByTest,
     fkey,
     carryVerdicts,
