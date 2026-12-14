@@ -24,6 +24,7 @@
     const overrides = opts.overrides || {};
     const cfg = lens.profile(s.profile);
     lens.recountUnittest(s); // a session imported before 0.8.6: the assertions of Python's unittest
+    cfg.spec_text = s.spec || ""; // what the task says, beside the messages (peeked_at_src_before_plan, 0.8.9)
     const formal = lens.runChecks(s.events, cfg);
     const gherkin = lens.gherkinChecks(s.events); // profile-agnostic: runs on any .feature file regardless of s.profile
     const spec = S().parse(s.spec || "");

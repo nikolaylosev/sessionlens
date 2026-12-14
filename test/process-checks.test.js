@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const { load } = require("./helpers");
 
 const { Lens } = load();
+const LensAnalyze = require("../media/analyze.js");
 
 // steps: ["user", text] | ["say", text] (the agent) | ["write", file, content] | ["edit", file, old, new]
 //        | ["read", file] | ["grep", path] | ["bash", command, output]
@@ -218,6 +219,68 @@ test("peeked_at_src_before_plan with no plan (0.1.159): only when the session wr
     [],
     "product code changed, no test",
   );
+});
+
+/* 0.8.9: in the owner's sessions 67 of 73 such findings were files the brief itself points at, all marked false. And it
+   was a finding per file: one habit, one finding, with the number of the others. */
+test("peeked_at_src_before_plan, not reported: code the task names, in a message, the specification or a document it names", () => {
+  const check = "peeked_at_src_before_plan";
+  const none = (task, ...steps) => found([["user", task], ...steps, WRITE], check);
+  const READ = ["read", "shop/src/cart/total.ts"];
+  for (const task of [
+    "Write the cart tests. The rules are in src/cart/total.ts",
+    "The rules: `shop/src/cart/`, see also the old tests",
+    "Take the sources from src/cart: the total and the tax",
+    "Sources: src/*/total.ts of each version",
+    "The total is counted in total.ts.",
+  ])
+    assert.deepEqual(none(task, READ), [], task);
+  // the folder of a file it names; a shell read; a document it names that the agent read before
+  assert.deepEqual(none("The rules are in shop/src/cart/total.ts", ["grep", "shop/src/cart"]), []);
+  assert.deepEqual(none("The rules are in shop/src/cart/total.ts", ["grep", "apps/web/shop/src/cart"]), [], "the folder by a longer path");
+  assert.deepEqual(none("The rules are in src/cart/total.ts", ["bash", "cat shop/src/cart/total.ts"]), []);
+  const noPlan = (file, more = "") => [`medium: Read ${file} with no plan for the tests: the tests may follow the code, not the specification${more}`];
+  for (const task of [
+    "Write the cart tests",
+    "Do not read src/cart/total.ts",
+    "Код в src/cart/ не открывай",
+    "The menu is in src/menu/total.ts",
+    "See src/cart/totals.ts",
+    "The code is in src",
+    "The code is in src/",
+  ])
+    assert.deepEqual(none(task, READ), noPlan("shop/src/cart/total.ts"), task);
+  assert.deepEqual(none("The rules are in src/cart/total.ts", ["grep", "src"]), noPlan("src"), "the whole folder is more than the file");
+  // what is said after the read does not count
+  assert.deepEqual(found([TASK, READ, ["user", "See src/cart/total.ts"], WRITE], check), noPlan("shop/src/cart/total.ts"));
+  // the specification and a document the agent read, as analyze() has them
+  const ev = (doc) =>
+    [
+      { kind: "user", text: "Do docs/brief.md" },
+      { kind: "read", file: "docs/brief.md", doc_content: doc },
+      { kind: "read", file: "src/cart/total.ts" },
+      { kind: "write", file: "e2e/cart.spec.ts", new_content: "test('a', () => {});\n" },
+    ].map((e, seq) => ({ seq, ...e }));
+  const of = (doc, spec) => Lens.runChecks(ev(doc), { ...Lens.profile("qa-ts"), spec_text: spec }).filter((f) => f.check === check).length;
+  assert.equal(of("# Brief\n", ""), 1);
+  assert.equal(of("# Brief\nSources: src/cart/total.ts\n", ""), 0);
+  assert.equal(of("# Brief\n", "R1. The total, as in src/cart/total.ts"), 0);
+  // analyze() gives the checks the session's specification
+  const s = (spec) => ({ profile: "qa-ts", events: ev("# Brief\n"), spec, findings: [], verdicts: {} });
+  const analyzed = (spec) => LensAnalyze.analyze(s(spec), { settings: { lint: false } }).findings.filter((f) => f.check === check).length;
+  assert.deepEqual([analyzed(""), analyzed("R1. The total, as in src/cart/total.ts")], [1, 0]);
+});
+
+test("peeked_at_src_before_plan: one finding a session, at the first read, with the number of the others (0.8.9)", () => {
+  const check = "peeked_at_src_before_plan";
+  const reads = (...files) => files.map((f) => ["read", f]);
+  assert.deepEqual(found([TASK, ...reads("src/a.ts", "src/b.ts", "tests/x.spec.ts", "src/a.ts"), WRITE], check), [
+    "medium: Read src/a.ts with no plan for the tests: the tests may follow the code, not the specification (and 2 more reads of product code)",
+  ]);
+  assert.deepEqual(found([TASK, ...reads("src/a.ts", "src/b.ts"), PLAN, APPROVED, ["read", "src/c.ts"]], check), [
+    "high: Read src/a.ts before the plan was approved — product code is off-limits during generation (and 1 more read of product code)",
+  ]);
+  assert.equal(findings([TASK, ...reads("src/a.ts", "src/b.ts"), WRITE], check)[0].seq, 1);
 });
 
 test("peeked_at_src_before_plan, not reported: reading back a file the agent wrote or edited earlier (0.1.125)", () => {

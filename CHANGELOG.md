@@ -7,6 +7,9 @@
   names a requirement of another document (`E2E-pay-22` while the specification has `CART-01`), a probe named `tmp-*`, a test
   file the session deleted, and the unit tests of a helper (a file in `unit/` while tests elsewhere name requirements). An ID of a
   family the specification has, but not this one (`CART-99`), is still reported.
+- **Reading code the task points at is no peeking.** `peeked_at_src_before_plan` leaves out the files and folders that your messages,
+  the specification, or a document you named speak of. A line that forbids it (“Do not read `src/cart.ts`”) does not count. What
+  is left is one finding per session, at the first such read, with the number of the others; it was one per file.
 
 ## 0.8.8
 
