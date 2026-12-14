@@ -108,15 +108,28 @@
     // block was a test named after it, and a test.skip(…) after a test was swallowed by that test's body).
     typescript:
       /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*(?<![\w.$])(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?\s*\(\s*(['"`])((?:(?!\2)[^\\\n]|\\.)+)\2[^\n]*\n((?:(?![ \t]*(?:(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?|(?:test\.)?describe(?:\.\w+)?|context)\s*\()[^\n]*\n?)*)/g,
-    java: /((?:[ \t]*(?:\/\/|\*)[^\n]*\n)*)[ \t]*@Test[^\n]*\n\s*(?:public\s+)?void\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test)[^\n]*\n?)*)/g,
     csharp:
       /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\n]*\n(?:[ \t]*\[[^\n]*\n)*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)[^\n]*\n?)*)/g,
     karate: /((?:[ \t]*#[^\n]*\n)*)[ \t]*Scenario(?: Outline)?:\s*([^\n]+)\n((?:(?![ \t]*Scenario)[^\n]*\n?)*)/g,
     go: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*func\s+(Test\w+)\s*\([^)]*\)[^\n]*\n((?:(?!func\s+Test)[^\n]*\n?)*)/g,
-    // Kotlin (phase 7): @Test on its own line or before `fun`, other annotations and modifiers allowed; a name in backticks
-    kotlin:
-      /((?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*)[ \t]*@Test\b(?:\([^)\n]*\))?[ \t]*(?:\n(?:[ \t]*@[^\n]*\n)*[ \t]*)?(?:(?:public|internal|override|suspend|open)\s+)*fun\s+(`[^`\n]+`|\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test\b)[^\n]*\n?)*)/g,
   };
+  /* A Java or Kotlin test (0.8.7): the comments above it and its annotations with their text, then the name, and the
+     body up to the next one: → a pattern with [lead, head, name, body]. Until then one with an annotation between @Test
+     and the method was no test here, and an ID in its @DisplayName or @Tag was not read. data: the rows of a
+     parameterized test (@CsvSource("R1, 3")), which name no requirement. */
+  let jvm = null;
+  function jvmTests() {
+    if (!jvm) {
+      const { ARGS, ANY, MARK, HEAD } = (typeof Lens !== "undefined" ? Lens : require("./lens.js")).JVM_TEST;
+      const lead = String.raw`(?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*[ \t]*(?:(?!${MARK})${ANY}\s*)*`;
+      const params = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)[^\n]*\n`;
+      jvm = {
+        test: new RegExp(String.raw`(${lead})(${HEAD})${params}((?:(?![ \t]*${MARK})[^\n]*\n?)*)`, "g"),
+        data: new RegExp(String.raw`@\w*Source\b[ \t]*${ARGS}`, "g"),
+      };
+    }
+    return jvm;
+  }
   /* Robot Framework (phase 7): the test cases (or RPA tasks) section up to the next *** section; a name is a line
      without indentation, its body the indented lines under it. [Documentation] and [Tags] are in the body, so a
      requirement ID in them links the test like a docstring does. */
@@ -201,8 +214,8 @@
      comment back to the test it belongs to (python needs nothing: its body is the indented lines only). */
   const COMMENT_LINE = {
     typescript: /^[ \t]*\/\/[^\n]*$/,
-    java: /^[ \t]*(?:\/\/|\*)[^\n]*$/,
-    kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*$/,
+    java: /^[ \t]*(?:\/\/|\*|@\w)[^\n]*$/, // an annotation above @Test is the next test's too
+    kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*|@\w)[^\n]*$/,
     csharp: /^[ \t]*\/\/[^\n]*$/,
     karate: /^[ \t]*#[^\n]*$/,
     go: /^[ \t]*\/\/[^\n]*$/,
@@ -248,16 +261,17 @@
   }
   function extract(code, x) {
     if (x === "robot") return robotTests(code);
-    const rx = EXTRACT[x];
+    const java = x === "java" || x === "kotlin";
+    const rx = java ? jvmTests().test : EXTRACT[x];
     rx.lastIndex = 0;
     const out = [];
     const ms = [...code.matchAll(rx)];
     let carried = ""; // the comment above this test, found at the end of the previous test's body
     ms.forEach((m, i) => {
       // a TS title may hold quotes of the other kinds and escaped ones of its own (0.1.132)
-      const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : m[2]).replace(/^`|`$/g, "");
-      let body = x === "typescript" ? m[4] : m[3];
-      const lead = carried + (m[1] || "");
+      const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : java ? m[3] : m[2]).replace(/^`|`$/g, "");
+      let body = x === "typescript" || java ? m[4] : m[3];
+      const lead = carried + (java ? (m[1] + m[2]).replace(jvmTests().data, "") : m[1] || "");
       carried = "";
       const next = ms[i + 1];
       if (next && next.index === m.index + m[0].length) [body, carried] = splitTrailingComment(body, x);

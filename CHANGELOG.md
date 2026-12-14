@@ -7,6 +7,11 @@
   compared with that profile's files only: in a **qa-ts** session the requirement a Python test names (`test_shop_02_…`) was
   “with no test”, high, after every round. Now the tests of every language SessionLens can read count for the specification.
   The other checks stay with the profile. A stored session with such tests shows **Import again**.
+- **Java tests with more than `@Test` above them are tests.** **qa-java** wanted the method on the line right after `@Test`. A test
+  with `@DisplayName` or `@Timeout`, every `@ParameterizedTest`, `@RepeatedTest` and `@TestFactory` and, for the checks of the
+  code, every Kotlin test were not seen: their requirements were “with no test”, and their assertions were not compared. An ID
+  in `@DisplayName` or `@Tag` names the requirement now; the data of a parameterized test does not. The Java and Kotlin
+  tests of **qa-api** and **qa-mobile** are read the same way.
 
 ## 0.8.6
 

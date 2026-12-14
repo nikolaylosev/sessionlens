@@ -169,9 +169,29 @@
   /* qa-api is language-agnostic: API tests are written in whatever the team uses, so the profile carries the
      patterns of every common stack (pytest + requests/httpx, REST Assured, Jest/Vitest/Playwright + Supertest/axios,
      xUnit/NUnit + HttpClient/RestSharp, Go, Postman scripts, Karate). */
+  /* A Java or Kotlin test as JUnit and TestNG write it (0.8.7): the annotation that makes it one, then any others with
+     their arguments, over several lines too (@DisplayName("…"), @CsvSource({…}), a text block), comments, modifiers,
+     the return type and the name, in backticks in Kotlin. Until then qa-java wanted `void` on the line right after
+     @Test: on four open projects it saw 17,616 of 18,988 tests, 23 of 41 in JUnit's own samples, and no
+     @ParameterizedTest at all. A test it does not see covers no requirement, and its checks belong to no test.
+     ANY: an annotation; MARK: one that makes a test; HEAD: from it to the name (group 1) and the "(". spec.js reads a
+     test with the same parts. Each part can be read in one way only: a long file with no method after its annotations
+     must not take minutes. */
+  const JVM_STRING = String.raw`"""(?:(?!""")[^])*"""|"(?!"")(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+  const jvmArgs = (inner) => String.raw`\((?:[^()"']|${JVM_STRING}${inner ? "|" + inner : ""})*\)`;
+  const JVM_ARGS = jvmArgs(jvmArgs(jvmArgs("")));
+  const JVM_GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/)*`;
+  const JVM_MARK = String.raw`@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b`;
+  const JVM_ANY = String.raw`@(?!interface\b)[\w.]+(?:[ \t]*${JVM_ARGS})?`;
+  const JVM_HEAD =
+    String.raw`${JVM_MARK}(?:[ \t]*${JVM_ARGS})?(?:${JVM_GAP}(?!${JVM_MARK})${JVM_ANY})*${JVM_GAP}` +
+    String.raw`(?:(?:public|protected|private|internal|static|final|abstract|synchronized|default|open|override|suspend)\s+)*(?:<[^;(){}]*?>\s+)?` +
+    String.raw`(?!(?:class|interface|enum|record|object|new|return)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\s+` +
+    "`?((?<=`)[^`\\n]+|\\w+)`?\\s*\\(";
+  const JVM_TEST = { ARGS: JVM_ARGS, ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD };
   const API_TEST_PATTERNS = [
     /(?:async\s+)?def\s+(test\w*)\s*\(/g,
-    /@Test[^\n]*\n(?:\s*@\w+[^\n]*\n)*\s*(?:public\s+)?(?:static\s+)?(?:void|fun)\s+`?(\w[\w ]*?)`?\s*\(/g,
+    new RegExp(JVM_HEAD, "g"),
     /\b(?:it|test)(?:\.\w+)?\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g,
     /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
     /func\s+(Test\w+)\s*\(/g,
@@ -277,7 +297,7 @@
       skip_patterns: [/@Disabled/, /@Ignore\b/, /@Retry\b/],
       weak_assert_patterns: [/assertNotNull\s*\([^)]*\)\s*;/g, /assertTrue\s*\(\s*true\s*\)/g, /assertThat\s*\([^)]*\)\s*\.isNotNull\s*\(\)\s*;/g],
       assert_line_patterns: [/\bassert\w*\s*\(/, /\bassertThat\s*\(/],
-      test_fn_pattern: /@Test[^\n]*\n\s*(?:public\s+)?void\s+(\w+)/g,
+      test_fn_pattern: new RegExp(JVM_HEAD, "g"),
       weaken_pairs: [
         [/assertEquals/, /assertTrue\s*\([^)]*contains|assertNotNull/],
         [/isEqualTo/, /contains|isNotNull|isNotEmpty/],
@@ -7578,6 +7598,7 @@
     transcriptMatch,
     pickConversation,
     printedFiles,
+    JVM_TEST,
     logUntilStored,
     runChecks,
     temporaryFiles,

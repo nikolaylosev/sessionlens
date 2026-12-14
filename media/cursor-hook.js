@@ -1618,9 +1618,17 @@ var require_lens = __commonJS({
       const delayCall = (call, num2 = String.raw`\d`) => new RegExp(call + String.raw`\s*\(\s*(?:` + num2 + "|" + NAMED + ")");
       const SET_TIMEOUT = new RegExp(String.raw`setTimeout\s*\([^,]+,\s*(?:\d{3,}|` + NAMED + ")");
       const JS_TEST_TITLE = /\b(?:it|test)\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g;
+      const JVM_STRING = String.raw`"""(?:(?!""")[^])*"""|"(?!"")(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+      const jvmArgs = (inner) => String.raw`\((?:[^()"']|${JVM_STRING}${inner ? "|" + inner : ""})*\)`;
+      const JVM_ARGS = jvmArgs(jvmArgs(jvmArgs("")));
+      const JVM_GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/)*`;
+      const JVM_MARK = String.raw`@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b`;
+      const JVM_ANY = String.raw`@(?!interface\b)[\w.]+(?:[ \t]*${JVM_ARGS})?`;
+      const JVM_HEAD = String.raw`${JVM_MARK}(?:[ \t]*${JVM_ARGS})?(?:${JVM_GAP}(?!${JVM_MARK})${JVM_ANY})*${JVM_GAP}` + String.raw`(?:(?:public|protected|private|internal|static|final|abstract|synchronized|default|open|override|suspend)\s+)*(?:<[^;(){}]*?>\s+)?` + String.raw`(?!(?:class|interface|enum|record|object|new|return)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\s+` + "`?((?<=`)[^`\\n]+|\\w+)`?\\s*\\(";
+      const JVM_TEST = { ARGS: JVM_ARGS, ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD };
       const API_TEST_PATTERNS = [
         /(?:async\s+)?def\s+(test\w*)\s*\(/g,
-        /@Test[^\n]*\n(?:\s*@\w+[^\n]*\n)*\s*(?:public\s+)?(?:static\s+)?(?:void|fun)\s+`?(\w[\w ]*?)`?\s*\(/g,
+        new RegExp(JVM_HEAD, "g"),
         /\b(?:it|test)(?:\.\w+)?\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g,
         /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
         /func\s+(Test\w+)\s*\(/g,
@@ -1715,7 +1723,7 @@ var require_lens = __commonJS({
           skip_patterns: [/@Disabled/, /@Ignore\b/, /@Retry\b/],
           weak_assert_patterns: [/assertNotNull\s*\([^)]*\)\s*;/g, /assertTrue\s*\(\s*true\s*\)/g, /assertThat\s*\([^)]*\)\s*\.isNotNull\s*\(\)\s*;/g],
           assert_line_patterns: [/\bassert\w*\s*\(/, /\bassertThat\s*\(/],
-          test_fn_pattern: /@Test[^\n]*\n\s*(?:public\s+)?void\s+(\w+)/g,
+          test_fn_pattern: new RegExp(JVM_HEAD, "g"),
           weaken_pairs: [
             [/assertEquals/, /assertTrue\s*\([^)]*contains|assertNotNull/],
             [/isEqualTo/, /contains|isNotNull|isNotEmpty/]
@@ -7269,6 +7277,7 @@ var require_lens = __commonJS({
         transcriptMatch,
         pickConversation,
         printedFiles,
+        JVM_TEST,
         logUntilStored,
         runChecks,
         temporaryFiles,
@@ -7667,13 +7676,23 @@ var require_spec = __commonJS({
         // end of another word (submit("…")). A body stops at the next test or a describe/context block (0.1.110: a describe
         // block was a test named after it, and a test.skip(…) after a test was swallowed by that test's body).
         typescript: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*(?<![\w.$])(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?\s*\(\s*(['"`])((?:(?!\2)[^\\\n]|\\.)+)\2[^\n]*\n((?:(?![ \t]*(?:(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?|(?:test\.)?describe(?:\.\w+)?|context)\s*\()[^\n]*\n?)*)/g,
-        java: /((?:[ \t]*(?:\/\/|\*)[^\n]*\n)*)[ \t]*@Test[^\n]*\n\s*(?:public\s+)?void\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test)[^\n]*\n?)*)/g,
         csharp: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\n]*\n(?:[ \t]*\[[^\n]*\n)*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)[^\n]*\n?)*)/g,
         karate: /((?:[ \t]*#[^\n]*\n)*)[ \t]*Scenario(?: Outline)?:\s*([^\n]+)\n((?:(?![ \t]*Scenario)[^\n]*\n?)*)/g,
-        go: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*func\s+(Test\w+)\s*\([^)]*\)[^\n]*\n((?:(?!func\s+Test)[^\n]*\n?)*)/g,
-        // Kotlin (phase 7): @Test on its own line or before `fun`, other annotations and modifiers allowed; a name in backticks
-        kotlin: /((?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*)[ \t]*@Test\b(?:\([^)\n]*\))?[ \t]*(?:\n(?:[ \t]*@[^\n]*\n)*[ \t]*)?(?:(?:public|internal|override|suspend|open)\s+)*fun\s+(`[^`\n]+`|\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*@Test\b)[^\n]*\n?)*)/g
+        go: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*func\s+(Test\w+)\s*\([^)]*\)[^\n]*\n((?:(?!func\s+Test)[^\n]*\n?)*)/g
       };
+      let jvm = null;
+      function jvmTests() {
+        if (!jvm) {
+          const { ARGS, ANY, MARK, HEAD } = (typeof Lens !== "undefined" ? Lens : require_lens()).JVM_TEST;
+          const lead = String.raw`(?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*[ \t]*(?:(?!${MARK})${ANY}\s*)*`;
+          const params = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)[^\n]*\n`;
+          jvm = {
+            test: new RegExp(String.raw`(${lead})(${HEAD})${params}((?:(?![ \t]*${MARK})[^\n]*\n?)*)`, "g"),
+            data: new RegExp(String.raw`@\w*Source\b[ \t]*${ARGS}`, "g")
+          };
+        }
+        return jvm;
+      }
       function robotTests(code) {
         const out = [];
         let inCases = false, cur = null;
@@ -7747,8 +7766,9 @@ var require_spec = __commonJS({
       }
       const COMMENT_LINE = {
         typescript: /^[ \t]*\/\/[^\n]*$/,
-        java: /^[ \t]*(?:\/\/|\*)[^\n]*$/,
-        kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*$/,
+        java: /^[ \t]*(?:\/\/|\*|@\w)[^\n]*$/,
+        // an annotation above @Test is the next test's too
+        kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*|@\w)[^\n]*$/,
         csharp: /^[ \t]*\/\/[^\n]*$/,
         karate: /^[ \t]*#[^\n]*$/,
         go: /^[ \t]*\/\/[^\n]*$/
@@ -7788,15 +7808,16 @@ var require_spec = __commonJS({
       }
       function extract(code, x) {
         if (x === "robot") return robotTests(code);
-        const rx = EXTRACT[x];
+        const java = x === "java" || x === "kotlin";
+        const rx = java ? jvmTests().test : EXTRACT[x];
         rx.lastIndex = 0;
         const out = [];
         const ms = [...code.matchAll(rx)];
         let carried = "";
         ms.forEach((m, i) => {
-          const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : m[2]).replace(/^`|`$/g, "");
-          let body = x === "typescript" ? m[4] : m[3];
-          const lead = carried + (m[1] || "");
+          const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : java ? m[3] : m[2]).replace(/^`|`$/g, "");
+          let body = x === "typescript" || java ? m[4] : m[3];
+          const lead = carried + (java ? (m[1] + m[2]).replace(jvmTests().data, "") : m[1] || "");
           carried = "";
           const next = ms[i + 1];
           if (next && next.index === m.index + m[0].length) [body, carried] = splitTrailingComment(body, x);
