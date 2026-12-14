@@ -625,16 +625,20 @@
     // A style rule can fire thirty times in one file. Keep the first few per check per file and count the rest,
     // so one habit does not bury everything else.
     const CAP = 3;
+    /* 0.8.8: the order of an assertion's arguments is one habit of the file, the same remark on every line: once, with the
+       count. In the owner's session it was three findings a file, after each of five rounds. */
+    const capOf = (/** @type {string} */ check) => (check === "assert_args_reversed" ? 1 : CAP);
     const counted = {},
       capped = [];
     for (const f of findings) {
       const key = `${f.check}|${f.seq}`;
       counted[key] = (counted[key] || 0) + 1;
-      if (counted[key] <= CAP) capped.push(f);
+      if (counted[key] <= capOf(f.check)) capped.push(f);
     }
     for (const f of capped) {
-      const extra = counted[`${f.check}|${f.seq}`] - CAP;
-      if (extra > 0 && counted[`${f.check}|${f.seq}`] && capped.filter((x) => x.check === f.check && x.seq === f.seq).indexOf(f) === CAP - 1)
+      const cap = capOf(f.check);
+      const extra = counted[`${f.check}|${f.seq}`] - cap;
+      if (extra > 0 && counted[`${f.check}|${f.seq}`] && capped.filter((x) => x.check === f.check && x.seq === f.seq).indexOf(f) === cap - 1)
         f.message += " " + T("lint_more", { n: extra });
     }
     findings.length = 0;

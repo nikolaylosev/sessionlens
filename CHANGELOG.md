@@ -20,6 +20,8 @@
   code of a helper written after the test. An `if`, a `while`, a `switch` and a loop with a check in it are reported as before.
 - **A draft in a temporary folder is not judged as a test.** While the session writes the project's code elsewhere, the checks for
   conditional logic, magic numbers, assertions without messages and repeated assertions leave such a file out.
+- **The order of an assertion's arguments is one finding per file.** It is one habit, and it was up to three findings in each file.
+  Now the first place is shown with the number of the others.
 
 ## 0.8.7
 

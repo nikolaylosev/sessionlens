@@ -164,6 +164,31 @@ test("assert_args_reversed: literal in the actual slot", async () => {
   ]);
 });
 
+test("assert_args_reversed: one finding a file, with the number of the others (0.8.8)", async () => {
+  const py = (...lines) => "def test_add(self):\n" + lines.map((l) => `    self.assertEqual(${l})\n`).join("");
+  const at = (file, n, args, more = "") =>
+    `assert_args_reversed/lint medium: ${file}:${n} — assertEqual(${args}) — the literal usually goes first (expected), the value under test second (actual); this reads reversed [python/assert-args-reversed]${more}`;
+  const A = "tests/test_cart.py",
+    B = "tests/test_menu.py";
+  const four = py("cart.size(), 1", "1, cart.size()", "cart.total(), 5", "cart.tax(), 2", "cart.sum(), 7");
+  assert.deepEqual(await lintFound("qa-python", A, four, "assert_args_reversed"), [at(A, 2, "cart.size(), 1", " (+3 more of the same in this file)")]);
+  // each file has its own
+  const lr = LensLint.run(
+    {
+      events: [
+        { seq: 1, kind: "write", file: A, new_content: four },
+        { seq: 2, kind: "write", file: B, new_content: py("menu.size(), 1") },
+      ],
+    },
+    Lens.profile("qa-python"),
+    {},
+  );
+  assert.deepEqual(
+    lr.findings.filter((f) => f.check === "assert_args_reversed").map((f) => f.message),
+    [at(A, 2, "cart.size(), 1", " (+3 more of the same in this file)"), at(B, 2, "menu.size(), 1")].map((x) => x.replace(/^\S+ medium: /, "")),
+  );
+});
+
 const PW = 'import { test, expect } from "@playwright/test";\n';
 
 test("lint_valid_title: an empty title or a duplicate prefix (Playwright)", async () => {

@@ -591,7 +591,7 @@ function run(session, cfg, settings) {
 - The message cap (`CAP = 3`) works **within one call of
   `run()`**, per `(check, seq)` pair, that is per file — if one file gives
   30 identical findings of one check in one analysis, the first 3 are shown
-  plus "+27 more" in the text of the last one. This is not a persistent limit, just
+  plus "+27 more" in the text of the last one. Since 0.8.8 `assert_args_reversed` shows 1 (`capOf`): it is one habit. This is not a persistent limit, just
   protection against one spammed report.
 - **One rule, one line, one finding** (since 0.1.125). A rule can report the same line twice with the same text:
   `playwright/no-conditional-in-test` reports both the `if` and the `&&` of `if (a && b)`. `run()` keeps the first
@@ -912,7 +912,7 @@ column), kept by hand: no test compares them, so a new check adds its row here t
 | no_app_reset | code | medium | engines only (ESLint Detox) |
 | unannotated_test_method | code | high | engines only (Java, C#) |
 | swallowed_exception | code | high | engines only (Java, C#, Python; Ruff's BLE001 and E722 since 0.1.129, once per line with tree-sitter's) |
-| assert_args_reversed | code | medium | engines only (Java, C#, Python) |
+| assert_args_reversed | code | medium; since 0.8.8 once per file, with the number of the others (`capOf` in `lint.js`) | engines only (Java, C#, Python) |
 | lint_valid_title | code | low | engines only (ESLint Playwright) |
 | focused_test | code | high | regex (lens.js) + engines (ESLint Playwright), an engine replaces the kinds it finds itself (§6.3) |
 | debug_leftover | code | medium | regex (lens.js) + engines (ESLint Playwright, ESLint Cypress, Ruff: T100, T201, T203; since 0.1.151 T201 and T203 only in a test file, `test_*.py`, `*_test.py`, `conftest.py`, lint.js `OUTPUT_RULES`), an engine replaces the kinds it finds itself (§6.3) |

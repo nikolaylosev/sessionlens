@@ -313,7 +313,7 @@ Only for the `qa-java` profile, via a real parse tree — [tree-sitter](https://
 | `unannotated_test_method` | High | A method named like a test (`test…`, in a class named `…Test`/`…Tests`/`…IT`) has no `@Test` or other JUnit/TestNG lifecycle annotation — the runner silently never calls it |
 | `no_assertion_after_action` | High | A `@Test` method calls other code but has no `assert*(...)` anywhere — nothing is actually verified (same check as Detox's, different language underneath) |
 | `swallowed_exception` | High | An empty (or comment-only) `catch` block — an exception here is silently swallowed and the test passes regardless |
-| `assert_args_reversed` | Medium | `assertEquals(actualValue, 200)` — the literal usually goes first (expected), the value under test second; this reads reversed. Only the unambiguous 2-argument form is checked |
+| `assert_args_reversed` | Medium | `assertEquals(actualValue, 200)` — the literal usually goes first (expected), the value under test second; this reads reversed. Only the unambiguous 2-argument form is checked. One finding per file (0.8.8) |
 
 Applies to `.java` files only — `.kt` (Kotlin) files in the same profile are not parsed by this grammar and simply produce no tree-sitter findings; the language-agnostic checks (sleeps, skips, weak assertions) still apply to them as before.
 
@@ -326,7 +326,7 @@ Only for the `qa-c#` profile, via tree-sitter, same recipe as Java — same four
 | `unannotated_test_method` | High | A method named like a test, in a class named `…Test`/`…Tests`, has none of `[Test]`/`[Fact]`/`[TestMethod]`/lifecycle attributes — the runner silently never calls it |
 | `no_assertion_after_action` | High | A `[Test]`/`[Fact]`/`[TestMethod]` method calls other code but has no `Assert.*`/`.Should()` anywhere — nothing is actually verified |
 | `swallowed_exception` | High | An empty (or comment-only) `catch` block |
-| `assert_args_reversed` | Medium | `Assert.AreEqual(actualValue, 200)` or `Assert.Equal(actualValue, 200)` — the literal usually goes first (expected). Only the unambiguous 2-argument form is checked |
+| `assert_args_reversed` | Medium | `Assert.AreEqual(actualValue, 200)` or `Assert.Equal(actualValue, 200)` — the literal usually goes first (expected). Only the unambiguous 2-argument form is checked. One finding per file (0.8.8) |
 
 #### Python
 
@@ -336,7 +336,7 @@ For the `qa-python` profile, and for the `.py` files of `qa-api` (0.1.129). Via 
 |---|---|---|
 | `no_assertion_after_action` | High | A `test_…` function or method calls other code but has no `assert` statement, `assert*(...)` call, Playwright's `expect(...)`, `pytest.fail(...)`, `pytest.raises(...)`/`pytest.warns(...)` or `raise` of its own — nothing is actually verified. A function or method of the same file that checks, such as `self.check(...)`, counts as one (0.8.4). Functions decorated `@pytest.fixture` are never checked, even if named `test_…` |
 | `swallowed_exception` | High | An `except:` block whose body is only `pass` or `...` |
-| `assert_args_reversed` | Medium | unittest-style `self.assertEqual(actualValue, 5)` — the literal usually goes first. Does not apply to a plain `assert` statement, which has no fixed argument order |
+| `assert_args_reversed` | Medium | unittest-style `self.assertEqual(actualValue, 5)` — the literal usually goes first. Does not apply to a plain `assert` statement, which has no fixed argument order. One finding per file (0.8.8) |
 
 Since 0.1.129 the Python engine also runs [Ruff](https://docs.astral.sh/ruff/) (in `qa-python`, and on `qa-api`'s `.py` files). Its rules report under checks SessionLens already has; a finding's tag says `ruff`:
 
