@@ -1555,7 +1555,7 @@ transcript text, prompts, model answers or keys in it (checked by `test/vscode-i
 
 In `spec.js`, `extractorFor(language, file)` decides how a file is read: by the profile's language, and for `api`, `mobile`, `any`
 by the file's extension. The extractors (`EXTRACT` and `robotTests`): `typescript` (also `cypress`, `detox`), `python`,
-`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`; both by `jvmTests()` since 0.8.7), `csharp`, `go`, `karate` (`.feature`), `robot`
+`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`; both, and `csharp`, by `annotatedTests()` since 0.8.7), `csharp`, `go`, `karate` (`.feature`), `robot`
 (the `*** Test Cases ***` and `*** Tasks ***` sections). Code without a known extension (the text of a message): `api` reads it
 as TS/JS (as in 0.1.103), `mobile` and `any` try all of their syntaxes. The result `null` means "this file
 cannot be read": it does not take part in coverage. If a session has no readable file at all, `coverage()` returns
@@ -1567,6 +1567,10 @@ modifiers before its name. `test_fn_pattern` of qa-java, qa-api and qa-mobile an
 On assertj, mockito, junit5-samples and spring-petclinic it finds the 18,988 tests tree-sitter finds and no other method
 (17,616 before). The parts can be read in one way only, so a file with no method after its annotations stays linear.
 The annotations' text counts for the coverage, without `@…Source` (the rows of a parameterized test).
+A C# test (`Lens.CS_TEST`) is made the same way: a list of attributes with `Test`, `TestMethod`, `DataTestMethod`, `TestCase`,
+`TestCaseSource` or a name that ends in `Fact` or `Theory`, anywhere in the list, then other lists, comments, `#if` lines,
+modifiers and the return type. On Polly, fluentassertions, samples.xunit and nunit-csharp-samples it finds the 8,237 tests
+tree-sitter finds (8,154 before) and 93 more that are tests too: 49 in files with parse errors, 44 facts of a project's own.
 
 Since 0.1.144 a test file the session only read counts too: the import keeps the text of a test file read whole
 (`seen_content` on the read step: Claude Code's Read from the first line to the last, Cursor's read with no offset or

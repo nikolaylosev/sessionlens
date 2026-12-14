@@ -1625,12 +1625,28 @@ var require_lens = __commonJS({
       const JVM_MARK = String.raw`@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b`;
       const JVM_ANY = String.raw`@(?!interface\b)[\w.]+(?:[ \t]*${JVM_ARGS})?`;
       const JVM_HEAD = String.raw`${JVM_MARK}(?:[ \t]*${JVM_ARGS})?(?:${JVM_GAP}(?!${JVM_MARK})${JVM_ANY})*${JVM_GAP}` + String.raw`(?:(?:public|protected|private|internal|static|final|abstract|synchronized|default|open|override|suspend)\s+)*(?:<[^;(){}]*?>\s+)?` + String.raw`(?!(?:class|interface|enum|record|object|new|return)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\s+` + "`?((?<=`)[^`\\n]+|\\w+)`?\\s*\\(";
-      const JVM_TEST = { ARGS: JVM_ARGS, ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD };
+      const JVM_TEST = { ANY: JVM_ANY, MARK: JVM_MARK, HEAD: JVM_HEAD, DATA: String.raw`@\w*Source\b[ \t]*${JVM_ARGS}` };
+      const CS_STRING = String.raw`"""(?:(?!""")[^])*"""|@\$?"(?:[^"]|"")*"(?!")|"(?!"")(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)+'`;
+      const csInside = (inner) => String.raw`(?:[^()[\]"'@]|@(?!\$?")|${CS_STRING}${inner ? "|" + inner : ""})*`;
+      const csGroup = (inner) => String.raw`[(\[]${csInside(inner)}[)\]]`;
+      const CS_ARGS = csGroup(csGroup(csGroup(csGroup(""))));
+      const CS_GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/|#[^\n]*\n)*`;
+      const CS_ANY = String.raw`\[${csInside(CS_ARGS)}\]`;
+      const csMark = (names) => String.raw`\[\s*(?:\w+\s*:(?!:)\s*)?(?:[\w.]+\s*(?:${CS_ARGS})?\s*,\s*)*(?:\w+\.)*(?:${names})(?:Attribute)?(?=\s*[(,\]])`;
+      const CS_ONE = csMark(String.raw`Test|\w*Fact|\w*Theory|TestMethod|DataTestMethod`);
+      const CS_MARK = csMark(String.raw`Test|\w*Fact|\w*Theory|TestMethod|DataTestMethod|TestCase|TestCaseSource`);
+      const CS_HEAD = String.raw`(?:(?=${CS_ONE})${CS_ANY}(?:${CS_GAP}(?!${CS_ONE})${CS_ANY})*|(?=${CS_MARK})${CS_ANY}(?:${CS_GAP}(?!${CS_ONE})${CS_ANY}){0,100})${CS_GAP}` + String.raw`(?:(?:public|protected|private|internal|static|async|virtual|override|sealed|new|unsafe|partial)\s+)*` + String.raw`(?!(?:class|struct|interface|enum|record|return|await)\b)[\w.]+(?:<[^;(){}]*>)?(?:\[\])*\??\s+@?(\w+)\s*(?:<[^;(){}]*>)?\s*\(`;
+      const CS_TEST = {
+        ANY: CS_ANY,
+        MARK: CS_MARK,
+        HEAD: CS_HEAD,
+        DATA: String.raw`\b(?:InlineData|MemberData|ClassData|TestCase|TestCaseSource|DataRow|DynamicData)\s*${CS_ARGS}`
+      };
       const API_TEST_PATTERNS = [
         /(?:async\s+)?def\s+(test\w*)\s*\(/g,
         new RegExp(JVM_HEAD, "g"),
         /\b(?:it|test)(?:\.\w+)?\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g,
-        /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
+        new RegExp(CS_HEAD, "g"),
         /func\s+(Test\w+)\s*\(/g,
         /\bpm\.test\s*\(\s*\\?['"`]([^'"`\\]+)/g,
         /^[ \t]*Scenario(?: Outline)?:\s*(.+)$/gm
@@ -1752,7 +1768,7 @@ var require_lens = __commonJS({
             /\.Should\(\)\.NotBeNull\(\)\s*;/g
           ],
           assert_line_patterns: [/\bAssert\.\w+\s*\(/, /\.Should\(\)/],
-          test_fn_pattern: /\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)/g,
+          test_fn_pattern: new RegExp(CS_HEAD, "g"),
           weaken_pairs: [
             [/Assert\.(?:AreEqual|Equal)/, /Assert\.(?:True|IsTrue|NotNull|IsNotNull|Contains)/],
             [/Is\.EqualTo|\.Should\(\)\.Be\(/, /Is\.Not\.Null|NotBeNull|Contains/]
@@ -7278,6 +7294,7 @@ var require_lens = __commonJS({
         pickConversation,
         printedFiles,
         JVM_TEST,
+        CS_TEST,
         logUntilStored,
         runChecks,
         temporaryFiles,
@@ -7676,22 +7693,22 @@ var require_spec = __commonJS({
         // end of another word (submit("…")). A body stops at the next test or a describe/context block (0.1.110: a describe
         // block was a test named after it, and a test.skip(…) after a test was swallowed by that test's body).
         typescript: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*(?<![\w.$])(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?\s*\(\s*(['"`])((?:(?!\2)[^\\\n]|\\.)+)\2[^\n]*\n((?:(?![ \t]*(?:(?:it|test)(?:\.(?:only|skip|fixme|fail|slow|concurrent|todo))?|(?:test\.)?describe(?:\.\w+)?|context)\s*\()[^\n]*\n?)*)/g,
-        csharp: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b[^\n]*\n(?:[ \t]*\[[^\n]*\n)*\s*(?:public\s+)?(?:async\s+)?(?:Task|void)\s+(\w+)\s*\([^)]*\)[^\n]*\n((?:(?![ \t]*\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)[^\n]*\n?)*)/g,
         karate: /((?:[ \t]*#[^\n]*\n)*)[ \t]*Scenario(?: Outline)?:\s*([^\n]+)\n((?:(?![ \t]*Scenario)[^\n]*\n?)*)/g,
         go: /((?:[ \t]*\/\/[^\n]*\n)*)[ \t]*func\s+(Test\w+)\s*\([^)]*\)[^\n]*\n((?:(?!func\s+Test)[^\n]*\n?)*)/g
       };
-      let jvm = null;
-      function jvmTests() {
-        if (!jvm) {
-          const { ARGS, ANY, MARK, HEAD } = (typeof Lens !== "undefined" ? Lens : require_lens()).JVM_TEST;
-          const lead = String.raw`(?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*[ \t]*(?:(?!${MARK})${ANY}\s*)*`;
+      const annotated = {};
+      function annotatedTests(x) {
+        if (!annotated[x]) {
+          const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+          const { ANY, MARK, HEAD, DATA } = x === "csharp" ? lens.CS_TEST : lens.JVM_TEST;
+          const lead = String.raw`(?:[ \t]*(?:\/\/|\*|\/\*\*)[^\n]*\n)*[ \t]*(?:(?!${MARK})${ANY}\s*){0,30}`;
           const params = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)[^\n]*\n`;
-          jvm = {
+          annotated[x] = {
             test: new RegExp(String.raw`(${lead})(${HEAD})${params}((?:(?![ \t]*${MARK})[^\n]*\n?)*)`, "g"),
-            data: new RegExp(String.raw`@\w*Source\b[ \t]*${ARGS}`, "g")
+            data: new RegExp(DATA, "g")
           };
         }
-        return jvm;
+        return annotated[x];
       }
       function robotTests(code) {
         const out = [];
@@ -7769,7 +7786,7 @@ var require_spec = __commonJS({
         java: /^[ \t]*(?:\/\/|\*|@\w)[^\n]*$/,
         // an annotation above @Test is the next test's too
         kotlin: /^[ \t]*(?:\/\/|\*|\/\*\*|@\w)[^\n]*$/,
-        csharp: /^[ \t]*\/\/[^\n]*$/,
+        csharp: /^[ \t]*(?:\/\/|\[)[^\n]*$/,
         karate: /^[ \t]*#[^\n]*$/,
         go: /^[ \t]*\/\/[^\n]*$/
       };
@@ -7808,16 +7825,16 @@ var require_spec = __commonJS({
       }
       function extract(code, x) {
         if (x === "robot") return robotTests(code);
-        const java = x === "java" || x === "kotlin";
-        const rx = java ? jvmTests().test : EXTRACT[x];
+        const marked = x === "java" || x === "kotlin" || x === "csharp";
+        const rx = marked ? annotatedTests(x).test : EXTRACT[x];
         rx.lastIndex = 0;
         const out = [];
         const ms = [...code.matchAll(rx)];
         let carried = "";
         ms.forEach((m, i) => {
-          const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : java ? m[3] : m[2]).replace(/^`|`$/g, "");
-          let body = x === "typescript" || java ? m[4] : m[3];
-          const lead = carried + (java ? (m[1] + m[2]).replace(jvmTests().data, "") : m[1] || "");
+          const name = (x === "typescript" ? m[3].replace(/\\(['"`\\])/g, "$1") : marked ? m[3] : m[2]).replace(/^`|`$/g, "");
+          let body = x === "typescript" || marked ? m[4] : m[3];
+          const lead = carried + (marked ? (m[1] + m[2]).replace(annotatedTests(x).data, "") : m[1] || "");
           carried = "";
           const next = ms[i + 1];
           if (next && next.index === m.index + m[0].length) [body, carried] = splitTrailingComment(body, x);
