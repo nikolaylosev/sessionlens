@@ -2,6 +2,12 @@
 
 ## 0.8.8
 
+### Changed
+- **The Assertions table lists only what has to do with assertions.** Half of its rows could be “0 → 0”: edits of imports, comments
+  and helpers, which read as tests without assertions. They are one line under the table now: “20 more edits with no
+  assertion before or after”. And the first version of a file is in the table, with the number of its assertions: a test
+  file written once was not there at all.
+
 ### Fixed
 - **A line of the specification without an ID is never “with no test”.** SessionLens numbers such lines itself (R1, R2…), and no
   test can name a number its author never saw. A specification without any IDs was not checked for that reason, but one line

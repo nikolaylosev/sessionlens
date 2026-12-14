@@ -729,21 +729,31 @@ export function renderReview() {
       );
     })
     .join("");
-  const deltas = s.events.filter((e) => e.assert_delta);
-  $("#asserts").innerHTML = deltas.length
-    ? `<table><tr>${T("asserts_hdr")
-        .map((h) => `<th>${esc(h)}</th>`)
-        .join("")}</tr>${deltas
-        .map((e) => {
-          const d = e.assert_delta;
-          const w = d.weakened
-            .map((x) => `${x.test}: ${x.reason}`)
-            .concat(d.removed.map((r) => `${r.test}: ${r.before}→${r.after}`))
-            .join("; ");
-          return `<tr><td>${esc(e.seq)}</td><td>${esc(e.file)}${e.part ? ` <span class="muted">${esc(T("asserts_part"))}</span>` : ""}</td><td>${esc(d.old)}</td><td>${esc(d.new)}</td><td>${d.identical ? `<span class="muted">${T("identical")}</span>` : esc(w) || `<span class="muted">${T("no_weak")}</span>`}</td></tr>`;
-        })
-        .join("")}</table>`
-    : `<p class="muted">${T("no_compare", { tail: s.events.filter((e) => e.new_content).length ? T("code_once") : T("no_code") })}</p>`;
+  const { rows, idle } = Lens.assertRows(s.events, Lens.profile(s.profile));
+  const verdict = (d) => {
+    if (!d) return `<span class="muted">${T("asserts_first")}</span>`;
+    if (d.identical) return `<span class="muted">${T("identical")}</span>`;
+    const w = d.weakened
+      .map((x) => `${x.test}: ${x.reason}`)
+      .concat(d.removed.map((r) => `${r.test}: ${r.before}→${r.after}`))
+      .join("; ");
+    return esc(w) || `<span class="muted">${T("no_weak")}</span>`;
+  };
+  $("#asserts").innerHTML =
+    (rows.length
+      ? `<table><tr>${T("asserts_hdr")
+          .map((h) => `<th>${esc(h)}</th>`)
+          .join("")}</tr>${rows
+          .map(
+            (r) =>
+              `<tr><td>${esc(r.seq)}</td><td>${esc(r.file)}${r.part ? ` <span class="muted">${esc(T("asserts_part"))}</span>` : ""}</td><td>${r.old === null ? "—" : esc(r.old)}</td><td>${esc(r.new)}</td><td>${verdict(r.delta)}</td></tr>`,
+          )
+          .join("")}</table>`
+      : "") +
+    (idle ? `<p class="muted">${esc(T(rows.length ? "asserts_idle" : "asserts_idle_only", { n: idle }))}</p>` : "") +
+    (rows.length || idle
+      ? ""
+      : `<p class="muted">${T("no_compare", { tail: s.events.filter((e) => e.new_content).length ? T("code_once") : T("no_code") })}</p>`);
   // the tests that assert through a page object's expect…() methods, and how many assertions each method has (0.1.127)
   const po = Lens.poAssertions(s.events, Lens.profile(s.profile));
   if (po.length)

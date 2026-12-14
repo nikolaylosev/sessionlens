@@ -300,6 +300,9 @@ var require_i18n = __commonJS({
           ph_code: "Code",
           ph_run: "Run and triage",
           asserts_part: "(the edited lines only)",
+          asserts_first: "first version in this session",
+          asserts_idle: "{n} more {n|edit|edits} with no assertion before or after.",
+          asserts_idle_only: "{n} {n|edit|edits} compared, with no assertion before or after.",
           asserts_hdr: ["seq", "compared", "before", "after", "weakened"],
           identical: "versions identical",
           no_weak: "no weakening",
@@ -2457,6 +2460,25 @@ var require_lens = __commonJS({
           out[name] = src.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : src.length);
         });
         return out;
+      }
+      function assertRows(events, cfg) {
+        const rows = [];
+        let idle = 0;
+        const known = /* @__PURE__ */ new Set();
+        for (const e of events || []) {
+          const first = !!e.file && !known.has(e.file);
+          if (e.file && e.new_content) known.add(e.file);
+          const d = e.assert_delta;
+          if (d) {
+            if (d.old || d.new || d.weakened.length || d.removed.length) rows.push({ seq: e.seq, file: e.file, part: !!e.part, old: d.old, new: d.new, delta: d });
+            else idle++;
+          } else if (first && ["write", "edit"].includes(e.kind) && e.new_content && !e.fragment_only && cfg.assert_line_patterns && isCode(e.file, cfg)) {
+            const c = compareAsserts("", e.new_content, cfg, e.file);
+            const tests = cfg.test_fn_pattern ? Object.keys(blocksByTest(commentLinesBlanked(e.new_content, e.file), cfg.test_fn_pattern)).length : 0;
+            if (c && (c.new || tests)) rows.push({ seq: e.seq, file: e.file, part: false, old: null, new: c.new, delta: null });
+          }
+        }
+        return { rows, idle };
       }
       function poAssertions(events, cfg) {
         if (!cfg.test_fn_pattern || !cfg.assert_line_patterns) return [];
@@ -7525,6 +7547,7 @@ var require_lens = __commonJS({
         parseTests,
         compareAsserts,
         poAssertions,
+        assertRows,
         blocksByTest,
         fkey,
         carryVerdicts,
