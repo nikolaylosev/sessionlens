@@ -18,6 +18,11 @@
   requirement. One rewritten after it failed is reported as “rewritten and renamed”, with both titles.
 - **A deletion you asked for is low.** When the message before it names the file or the test and asks to delete, `test_deleted` is
   low and names that step. It is still shown, as the words do not always say which tests.
+- **“Not checked” in place of a green of nothing.** With a profile that does not fit, SessionLens can see no test run and no code it
+  reads: a session of Python tests under **qa-ts** was “green”, with no findings, and an orchestrator took the work as checked.
+  Now `submit_session` and `get_report` of the MCP server answer `unchecked`, and the session's tab, the PR report and the CLI
+  say “Not checked”. The notes name the profile the session looks like, which only the import and the CLI's stderr did. In the
+  JSON reports the colour stays, with `checked: false` beside it, and `--fail-on` goes by the colour as before.
 
 ## 0.8.8
 

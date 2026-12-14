@@ -204,7 +204,7 @@ test("a block's who: worker for a test of a requirement in the specification, pe
 test("submit_session on a folder: each session, the totals, and what could not be reviewed", async () => {
   const r = (await call(server({ profile: "qa-ts" }), "submit_session", { path: "runs" })).structuredContent;
   assert.equal(r.schema, "sessionlens/mcp-summary@1");
-  assert.deepEqual(r.totals, { sessions: 2, red: 1, yellow: 0, green: 1, skipped: 1 });
+  assert.deepEqual(r.totals, { sessions: 2, red: 1, yellow: 0, green: 1, unchecked: 0, skipped: 1 });
   assert.deepEqual(
     r.sessions.map((x) => [x.file, x.verdict]),
     [

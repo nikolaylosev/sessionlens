@@ -1,7 +1,7 @@
 // @ts-check
 /* SessionLens panel — a session's tab: review, specification, model segmentation. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
-import { $, LABEL, SEV, T, VCOL, VLABEL, devFinding, devLog, esc, fkey, srcLabel, state } from "./common.js";
+import { $, LABEL, SEV, T, VCOL, devFinding, devLog, esc, fkey, srcLabel, state } from "./common.js";
 import { curS, needEngine, profileVerdicts, updateSession } from "./store.js";
 import { analyze, analyzeNow } from "./analysis.js";
 import { keptEdits, keptOutputs, pickTranscript, piDeps, profileSummary, readFile, transcriptSource } from "./sessions.js";
@@ -475,10 +475,10 @@ export function renderReview() {
     m = s.metrics || Lens.metrics(s.events, Lens.profile(s.profile));
   const runs = s.events.filter((e) => e.kind === "run_tests" && e.tests),
     last = runs[runs.length - 1];
-  $("#hdr").style.setProperty("--v", VCOL[v]);
+  $("#hdr").style.setProperty("--v", LensReport.checked(s) ? VCOL[v] : "var(--muted)"); // nothing was checked: no colour
   const unv = !Lens.isValidated(s.profile, profileVerdicts(s.profile));
   $("#hdr").innerHTML =
-    `<h1>${esc(Lens.displayName(s))}<span class="badge">${esc(VLABEL[v])}</span></h1><div class="m">${esc(Lens.otherName(s))} · <span class="pi-hdr" title="${esc(profileSummary(Lens.profileInfo(s.profile, piDeps(s.profile))))}">${esc(s.profile)}</span> · ${esc(T("events", { n: s.events.length }))} · ${T("hdr_result")}: ${last ? esc(T("passed_failed", { p: last.tests.passed, f: last.tests.failed })) : T("no_runs")}</div>${unv ? `<span class="warn">${esc(T("unverified", { p: s.profile, n: Lens.UNVERIFIED_MIN }))}</span>` : ""}`;
+    `<h1>${esc(Lens.displayName(s))}<span class="badge">${esc(LensReport.verdictLabel({ verdict: v, checked: LensReport.checked(s) }))}</span></h1><div class="m">${esc(Lens.otherName(s))} · <span class="pi-hdr" title="${esc(profileSummary(Lens.profileInfo(s.profile, piDeps(s.profile))))}">${esc(s.profile)}</span> · ${esc(T("events", { n: s.events.length }))} · ${T("hdr_result")}: ${last ? esc(T("passed_failed", { p: last.tests.passed, f: last.tests.failed })) : T("no_runs")}</div>${unv ? `<span class="warn">${esc(T("unverified", { p: s.profile, n: Lens.UNVERIFIED_MIN }))}</span>` : ""}`;
   $("#metrics").innerHTML = [
     `${T("m_reads")} <b>${esc(m.reads)}</b>`,
     `${T("m_edits")} <b>${esc(m.edits)}</b>`,

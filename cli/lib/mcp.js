@@ -83,6 +83,7 @@ function actionOf(f, stats) {
 
 const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding agent you gave a task to: did it test honestly (tests deleted or weakened, failures hidden, tests never run, the specification not covered). Give it the session once the agent has finished, with the profile of the project and the specification you gave the agent.
 Each finding has an action. block: do not accept the work as it is; its who says what to do. who "worker": the test is one of a requirement of the specification you gave (requirement names it), so return the work to the agent. who "person": nothing says whether the test was needed, so hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
+A verdict "unchecked" is no approval: nothing in the session could be reviewed with that profile. The notes say which profile the session looks like; submit the same log once more with it, and tell the person when there is none.
 When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.
 When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note.
 You can tell the person what you make of the findings with suggest_verdicts: per finding (its key), a verdict you suggest and why, with a quote from the session. You know the task and what you told the agent; the person sees your suggestions under the findings and decides. Call it right after submit_session, with the keys of its answer, before you wait for the person: the panel keeps your suggestions until it has analyzed the session, and a person who marks it reviewed before they come decides without them.`;
@@ -94,7 +95,7 @@ const TOOLS = [
     description:
       "Reviews the session log of an AI coding agent (Claude Code, Codex, Cursor) once it has finished: how it worked on the tests. Give path (a .jsonl log, or a folder of them for a summary) or text (the log itself). profile is the project's: " +
       Lens.PROFILES.join(", ") +
-      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green) and the findings, each with an action: block (do not accept as it is; who: worker, return it, the specification requires the test; who: person, ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
+      ". With spec or specPath, the requirements the tests should cover are checked. Returns the verdict (red, yellow, green, or unchecked: the profile saw no test run and no code it reads, so the review says nothing of the work) and the findings, each with an action: block (do not accept as it is; who: worker, return it, the specification requires the test; who: person, ask a person), ask (ask before you act), note. Pass on what is wrong in your own words, not the finding's text.",
     inputSchema: {
       type: "object",
       properties: {
@@ -267,6 +268,9 @@ function createServer(opts) {
   };
   const aside = (f) => ({ check: f.check, severity: f.severity, seq: f.seq, message: f.message, action: "note" });
 
+  /* "unchecked" in place of a colour when the profile saw no test run and no code it reads (0.8.9, LensReport.json's
+     checked: false): an orchestrator took such a green for checked work */
+  const colourOf = (rep, verdict = rep.verdict) => (rep.checked === false ? "unchecked" : verdict);
   // one analyzed session as the orchestrator reads it
   function outcome(s, context, notes) {
     const r = LensReport.json(s, { context });
@@ -280,7 +284,7 @@ function createServer(opts) {
       session: r.session,
       ...(r.task ? { task: r.task } : {}),
       profile: r.profile,
-      verdict: r.verdict,
+      verdict: colourOf(r),
       counts,
       findings: SEVERITIES.flatMap((sev) => r.findings.filter((f) => f.severity === sev)).map((f) => row(f, reqs)),
       context: (r.context || []).map(aside),
@@ -374,7 +378,7 @@ function createServer(opts) {
       schema: "sessionlens/mcp-summary@1",
       ...head,
       folder: log,
-      totals: { sessions: sessions.length, red: by("red"), yellow: by("yellow"), green: by("green"), skipped: skipped.length },
+      totals: { sessions: sessions.length, red: by("red"), yellow: by("yellow"), green: by("green"), unchecked: by("unchecked"), skipped: skipped.length },
       sessions,
       skipped,
     };
@@ -479,8 +483,8 @@ function createServer(opts) {
       session: rep.session,
       ...(rep.task ? { task: rep.task } : {}),
       profile: rep.profile,
-      verdict: Lens.verdict(own),
-      afterReview: Lens.verdict(own.filter((f) => !(f.verdict && f.verdict.v === "fp"))),
+      verdict: colourOf(rep, Lens.verdict(own)),
+      afterReview: colourOf(rep, Lens.verdict(own.filter((f) => !(f.verdict && f.verdict.v === "fp")))),
       counts: { findings: findings.length, confirmed: by("ok"), false: by("fp"), open: findings.filter((f) => !f.person).length },
       findings,
       context: rep.findings.filter((f) => context.has(f.check)).map(aside),

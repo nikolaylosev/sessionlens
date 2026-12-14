@@ -66,8 +66,25 @@
     });
     return I().t("unread_files", { n: groups.reduce((n, g) => n + g.files.length, 0), p: s.profile, list: list.join("; ") });
   }
+  /* Whether the profile saw a test run or code it reads (Lens.sawWork), or something to report all the same: not a missing
+     plan or specification, which says nothing of the work. In the owner's session of 14.12 the tests were Python and the
+     profile qa-ts: "green", no findings, and the orchestrator took the work as checked (0.8.9). */
+  const OF_THE_TASK = new Set(["no_spec", "stop_markers_missing"]);
+  const checked = (s) =>
+    [...(s.findings || []), ...(s.calibHidden || [])].some((f) => !OF_THE_TASK.has(f.check)) || L().sawWork(s.events, L().profile(s.profile));
+  /* "This session looks like qa-python, not qa-ts: …" (Lens.profileHint, with no manifests), or "" */
+  function profileLine(s) {
+    const hint = s.profile === "qa-generic" ? null : L().profileHint(s.events, s.profile); // qa-generic reads any stack's runs
+    if (!hint) return "";
+    const why = hint.reasons.map((r) => I().t(r.kind === "run" ? "guess_run" : "guess_file", { x: r.text })).join("; ");
+    return I().t("guess_report", { p: hint.profile, cur: s.profile, why });
+  }
+  const uncheckedLine = (s) => (checked(s) ? "" : I().t("unchecked", { p: s.profile }));
+  /* The word for a report's verdict: "Not checked" when nothing was. The verdict itself stays a colour in the JSON, with
+     checked: false beside it, as --fail-on and the list of sessions go by it */
+  const verdictLabel = (r) => I().t("verdict_" + (r.checked === false ? "unchecked" : r.verdict));
   // what the reports say of the session's files: the lines above, those there are
-  const fileNotes = (s) => [outdatedLine(s), unreadLine(s)].filter(Boolean);
+  const fileNotes = (s) => [uncheckedLine(s), profileLine(s), outdatedLine(s), unreadLine(s)].filter(Boolean);
 
   /* opts.context (the CLI's --ci): check names whose findings describe where the session ran, not how the agent worked.
      They leave findings for a list of their own, "context", and do not count in the verdict. */
@@ -81,6 +98,7 @@
       profile: s.profile,
       created: s.created,
       verdict: L().verdict(findings),
+      ...(checked(s) ? {} : { checked: false }), // "green" of nothing (0.8.9)
       metrics: s.metrics,
       spec: s.specParsed,
       ...(s.outdated && s.outdated.length ? { outdatedFiles: s.outdated } : {}),
@@ -92,5 +110,5 @@
     };
   }
 
-  return { json, modelOf, outdatedLine, unreadLine, fileNotes };
+  return { json, checked, modelOf, outdatedLine, unreadLine, profileLine, uncheckedLine, verdictLabel, fileNotes };
 });

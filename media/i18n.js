@@ -224,6 +224,7 @@
       verdict_red: "Red",
       verdict_yellow: "Yellow",
       verdict_green: "Green",
+      verdict_unchecked: "Not checked",
       no_events:
         "Could not recognise any event. Supported: Claude Code, Codex and Cursor Agent JSONL, a Cursor Agent CLI stream-json log, claude.ai conversations.json, /export, chat text.",
       unread_tools:
@@ -538,6 +539,8 @@
       guess_run: "the agent ran {x}",
       guess_file: "it wrote {x}",
       guess_manifest: "{x} lists {d}",
+      guess_report: "This session looks like {p}, not {cur}: {why}. Review its log again with that profile.",
+      unchecked: "Nothing was checked: with the profile {p} this session shows no test run and no code the profile reads.",
       guess_cli: "this session looks like {p}, not {cur}: {why}. If it is, run it again with --profile {p}",
       starter_write: "Write to project",
       starter_write_title: "Shows a diff of each file first; the files open unsaved after you say Write: {f}",

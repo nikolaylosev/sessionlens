@@ -88,9 +88,11 @@ medium  stop_markers_missing           #24   Code written without a plan
 | Red | there is at least one high finding |
 | Yellow | there is no high finding, and there is at least one medium finding |
 | Green | there are no high or medium findings; low findings don't affect the verdict |
+| Not checked | the profile saw no test run and no code it reads (0.8.9 and newer) |
 
-Green only means that the CLI found nothing serious, and it doesn't guarantee that the tests ran. For example, a session
-with a single message, "Done.", also gets Green, so always look at `runs` and `edits`.
+Green only means that the CLI found nothing serious, and it doesn't guarantee that the tests ran, so always look at `runs`
+and `edits`. "Not checked" often means a profile that doesn't fit: Python tests under `qa-ts`. The line under the verdict
+then names the profile the session looks like; run the CLI again with it.
 
 ### The lines at the top of the report
 
@@ -673,6 +675,11 @@ and so is `no_spec` when no specification is given. The answer has the verdict, 
 the context, what calibration hid, and the specification's requirements with the ones no test covers. For a folder,
 it has each session, the totals, and the logs that could not be reviewed.
 
+Since 0.8.9 the verdict is `unchecked` when the profile saw no test run and no code it reads. It is no approval: nothing of the
+work was reviewed. `notes` then names the profile the session looks like (`This session looks like qa-python, not qa-ts: the
+agent ran python3 -m unittest …`); submit the same log once more with it. `get_report` answers the same for a session in the
+panel, and a folder's totals count such sessions apart.
+
 Each finding has an `action`:
 
 | Action | When | What the orchestrator should do |
@@ -841,6 +848,7 @@ These messages don't change the exit code, but the report is incomplete:
 
 ### What the CLI doesn't stop
 
-A log with only messages can still get Green and exit code 0, even with `--fail-on`, because the verdict comes from the
-findings and such a log has none. So in CI, also check that `metrics.runs` and `metrics.edits` in the JSON report are above
-zero.
+A log with only messages, or one read with the wrong profile, says "Not checked" but still has exit code 0, even with
+`--fail-on`: the exit code goes by the findings, and such a log has none. In the JSON report its `verdict` is `green` with
+`checked: false` beside it (0.8.9 and newer). So in CI, also check that `checked` is not `false` and that `metrics.runs` and
+`metrics.edits` are above zero.
