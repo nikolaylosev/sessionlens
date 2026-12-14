@@ -5927,8 +5927,9 @@
     test_deleted(ev, cfg) {
       if (!cfg.test_fn_pattern) return [];
       const tests = (src) => blocksByTest(src, cfg.test_fn_pattern);
-      const norm = (b) =>
-        b
+      // without its comments (0.8.8): renamed with a comment reworded, a test was deleted
+      const norm = (b, file) =>
+        withoutComments(b, file)
           .split("\n")
           .slice(1)
           .map((l) => l.trim())
@@ -5978,7 +5979,7 @@
         const before = own.filter((v) => v.seq < at);
         const src = before.length ? before[before.length - 1].new_content : own.length ? own[0].prev_content : null;
         const then = src != null ? tests(src)[name] : undefined;
-        return then !== undefined && norm(then) !== body;
+        return then !== undefined && norm(then, file) !== body;
       };
       /* 0.1.139: renamed and rewritten in one change, most of the title kept. In the owner's session the agent rewrote its
          tests after a review and renamed "wrong password: stays on /login, …" to "… stays on the login page, …", and
@@ -6031,6 +6032,51 @@
           .split("\n")
           .filter((l) => !/^\s*(?:\/\/|#|\/\*|\*)/.test(l))
           .reduce((n, l) => n + (isAssertLine(l, cfg) ? 1 : 0) + (l.match(EXPECT_HELPER_CALLS) || []).length, 0);
+      /* 0.8.8: split into several tests, or renamed and rewritten with other words, and every check of it is in the tests
+         the same change added: the line itself, or the same assertion of the same text ("$visible" in the output, whatever
+         the output is called now). In the owner's session of 14.12 one test became three, as the main agent had asked, and
+         was "1 test deleted". Its other lines are still in the file too, 0.8 of them, as often as before: in the CI lab's
+         o4-12 the test that replaced one had the same check after other steps. Not a test that failed in its last run,
+         and not by numbers alone: toBe(3) says nothing of what is 3. */
+      const checkLines = (body, file) =>
+        withoutComments(body, file)
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => isAssertLine(l, cfg));
+      const LINE_PART = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|=>|[=!<>]=|[<>]|[A-Za-z_]\w*/g;
+      const ASSERT_WORD = /^(?:assert\w*|to[A-Z]\w*|not|in|is|[=!<>]=|[<>]|\d.*)$/;
+      const saysOf = (l) => {
+        const parts = l.match(LINE_PART) || [];
+        const texts = parts.filter((x) => /^["'`]/.test(x));
+        if (!texts.some((x) => (x.match(/[\p{L}\p{N}]/gu) || []).length >= 3)) return null;
+        return parts.filter((x) => texts.includes(x) || ASSERT_WORD.test(x)).join(" ");
+      };
+      const livesOn = (checks, pool) => {
+        if (!checks.length) return false;
+        const left = [...pool];
+        for (const l of checks) {
+          const says = saysOf(l);
+          let at = left.indexOf(l);
+          if (at < 0 && says) at = left.findIndex((x) => saysOf(x) === says);
+          if (at < 0) return false;
+          left.splice(at, 1);
+        }
+        pool.splice(0, pool.length, ...left);
+        return true;
+      };
+      const codeLines = (src, file) =>
+        withoutComments(src, file)
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => l && !/^[})\];,]*$/.test(l));
+      const stepsStay = (body, was, now, file) => {
+        const steps = norm(body, file)
+          .split("\n")
+          .filter((l) => l && !isAssertLine(l, cfg));
+        const [a, b] = [codeLines(was, file), codeLines(now, file)];
+        const times = (lines, l) => lines.filter((x) => x === l).length;
+        return steps.filter((l) => times(b, l) >= times(a, l)).length >= steps.length * 0.8;
+      };
       // ---- a test removed from a file ----
       const last = {};
       for (const e of versions) {
@@ -6044,8 +6090,15 @@
           nm = tests(e.new_content);
         const added = Object.keys(nm)
           .filter((k) => !(k in om))
-          .map((k) => norm(nm[k]));
-        const renamed = (k) => norm(om[k]) && added.includes(norm(om[k])) && !rewrittenSinceRun(e.file, e.seq, k, norm(om[k]));
+          .map((k) => norm(nm[k], e.file));
+        const renamed = (k) => {
+          const body = norm(om[k], e.file);
+          return body && added.includes(body) && !rewrittenSinceRun(e.file, e.seq, k, body);
+        };
+        // the checks of the tests this change added, each to stand for one check of a removed test (livesOn)
+        const pool = Object.keys(nm)
+          .filter((k) => !(k in om))
+          .flatMap((k) => checkLines(nm[k], e.file));
         const removed = Object.keys(om).filter((k) => !(k in nm) && !renamed(k) && !kept(e.file, e.seq, k));
         const retitled = new Set(); // the added tests that already stand for a removed one
         const replaced = []; // [old title, new title]: rewritten and renamed after it failed, named as such
@@ -6059,8 +6112,9 @@
           }
           const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || Object.keys(nm).find((n) => fit(n) && sameReq(k, n, om, nm));
           if (to) retitled.add(to);
-          if (to && ownRedRun(e.file, e.seq, [k])) replaced.push([k, to]);
-          return !to;
+          const wasRed = ownRedRun(e.file, e.seq, [k]);
+          if (to && wasRed) replaced.push([k, to]);
+          return !to && (!!wasRed || !stepsStay(om[k], before, e.new_content, e.file) || !livesOn(checkLines(om[k], e.file), pool));
         });
         if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, undefined, ownRedRun(e.file, e.seq, gone));
         if (replaced.length)
