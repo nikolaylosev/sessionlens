@@ -3482,7 +3482,12 @@
   /* A document's text is kept as doc_content (0.1.130), for no check: the Specification section offers a document of
      test cases the agent wrote (LensSpec.offers), and its text was dropped here with the rest. */
   const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
+  /* A test file in a language the profile does not read (0.8.7): test_k5.py in a qa-ts session. Its text is for the
+     specification's coverage alone (other_tests, LensSpec.coverage), no check reads it. By its name, as a runner finds
+     it: a helper beside the tests names no requirement. Not a copy in a temporary folder: a mutated one covers nothing. */
+  const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
   function stripNonSource(events, cfg) {
+    const others = new Map(); // such a file → its last step and text: one copy, not one for each edit
     for (const e of events) {
       if (!e.new_content || !e.file) continue;
       if (/\.feature$/i.test(e.file)) continue;
@@ -3491,11 +3496,13 @@
         if (DOC_RX.test(e.file) && !e.fragment_only) e.doc_content = e.new_content.slice(0, 100000);
         if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
         else delete e.prev_content;
+        if (otherTest(e.file)) others.set(e.file, { e, text: e.new_content });
         delete e.new_content;
         delete e.text_at_end;
         delete e.code_versions;
       }
     }
+    for (const { e, text } of others.values()) e.other_tests = text;
     return events;
   }
 
@@ -3992,7 +3999,8 @@
      import for it: recountUnittest */
   // 34: the edits of a file the session does not know whole, each by its own lines (editPart, 0.8.6)
   // 35: a mock's assertions and pytest.raises (0.8.6): recountUnittest too
-  const IMPORT_GEN = 35;
+  // 36: the tests in a language the profile does not read, for the specification's coverage (0.8.7)
+  const IMPORT_GEN = 36;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4068,6 +4076,13 @@
           .split("\n")
           .some((l) => isAssertLine(l, cfg)),
     );
+  }
+  /* A session imported before 0.8.7 (IMPORT_GEN 36) with a requirement "with no test" and a test file of another
+     language, whose text was not kept. Not one with files read from the disk (at_end), as below. */
+  function otherTestsUnkept(s) {
+    const c = s.coverage;
+    if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
+    return s.events.some((e) => ["write", "edit"].includes(e.kind) && e.file && otherTest(e.file) && e.new_content == null && e.other_tests == null);
   }
   /* A session imported before 0.8.6 (IMPORT_GEN 34) with an edit lost: of a file first known by an edit's lines, with the
      text the step before it left. The stored steps do not have its lines, so only a new import gives them. Not one with
@@ -4294,6 +4309,7 @@
     )
       return true;
     if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
+    if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -7203,7 +7219,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.6";
+  const ANALYSIS_VERSION = "0.8.7";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
