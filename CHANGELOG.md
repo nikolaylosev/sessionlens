@@ -7,6 +7,10 @@
   test can name a number its author never saw. A specification without any IDs was not checked for that reason, but one line
   with an ID was enough to report all the others, high, after every round. Now only the requirements with an ID of
   their own are checked, and the coverage table shows “—” for the others.
+- **Two kinds of red runs no longer make the next edit a “fix without triage”.** An agent that breaks the code on purpose, sees
+  the tests fail and puts the code back in the same command has shown that the tests work, and there is nothing to
+  triage. And when the output names every failed test, an edit of another test file repairs none of them. An edit of a
+  helper, of the failed file or after a failure the output does not name is reported as before.
 
 ## 0.8.7
 

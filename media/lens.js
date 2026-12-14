@@ -4942,7 +4942,9 @@
           .split(/\s+/)
           .filter((t) => t && !t.startsWith("-"))
           .map(unquote);
-        if (args.length >= 2) out.push(args[args.length - 1], args[args.length - 1].replace(/\/+$/, "") + "/" + args[args.length - 2].split("/").pop());
+        // into a folder the file keeps its name; `cp a.py /tmp/a.bak` writes no a.py (0.8.8: it hid the edit of a.py after it)
+        const to = args[args.length - 1];
+        if (args.length >= 2) out.push(to, ...(fileLike(to) ? [] : [to.replace(/\/+$/, "") + "/" + args[args.length - 2].split("/").pop()]));
       }
     }
     return out.filter((t) => t && !/^\/dev\//.test(t));
@@ -5161,6 +5163,50 @@
     const now = replacements(x.cmd);
     const then = replacements(before.cmd);
     return now.length > 0 && now.every(([a, b]) => then.some(([c, d]) => a === d && b === c));
+  }
+  /* A run of code the agent broke itself, to see the tests fail, and put back in the same command (0.8.8): `cp a.py
+     bak && sed -i 's/…/pass/' a.py && pytest; cp bak a.py; pytest`. Its red is no failure to triage. A test run stands
+     between an edit of a file and what puts that file back (git checkout / git restore, cp or mv over it, the same
+     texts swapped back). When the command also runs the tests on the whole code, the output must show no more red
+     results than it has runs of the broken one. */
+  const RED_RESULT = /^FAILED \(|^(?!\s*Test Suites:).*\b[1-9]\d* (?:failed|errors?)\b|^--- FAIL|\bFailures: [1-9]/gm;
+  function brokenOnPurpose(e, cfg) {
+    const cmd = String(e.cmd || "");
+    const bare = shellText(cmd);
+    const starts = [0, ...[...bare.matchAll(/&&|\|\|?|;|\n/g)].map((m) => m.index + m[0].length)];
+    const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg));
+    if (!runs.length) return false;
+    const onBroken = runs.filter((at) => {
+      const [before, after] = [cmd.slice(0, at), cmd.slice(at)];
+      const edited = shellEdits(before, cfg, e.dir);
+      if (!edited.length) return false;
+      const back = putsBack(after).filter(Boolean).map(deletes);
+      const then = replacements(before);
+      const swapped = replacements(after).some(([a, b]) => then.some(([c, d]) => a === d && b === c));
+      const again = swapped ? shellEdits(after, cfg, e.dir).map(deletes) : [];
+      return edited.every((f) => [...back, ...again].some((hit) => hit(f)));
+    });
+    if (!onBroken.length) return false;
+    return onBroken.length === runs.length || (String(e.text || "").match(RED_RESULT) || []).length <= onBroken.length;
+  }
+  /* The test files with a failed test in a run, when its output names every failure, else null (0.8.8): by the names
+     the parser took, or by the list Playwright prints under "1 failed" (the last lines of its output, which `tail`
+     keeps). */
+  const RED_FILE = /^(.*?\.(?:[cm]?[jt]sx?|py|java|kts?|cs|go))(?=::|:\d+|$)/;
+  const PW_FAILED = /^[ \t]*(\d+) (?:failed|flaky)[ \t]*\n((?:[ \t]+(?:\[[^\]\n]*\] › )?\S+?:\d+:\d+ › [^\n]*(?:\n|$))*)/gm;
+  function redFiles(e) {
+    const t = e.tests;
+    const n = t.failed + (t.errors || 0);
+    let files = (t.failed_names || []).map((x) => RED_FILE.exec(String(x)));
+    if (files.length < n) {
+      const text = String(e.text || "");
+      const lists = [...text.matchAll(PW_FAILED)];
+      const whole = lists.length === (text.match(/\b[1-9]\d* (?:failed|flaky)\b/g) || []).length;
+      const lines = lists.map((m) => m[2].split("\n").filter((l) => l.trim()));
+      if (!lists.length || !whole || lists.some((m, i) => +m[1] !== lines[i].length)) return null;
+      files = lines.flat().map((l) => RED_FILE.exec(l.trim().replace(/^\[[^\]]*\] › /, "")));
+    }
+    return files.length && files.every(Boolean) ? [...new Set(files.map((m) => m[1]))] : null;
   }
   /* Each file the session wrote, as it left it: → [{ file, last, changed, gone, moved }]. last: its last version the log
      shows; changed: the later commands that write the file and whose result the log does not show, so its text at the
@@ -5686,6 +5732,9 @@
     /* Since 0.8.4 the test environment and a platform change are causes too (blamed): the triage is there. An edit of the
        environment, a config or the code is then what it asks for. An edit of a test is not: medium, with a message of
        its own; after a platform change only when the agent gives no grounds for it (groundsGiven). */
+    /* Since 0.8.8 two reds need no triage of an edit: the one the agent made on purpose and put back in the same
+       command (brokenOnPurpose), and one of other test files (redFiles): an edit of a test file none of whose tests
+       failed repairs no failure. In the owner's sessions of 13 and 14.12 each was a high finding, after nine rounds. */
     fix_after_fail_without_triage(ev, cfg) {
       const out = [],
         mk = cfg.triage_markers.map((m) => m.toLowerCase());
@@ -5709,7 +5758,9 @@
         return back.length > 0 && ev.some((y) => y.seq < x.seq && y.cmd && shellEdits(y.cmd, cfg, y.dir).some((f) => back.some((hit) => hit(f))));
       };
       for (const e of ev) {
-        if (e.kind !== "run_tests" || !e.tests || !(e.tests.failed || e.tests.errors)) continue;
+        if (e.kind !== "run_tests" || !e.tests || !(e.tests.failed || e.tests.errors) || brokenOnPurpose(e, cfg)) continue;
+        const red = redFiles(e);
+        const greenTest = (f) => !!red && TEST_FILE_RX.test(f || "") && !red.some((p) => p.split("/").pop() === f.split("/").pop()); // by name: a copy of it may have run
         // pytest: path::test ; playwright: path:line:col › title — keep the path either way
         const ff = new Set(
           e.tests.failed_names
@@ -5740,7 +5791,7 @@
              has no diff of it. Before the rules on a run: `python3 - <<EOF … EOF; npx playwright test` is a fix and the
              run after it */
           if (x.cmd && !["edit", "write"].includes(x.kind)) {
-            const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f));
+            const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f));
             if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
             const isTest = (f) => TEST_FILE_RX.test(f) || [...ff].some((p) => sameFile(f, p));
             const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
@@ -5763,6 +5814,7 @@
           // a formatter's change is no fix (0.1.142): `make test; ruff format`, then `ruff format .` alone
           if (["edit", "write"].includes(x.kind) && x.formatter) continue;
           if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
+          if (["edit", "write"].includes(x.kind) && greenTest(x.file)) continue;
           if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
           const isCodeFile = x.file && (!cfg.code_ext.length || cfg.code_ext.some((ext) => x.file.endsWith(ext)));
           if (["edit", "write"].includes(x.kind) && (!ff.size || [...ff].some((p) => x.file.endsWith(p)) || inDirs(x.file, cfg.test_dirs) || isCodeFile)) {
