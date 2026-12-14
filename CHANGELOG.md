@@ -13,6 +13,11 @@
 - **An ID in the background of a specification is no requirement.** A brief with “What is already known”, “Context” or “Open
   questions” often lists IDs there (`CH-12. The view uses a removed API`), and each was a requirement “with no test”, high. When
   the specification has a section of requirements, such an ID counts only if that section names it.
+- **A test of a requirement that got another title, or became several, is not “deleted”.** The new tests have to name the same ID and
+  hold no fewer checks, and the file no fewer tests of that requirement. Until now the test had to be the only one of its
+  requirement. One rewritten after it failed is reported as “rewritten and renamed”, with both titles.
+- **A deletion you asked for is low.** When the message before it names the file or the test and asks to delete, `test_deleted` is
+  low and names that step. It is still shown, as the words do not always say which tests.
 
 ## 0.8.8
 

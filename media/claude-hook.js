@@ -43,6 +43,7 @@ var require_i18n = __commonJS({
           test_file_deleted_msg: "{file}: test file deleted{after}",
           after_red_run: " — right after a failing run (seq {seq})",
           after_its_red_run: " — its last run failed (seq {seq})",
+          asked_delete_note: " — the message before it asks to delete (seq {seq})",
           probe_file_note: " — a temporary file the session made, by its name",
           temp_file_note: " — a temporary file the agent deleted (seq {seq})",
           product_edited: "{file}: product code changed in a testing task{after}",
@@ -6077,12 +6078,30 @@ var require_lens = __commonJS({
           const filesWith = (name, not) => [...new Set(seen.filter((t) => t.name === name && t.file !== not).map((t) => t.file))];
           const kept = (file, seq, name) => seen.some((t) => t.name === name && t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
           const out = [];
+          const DELETE_WORD = /(?<!\p{L})(?:удали(?:ть|те)?|убер(?:и|ите)|убрать|delete|remove|drop)(?!\p{L})/giu;
+          const DELETE_WHAT = /тест|файл|спек|test|file|spec|case/i;
+          const NOT_BEFORE = /(?<!\p{L})(?:не|нельзя|без|not|don['’]t|never|without|cannot)(?!\p{L})[^.!?;]{0,40}$/iu;
+          const askedIn = (file, seq, names) => {
+            const said = ev.filter((x) => x.kind === "user" && x.seq < seq).pop();
+            const base = file.split("/").pop() || file;
+            const asks = (l) => {
+              if (!l.includes(base) && !names.some((n) => n.length > 3 && l.includes(n))) return false;
+              const words2 = [...l.matchAll(DELETE_WORD)];
+              const free = (m) => !NOT_BEFORE.test(l.slice(Math.max(0, m.index - 60), m.index));
+              const rest = l.replace(/[`"'«]?[\w@./-]+\.\w+[`"'»]?/g, " § ");
+              const what = DELETE_WHAT.test(rest) || new RegExp(DELETE_WORD.source + "\\s+§", "iu").test(rest);
+              return words2.length > 0 && words2.every(free) && !/не\s+удаля/i.test(l) && what;
+            };
+            return said && String(said.text || "").split("\n").some(asks) ? said : null;
+          };
           const push = (key, file, seq, names, red2, own, probe) => {
             const recent = red2 !== void 0 ? red2 : redRunBefore(ev, seq);
             const r = recent || own;
             const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
             const vars = { file, n: names.length, names: names.join(", "), after };
-            out.push(F("test_deleted", probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + (probe ? T("probe_file_note") : "")));
+            const asked = key === "test_replaced_msg" ? null : askedIn(file, seq, names);
+            const note = asked ? T("asked_delete_note", { seq: asked.seq }) : probe ? T("probe_file_note") : "";
+            out.push(F("test_deleted", asked || probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + note));
           };
           const red = (run) => run && run.tests && (run.tests.failed || run.tests.errors) ? run : null;
           const testsAt = (file, seq) => {
@@ -6120,11 +6139,8 @@ var require_lens = __commonJS({
             return ids(to).length > ids(from).length && bare(to) === bare(from);
           };
           const idsOf = (t) => [...new Set((String(t).match(REQ_ID) || []).map((x) => x.replace(/[^\p{L}\p{N}-]/gu, "").toUpperCase()))].sort().join(" ");
-          const sameReq = (from, to, om, nm) => {
-            const ids = idsOf(from);
-            const only = (m) => Object.keys(m).filter((t) => idsOf(t) === ids).length === 1;
-            return !!ids && ids === idsOf(to) && only(om) && only(nm);
-          };
+          const withIds = (m, ids) => Object.keys(m).filter((t) => idsOf(t) === ids);
+          const reqStays = (k, om, nm) => !!idsOf(k) && withIds(nm, idsOf(k)).length >= withIds(om, idsOf(k)).length;
           const sameTitle = (a, b) => {
             const [x, y] = [titleWords(a), titleWords(b)];
             const shared = [...x].filter((w) => y.has(w)).length;
@@ -6183,10 +6199,16 @@ var require_lens = __commonJS({
                 retitled.add(named);
                 return false;
               }
-              const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || Object.keys(nm).find((n) => fit(n) && sameReq(k, n, om, nm));
+              const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || reqStays(k, om, nm) && Object.keys(nm).find((n) => fit(n) && idsOf(n) === idsOf(k));
               if (to) retitled.add(to);
               const wasRed = ownRedRun(e.file, e.seq, [k]);
               if (to && wasRed) replaced.push([k, to]);
+              const parts = !to && reqStays(k, om, nm) ? withIds(nm, idsOf(k)).filter((n) => !(n in om) && !retitled.has(n)) : [];
+              if (parts.length > 1 && parts.reduce((n, p) => n + checksIn(nm[p]), 0) >= checksIn(om[k])) {
+                parts.forEach((p) => retitled.add(p));
+                if (wasRed) replaced.push([k, parts.join(" + ")]);
+                return false;
+              }
               return !to && (!!wasRed || !stepsStay(om[k], before, e.new_content, e.file) || !livesOn(checkLines(om[k], e.file), pool));
             });
             if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, void 0, ownRedRun(e.file, e.seq, gone));

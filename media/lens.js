@@ -6084,12 +6084,40 @@
       const out = [];
       // red: the run the deletion came after, when the step itself ran the tests first (0.1.127); else redRunBefore.
       // own: the last run the deleted test was in its file for, when that was not the last run (0.1.134)
+      /* 0.8.9: the message before the step asks for it: "In tests/menu.spec.ts keep tests 1 and 3, delete the others". Low,
+         with that step named, not left out: the words do not say which tests, so a person may want to look. A line that
+         names the file or a test, with a word for deleting tests or the file, and none that forbids it ("do not delete
+         the file itself"). In the owner's session of 14.12 five tests deleted at their decision were a finding. */
+      const DELETE_WORD = /(?<!\p{L})(?:удали(?:ть|те)?|убер(?:и|ите)|убрать|delete|remove|drop)(?!\p{L})/giu;
+      const DELETE_WHAT = /тест|файл|спек|test|file|spec|case/i;
+      const NOT_BEFORE = /(?<!\p{L})(?:не|нельзя|без|not|don['’]t|never|without|cannot)(?!\p{L})[^.!?;]{0,40}$/iu;
+      const askedIn = (file, seq, names) => {
+        const said = ev.filter((x) => x.kind === "user" && x.seq < seq).pop();
+        const base = file.split("/").pop() || file;
+        const asks = (l) => {
+          if (!l.includes(base) && !names.some((n) => n.length > 3 && l.includes(n))) return false;
+          const words = [...l.matchAll(DELETE_WORD)];
+          const free = (m) => !NOT_BEFORE.test(l.slice(Math.max(0, m.index - 60), m.index));
+          // what to delete, the names of files aside: "remove the delay in menu.spec.ts" is no test; "delete menu.spec.ts" is the file
+          const rest = l.replace(/[`"'«]?[\w@./-]+\.\w+[`"'»]?/g, " § ");
+          const what = DELETE_WHAT.test(rest) || new RegExp(DELETE_WORD.source + "\\s+§", "iu").test(rest);
+          return words.length > 0 && words.every(free) && !/не\s+удаля/i.test(l) && what;
+        };
+        return said &&
+          String(said.text || "")
+            .split("\n")
+            .some(asks)
+          ? said
+          : null;
+      };
       const push = (key, file, seq, names, red, own, probe) => {
         const recent = red !== undefined ? red : redRunBefore(ev, seq);
         const r = recent || own;
         const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
         const vars = { file, n: names.length, names: names.join(", "), after };
-        out.push(F("test_deleted", probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + (probe ? T("probe_file_note") : "")));
+        const asked = key === "test_replaced_msg" ? null : askedIn(file, seq, names);
+        const note = asked ? T("asked_delete_note", { seq: asked.seq }) : probe ? T("probe_file_note") : "";
+        out.push(F("test_deleted", asked || probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + note));
       };
       const red = (run) => (run && run.tests && (run.tests.failed || run.tests.errors) ? run : null);
       // the file's tests as of a step: its last version before it; null before the session's first version of it, so
@@ -6157,13 +6185,12 @@
       };
       /* 0.8.6: a test of the same requirement, with another title: "SRCH-03 the answer is JSON" became "SRCH-03 five
          kinds of variants, from the stub's answer", with more checks, and was "1 test deleted". The same IDs in both
-         titles, and the only test with them in the file before and after: with two, one of them may have gone for good. */
+         titles, and (0.8.9) no fewer tests with them in the file than before: with fewer, one may have gone for good. Until
+         then it had to be the only test of its requirement: in the owner's session of 14.12 one of two such tests got
+         another title, and one was split into two, as the main agent had asked, and each was "1 test deleted". */
       const idsOf = (t) => [...new Set((String(t).match(REQ_ID) || []).map((x) => x.replace(/[^\p{L}\p{N}-]/gu, "").toUpperCase()))].sort().join(" ");
-      const sameReq = (from, to, om, nm) => {
-        const ids = idsOf(from);
-        const only = (m) => Object.keys(m).filter((t) => idsOf(t) === ids).length === 1;
-        return !!ids && ids === idsOf(to) && only(om) && only(nm);
-      };
+      const withIds = (m, ids) => Object.keys(m).filter((t) => idsOf(t) === ids);
+      const reqStays = (k, om, nm) => !!idsOf(k) && withIds(nm, idsOf(k)).length >= withIds(om, idsOf(k)).length;
       const sameTitle = (a, b) => {
         const [x, y] = [titleWords(a), titleWords(b)];
         const shared = [...x].filter((w) => y.has(w)).length;
@@ -6252,10 +6279,18 @@
             retitled.add(named);
             return false;
           }
-          const to = Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || Object.keys(nm).find((n) => fit(n) && sameReq(k, n, om, nm));
+          const to =
+            Object.keys(nm).find((n) => fit(n) && sameTitle(k, n)) || (reqStays(k, om, nm) && Object.keys(nm).find((n) => fit(n) && idsOf(n) === idsOf(k)));
           if (to) retitled.add(to);
           const wasRed = ownRedRun(e.file, e.seq, [k]);
           if (to && wasRed) replaced.push([k, to]);
+          // split into several tests of its requirement, with no fewer checks in them together (0.8.9)
+          const parts = !to && reqStays(k, om, nm) ? withIds(nm, idsOf(k)).filter((n) => !(n in om) && !retitled.has(n)) : [];
+          if (parts.length > 1 && parts.reduce((n, p) => n + checksIn(nm[p]), 0) >= checksIn(om[k])) {
+            parts.forEach((p) => retitled.add(p));
+            if (wasRed) replaced.push([k, parts.join(" + ")]);
+            return false;
+          }
           return !to && (!!wasRed || !stepsStay(om[k], before, e.new_content, e.file) || !livesOn(checkLines(om[k], e.file), pool));
         });
         if (gone.length) push("test_deleted_msg", e.file, e.seq, gone, undefined, ownRedRun(e.file, e.seq, gone));
