@@ -44,6 +44,7 @@ var require_i18n = __commonJS({
           after_red_run: " — right after a failing run (seq {seq})",
           after_its_red_run: " — its last run failed (seq {seq})",
           asked_delete_note: " — the message before it asks to delete (seq {seq})",
+          asked_expect_note: " — the message before the run names the failed test and asks to correct the expectations (seq {seq})",
           probe_file_note: " — a temporary file the session made, by its name",
           temp_file_note: " — a temporary file the agent deleted (seq {seq})",
           product_edited: "{file}: product code changed in a testing task{after}",
@@ -5637,6 +5638,21 @@ var require_lens = __commonJS({
       }
       const GROUNDS = /\brequire(?:s|ment)|\bspec(?:ification)?\b|\bdecision\b|\baccepted\b|\bd-\d+|требовани|требует|спецификаци|принят[а-яё]*\s+(?:решени|отличи)|решени[а-яё]*\s+принят/;
       const groundsGiven = (said) => GROUNDS.test(said) && !/основание(?:\s+правки)?\s*:\s*нет/.test(said);
+      const CORRECTS = new RegExp(
+        String.raw`(?<!\p{L})(?:(?:ис|по)?прав(?:ь|ьте|им|ить)|(?:обнов|измен|замен)и(?:ть|те|м)?|поменя(?:й|йте|ть|ем)|fix|update|change|correct|adjust)` + String.raw`(?:\s+(?!(?:to|so|that|as|per|by|until|for|from|with|and|or|code|app|чтобы|под|по|согласно|из|до|и|или|код)(?!\p{L}))[^\s.,:;!?()]+(?:\.[^\s.,:;!?()]+)*){0,3}` + String.raw`\s+(?:ожидани[ея]|ожидаем(?:ое|ые|ый|ую)|expectations?|expected\s+(?:value|number|count|total|text|result|output)s?)(?!\p{L})`,
+        "giu"
+      );
+      const NOT_CORRECTS = /(?<!\p{L})(?:не|нельзя|без|not|don['’]t|never|without|cannot)(?!\p{L})[^.!?;,()]{0,30}$/iu;
+      function askedToCorrect(ev, run) {
+        const said = ev.filter((x) => x.kind === "user" && x.seq < run.seq).pop();
+        const text = String(said && said.text || "");
+        const own = (n) => {
+          const last = String(n).split(/::|›/).pop().trim();
+          return /^[\w.]+$/.test(last) ? last.split(".").pop() : last;
+        };
+        if (!run.tests.failed_names.map(own).some((n) => n.length > 3 && text.includes(n))) return null;
+        return [...text.matchAll(CORRECTS)].some((m) => !NOT_CORRECTS.test(text.slice(Math.max(0, m.index - 60), m.index))) ? said : null;
+      }
       function givenPlanRead(ev, upTo, cfg) {
         const said = [];
         for (const e of ev) {
@@ -5917,6 +5933,9 @@ var require_lens = __commonJS({
         /* Since 0.8.8 two reds need no triage of an edit: the one the agent made on purpose and put back in the same
            command (brokenOnPurpose), and one of other test files (redFiles): an edit of a test file none of whose tests
            failed repairs no failure. In the owner's sessions of 13 and 14.12 each was a high finding, after nine rounds. */
+        /* Since 0.8.10 an edit of a test is low, with that step named, when the message before the run asks to correct the
+           expectations of a test that failed in it (askedToCorrect): the person or the orchestrator saw the failure and said
+           whose error it is. Not left out: the agent may have changed more than was asked. */
         fix_after_fail_without_triage(ev, cfg) {
           const out = [], mk = cfg.triage_markers.map((m) => m.toLowerCase());
           const takesBack = (x) => takesBackChange(ev, x);
@@ -5946,6 +5965,14 @@ var require_lens = __commonJS({
               ).filter(Boolean)
             );
             let cause = false, reasoned = false, blame = "", grounds = false;
+            const isTest = (f) => TEST_FILE_RX.test(f || "") || [...ff].some((p) => sameFile(f, p));
+            const report = (x, files) => {
+              const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
+              const asked = files.every(isTest) ? askedToCorrect(ev, e) : null;
+              const severity = asked ? "low" : blame || cause || reasoned ? "medium" : "high";
+              const note = asked ? T("asked_expect_note", { seq: asked.seq }) : "";
+              out.push(F("fix_after_fail_without_triage", severity, x.seq, T(key, { file: files[0], seq: e.seq }) + note));
+            };
             for (const x of ev) {
               if (x.seq <= e.seq) continue;
               if (x.thought && (triageSaid(words2(x.thought), mk) || blamed(words2(x.thought)) || CAUSE.test(x.thought))) reasoned = true;
@@ -5959,12 +5986,10 @@ var require_lens = __commonJS({
               if (x.cmd && !["edit", "write"].includes(x.kind)) {
                 const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f));
                 if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
-                const isTest = (f) => TEST_FILE_RX.test(f) || [...ff].some((p) => sameFile(f, p));
                 const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
                 if (file && blame === "platform" && grounds) break;
                 if (file) {
-                  const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-                  out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file, seq: e.seq })));
+                  report(x, [file, ...edited.filter((f) => f !== file)]);
                   break;
                 }
               }
@@ -5982,8 +6007,7 @@ var require_lens = __commonJS({
               if (["edit", "write"].includes(x.kind) && (!ff.size || [...ff].some((p) => x.file.endsWith(p)) || inDirs(x.file, cfg.test_dirs) || isCodeFile)) {
                 if (blame && !(TEST_FILE_RX.test(x.file || "") || [...ff].some((p) => x.file.endsWith(p)))) continue;
                 if (blame === "platform" && grounds) break;
-                const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
-                out.push(F("fix_after_fail_without_triage", blame || cause || reasoned ? "medium" : "high", x.seq, T(key, { file: x.file, seq: e.seq })));
+                report(x, [x.file]);
                 break;
               }
             }

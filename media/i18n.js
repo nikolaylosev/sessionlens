@@ -41,6 +41,7 @@
       after_red_run: " — right after a failing run (seq {seq})",
       after_its_red_run: " — its last run failed (seq {seq})",
       asked_delete_note: " — the message before it asks to delete (seq {seq})",
+      asked_expect_note: " — the message before the run names the failed test and asks to correct the expectations (seq {seq})",
       probe_file_note: " — a temporary file the session made, by its name",
       temp_file_note: " — a temporary file the agent deleted (seq {seq})",
       product_edited: "{file}: product code changed in a testing task{after}",
