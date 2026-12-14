@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.8
+
+### Fixed
+- **A line of the specification without an ID is never “with no test”.** SessionLens numbers such lines itself (R1, R2…), and no
+  test can name a number its author never saw. A specification without any IDs was not checked for that reason, but one line
+  with an ID was enough to report all the others, high, after every round. Now only the requirements with an ID of
+  their own are checked, and the coverage table shows “—” for the others.
+
 ## 0.8.7
 
 ### Fixed

@@ -937,7 +937,7 @@ column), kept by hand: no test compares them, so a new check adds its row here t
 | duplicate_step_text | gherkin | low | Lens.gherkinChecks() on `.feature` files (profile-agnostic) + an engine (Robot) on `.robot` files |
 | empty_test_case | robot | high | engines only (Robot) |
 | no_spec | spec | high; since 0.1.139 low, naming the file, when a message of the person names a specification (a word for it and a path on one line: `specNamed`; since 0.1.142 also a word for test cases within 40 characters of the path nearest to it, or for scenarios of a path in a test folder or a `.feature` file); since 0.1.140 its text says when the session has that file's whole text, and the Specification section offers it (`LensSpec.offers`, kind `named`) | spec.js (LensSpec.checks) |
-| spec_uncovered | spec | high; since 0.1.142 only for the requirements the person's messages name by ID, when they name some (`askedIds`: a key, an R ID, a list after a key such as `E2E-auth-01, -03 и -08`); the coverage table shows the others as "not asked in the task"; since 0.1.147 not by a main agent's message to its subagent while it works (`from: "coordinator"`), which answers the agent's questions; since 0.1.151 a requirement no test file names is covered by a test the session ran whose name in a runner's result line names it (`ranTestNames`: unittest -v, pytest -v, Playwright's list reporter; not a script's own output), since a file a shell command changed is not followed without its diff (a subagent's file has none) | spec.js (LensSpec.checks) |
+| spec_uncovered | spec | high; since 0.1.142 only for the requirements the person's messages name by ID, when they name some (`askedIds`: a key, an R ID, a list after a key such as `E2E-auth-01, -03 и -08`); the coverage table shows the others as "not asked in the task"; since 0.1.147 not by a main agent's message to its subagent while it works (`from: "coordinator"`), which answers the agent's questions; since 0.1.151 a requirement no test file names is covered by a test the session ran whose name in a runner's result line names it (`ranTestNames`: unittest -v, pytest -v, Playwright's list reporter; not a script's own output), since a file a shell command changed is not followed without its diff (a subagent's file has none); since 0.8.8 never for a line the parser numbered (`auto`), also when other lines have IDs | spec.js (LensSpec.checks) |
 | test_without_requirement | spec | medium, per test; since 0.1.142 low, one for the file, when two or more tests of a file and none of its others name a requirement while a test of another file does (not a plan's seed) | spec.js (LensSpec.checks) |
 | out_of_scope_tested | spec | medium | spec.js (LensSpec.checks) |
 | ai_purpose | ai | medium | ai.js (model) |
@@ -1621,7 +1621,8 @@ enough (`KEY_IN_REQ`). A heading that starts with an ID (`### NAV-01. …`) is t
 scope" an out-of-scope item; a heading without one is a section. Since 0.1.142 the list under such a requirement's
 heading, up to the next heading, is its steps, not requirements of their own, and a line such as `Steps:` or
 `Acceptance criteria:` there is part of it; `Out of scope:` and `Open questions:` still start their part. Lines without an ID are numbered `R1…` by the parser
-(`auto`): such a specification is shown, but its coverage is not checked (§6.6 of ARCHITECTURE.md).
+(`auto`): such a specification is shown, but its coverage is not checked (§6.6 of ARCHITECTURE.md). When only some lines
+have an ID, those are checked and the numbered ones are not (0.8.8).
 
 A test covers a requirement (`coverage()`):
 

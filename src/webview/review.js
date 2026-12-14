@@ -807,7 +807,7 @@ export function renderCoverage(s) {
       // a requirement the task did not ask for, when it asked for some, is no gap (0.1.142)
       const cell = t.length
         ? ["yes", esc(t.join(", "))]
-        : !ids
+        : !ids || r.auto // a line the parser numbered, among others with IDs (0.8.8)
           ? ["", "—"]
           : Array.isArray(c.asked) && !c.asked.includes(r.id)
             ? ["", T("cov_not_asked")]
