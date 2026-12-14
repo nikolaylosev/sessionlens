@@ -8624,15 +8624,17 @@ var require_lint = __commonJS({
           if (!fatal) parsed++;
         }
         const CAP = 3;
+        const capOf = (check) => check === "assert_args_reversed" ? 1 : CAP;
         const counted = {}, capped = [];
         for (const f of findings) {
           const key = `${f.check}|${f.seq}`;
           counted[key] = (counted[key] || 0) + 1;
-          if (counted[key] <= CAP) capped.push(f);
+          if (counted[key] <= capOf(f.check)) capped.push(f);
         }
         for (const f of capped) {
-          const extra = counted[`${f.check}|${f.seq}`] - CAP;
-          if (extra > 0 && counted[`${f.check}|${f.seq}`] && capped.filter((x) => x.check === f.check && x.seq === f.seq).indexOf(f) === CAP - 1)
+          const cap = capOf(f.check);
+          const extra = counted[`${f.check}|${f.seq}`] - cap;
+          if (extra > 0 && counted[`${f.check}|${f.seq}`] && capped.filter((x) => x.check === f.check && x.seq === f.seq).indexOf(f) === cap - 1)
             f.message += " " + T("lint_more", { n: extra });
         }
         findings.length = 0;
