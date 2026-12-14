@@ -233,6 +233,11 @@ test("peeked_at_src_before_plan, not reported: code the task names, in a message
     "Take the sources from src/cart: the total and the tax",
     "Sources: src/*/total.ts of each version",
     "The total is counted in total.ts.",
+    // how things are, not a ban (0.8.10)
+    "Правка только во второй копии, снимок в src/cart/ не меняется. Выясни, какой из путей берёт тест",
+    "Файлы src/cart/total.ts и src/cart/tax.ts не менялись",
+    "Эта правка поведение src/cart/total.ts не меняет",
+    "Правки src/cart/total.ts не меняют",
   ])
     assert.deepEqual(none(task, READ), [], task);
   // the folder of a file it names; a shell read; a document it names that the agent read before
@@ -244,6 +249,12 @@ test("peeked_at_src_before_plan, not reported: code the task names, in a message
     "Write the cart tests",
     "Do not read src/cart/total.ts",
     "Код в src/cart/ не открывай",
+    // a ban on changing it is no leave to read it
+    "Do not change src/cart/",
+    "Не менять src/cart/",
+    "Код в src/cart/ не меняй",
+    "Код в src/cart/ не меняем",
+    "Код в src/cart/ не меняется, и не читай его",
     "The menu is in src/menu/total.ts",
     "See src/cart/totals.ts",
     "The code is in src",

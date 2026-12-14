@@ -5551,9 +5551,12 @@
       .replace(/^[./~]+|[.,;:]+$/g, "")
       .split("/")
       .filter(Boolean);
-  // not of a line that forbids it: "Do not read src/cart.ts", "Код в src/cart/ не открывай"
+  /* not of a line that forbids it: "Do not read src/cart.ts", "Код в src/cart/ не открывай". A ban on changing the code
+     ("не менять src/", "do not change") names it no more than before: such a line stands in most tasks, and is no leave to
+     read. "Не меняется", "не менялся" is no ban but says how things are (0.8.10): "the fix is only in the second copy; the
+     snapshot in app/source/ is unchanged. Find out which one the test takes" pointed the agent at that code. */
   const FORBIDS =
-    /\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b|(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|мен)/iu;
+    /\b(?:do not|don['’]t|never|must not|may not|cannot|off[- ]limits|without)\b|(?<!\p{L})(?:не|нельзя|без)\s+(?:\p{L}+\s+){0,3}?(?:чит|прочит|откр|смотр|подгляд|загляд|ищ|трога|меня(?!ет|ют|л))/iu;
   const namedPaths = (text) =>
     String(text || "")
       .split("\n")
@@ -7867,7 +7870,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.9";
+  const ANALYSIS_VERSION = "0.8.10";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
