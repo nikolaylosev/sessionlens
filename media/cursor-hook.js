@@ -5670,8 +5670,14 @@ var require_lens = __commonJS({
         if (!run.tests.failed_names.map(own).some((n) => n.length > 3 && text.includes(n))) return null;
         return [...text.matchAll(CORRECTS)].some((m) => !NOT_CORRECTS.test(text.slice(Math.max(0, m.index - 60), m.index))) ? said : null;
       }
-      const TESTS_WRONG = /\b(?:tests?|expectations?|assertions?)\b(?:[^.!?\n]|\.(?=\S)){0,60}?\b(?:was|were|is|are)\s+(?:wrong|incorrect)\b/g;
-      const testFaultSaid = (said, mk) => mk.some((m) => /test|assert|expect|тест|ожидани/.test(m) && said.includes(m)) || WHOSE_ERROR.test(said) || [...said.matchAll(TESTS_WRONG)].some((m) => !/\b(?:no|not|none|never)\b|n't/.test(said.slice(Math.max(0, m.index - 12), m.index + m[0].length)));
+      const TESTS_WRONG = [
+        /\b(?:tests?|expectations?|assertions?)\b(?:[^.!?\n]|\.(?=\S)){0,60}?\b(?:was|were|is|are)\s+(?:wrong|incorrect)\b/g,
+        /\b(?:bugs?|mistakes?|errors?|faults?|defects?)\s+in\s+(?:my|the|our|this|that|these|those)\s+(?:own\s+)?tests?\b/g,
+        /\b(?:wrong|incorrect)\s+expect(?:ed\s+values?|ations?)\b/g
+      ];
+      const testFaultSaid = (said, mk) => mk.some((m) => /test|assert|expect|тест|ожидани/.test(m) && said.includes(m)) || WHOSE_ERROR.test(said) || TESTS_WRONG.some(
+        (re) => [...said.matchAll(re)].some((m) => !/\b(?:no|not|none|never)\b|n't/.test(said.slice(Math.max(0, m.index - 12), m.index + m[0].length)))
+      );
       const literalsOut = (l) => l.trim().replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`[^`\\\n]*`/g, "S").replace(/(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])/g, "N").replace(/\[\s*[SN](?:\s*,\s*[SN])*\s*,?\s*\]/g, "[S]").replace(/\b(?:True|False|None|true|false|null|undefined)\b/g, "S");
       const TITLE_LINE = /^\s*(?:test|it|describe|specify)(?:\.\w+)*\s*\(\s*(['"`])((?:(?!\1).)*)\1/;
       function lineChanges(a, b) {
