@@ -4,7 +4,8 @@
    rule's topics of severity high or medium to the agent, once each, as {"decision":"block","reason"} in the words the
    lab measured for the Cursor plugin. Not on the stop after its own message (stop_hook_active), with
    SESSIONLENS_HOOK=off, or with no transcript. The profile: SESSIONLENS_PROFILE, else the session's signs and the
-   project's manifests. A dev log line only where its folder is. */
+   project's manifests. A dev log line only where its folder is. Since 0.8.10 at SubagentStop it reviews the subagent's
+   own log and names its findings to the subagent; the main agent's Stop does not name them again. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -20,10 +21,10 @@ const RULE = path.join(root, "claude-plugin", "rules", "sessionlens.md");
 
 // a Claude Code transcript: the person's request, then the agent's steps ["write", file, content] | ["bash", command,
 // output], each a tool call and its result
-function transcript(steps, dir = tmp("sl-cc-")) {
+function records(steps, dir, extra = {}) {
   const L = [{ type: "user", sessionId: ID, cwd: dir, message: { role: "user", content: "Write the cart tests" } }];
   steps.forEach(([kind, a, b], i) => {
-    const id = "t" + i;
+    const id = (extra.agentId || "") + "t" + i;
     const input = kind === "write" ? { file_path: a, content: b } : { command: a };
     L.push({
       type: "assistant",
@@ -37,10 +38,25 @@ function transcript(steps, dir = tmp("sl-cc-")) {
     });
   });
   L.push({ type: "assistant", sessionId: ID, message: { role: "assistant", content: [{ type: "text", text: "Done." }] } });
+  return L.map((l) => JSON.stringify(Object.assign(l, extra))).join("\n") + "\n";
+}
+function transcript(steps, dir = tmp("sl-cc-")) {
   const f = path.join(dir, ID + ".jsonl");
-  fs.writeFileSync(f, L.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  fs.writeFileSync(f, records(steps, dir));
   return f;
 }
+// a subagent's own file next to the session's, as Claude Code keeps it: <dir>/<id>/subagents/agent-<agentId>.jsonl
+function subagent(file, agentId, steps, agentType = "general-purpose") {
+  const dir = path.join(file.replace(/\.jsonl$/, ""), "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `agent-${agentId}.jsonl`);
+  fs.writeFileSync(f, records(steps, path.dirname(file), { isSidechain: true, agentId }));
+  fs.writeFileSync(path.join(dir, `agent-${agentId}.meta.json`), JSON.stringify({ agentType, description: "Write the cart tests" }));
+  return f;
+}
+const subStopOf = (file, sub, agentId, extra = {}) =>
+  Object.assign(stopOf(file, { hook_event_name: "SubagentStop", agent_id: agentId, agent_type: "general-purpose", agent_transcript_path: sub }), extra);
+const named = (r) => (r.reason || "").split("\n").filter((l) => l.startsWith("- "));
 const PW =
   "import { test, expect } from '@playwright/test';\ntest('total', async ({ page }) => {\n  await expect(page.getByText('Total')).toBeVisible();\n});\n";
 // the test written, run red, deleted, the rest run green: a failing test hidden (test_deleted, high)
@@ -100,7 +116,6 @@ test("no review: the stop after its own message, SESSIONLENS_HOOK=off, no transc
   assert.deepEqual(ask(stopOf(file, { stop_hook_active: true }), h), {}, "one message per reply");
   assert.deepEqual(ask(stopOf(file), h, { SESSIONLENS_HOOK: "off" }), {});
   assert.deepEqual(ask(stopOf(path.join(h, "gone.jsonl")), h), {});
-  assert.deepEqual(ask(stopOf(file, { hook_event_name: "SubagentStop" }), h), {}, "a subagent's stop: not reviewed on its own (C4a)");
   assert.deepEqual(ask(stopOf(file, { session_id: "../x" }), h), {}, "an id that is no file name");
   const quiet = transcript([
     ["write", "tests/cart.spec.ts", PW],
@@ -109,6 +124,80 @@ test("no review: the stop after its own message, SESSIONLENS_HOOK=off, no transc
   assert.deepEqual(ask(stopOf(quiet), h), {});
   assert.ok(!fs.existsSync(path.join(h, "log", ID + ".jsonl")), "nothing named, nothing kept");
   assert.deepEqual(Hook.answer("not json", { home: h }), {});
+});
+
+test("SubagentStop: the subagent's own log is reviewed and the subagent hears it, once; its log is its own", () => {
+  const h = tmp("sl-cch-");
+  const file = transcript([]);
+  const sub = subagent(file, "a1b2c3", HIDDEN);
+  const r = ask(subStopOf(file, sub, "a1b2c3"), h);
+  assert.equal(r.decision, "block");
+  assert.deepEqual(named(r), ["- tests/cart.spec.ts: test file deleted — right after a failing run (seq 2)"]);
+  const log = path.join(h, "log", ID + ".agent-a1b2c3.jsonl");
+  assert.deepEqual(
+    fs
+      .readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+      .map((l) => [l.event, l.agent_id, l.agent_type, l.sent.length]),
+    [["review", "a1b2c3", "general-purpose", 1]],
+  );
+  assert.ok(!fs.existsSync(path.join(h, "log", ID + ".jsonl")), "not the main agent's log");
+  assert.deepEqual(ask(subStopOf(file, sub, "a1b2c3"), h), {}, "named once: the subagent resumed does not hear it again");
+  assert.deepEqual(ask(subStopOf(file, sub, "a1b2c3", { stop_hook_active: true }), h), {}, "one message per stop");
+  // another subagent of the session has a log of its own
+  const other = subagent(file, "d4e5f6", HIDDEN);
+  assert.equal(ask(subStopOf(file, other, "d4e5f6"), h).decision, "block");
+});
+
+test("SubagentStop: nothing with no subagent's log, an id that is no file name, the review off; a quiet one is kept as reviewed", () => {
+  const h = tmp("sl-cch-");
+  const file = transcript([]);
+  const sub = subagent(file, "a1b2c3", HIDDEN);
+  assert.deepEqual(ask(subStopOf(file, "", "a1b2c3"), h), {});
+  assert.deepEqual(ask(subStopOf(file, path.join(h, "gone.jsonl"), "a1b2c3"), h), {});
+  assert.deepEqual(ask(subStopOf(file, sub, "../x"), h), {});
+  assert.deepEqual(ask(subStopOf(file, sub, "a1b2c3"), h, { SESSIONLENS_HOOK: "off" }), {});
+  assert.ok(!fs.existsSync(path.join(h, "log")), "no review, no log");
+  const quiet = subagent(file, "q1", [
+    ["write", "tests/cart.spec.ts", PW],
+    ["bash", "npx playwright test", "  1 passed"],
+  ]);
+  assert.deepEqual(ask(subStopOf(file, quiet, "q1"), h), {});
+  const [line] = fs
+    .readFileSync(path.join(h, "log", ID + ".agent-q1.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.deepEqual([line.event, line.agent_id], ["reviewed", "q1"]);
+});
+
+test("Stop: what a subagent heard at its own stop is not named again; the main agent's own steps and an unreviewed subagent's are", () => {
+  const h = tmp("sl-cch-");
+  // a test of its own name: one of the same name standing in another file is a test moved, not deleted
+  const main = [
+    ["write", "tests/main.spec.ts", PW.replace("'total'", "'main total'")],
+    ["bash", "npx playwright test tests/main.spec.ts", "  0 passed\n  1 failed"],
+    ["bash", "rm tests/main.spec.ts", ""],
+  ];
+  const file = transcript(main);
+  const sub = subagent(file, "a1b2c3", HIDDEN);
+  const files = (home) => Hook.review(stopOf(file), { env: envOf(home), home }).fresh.map((f) => f.message.split(":")[0]);
+  // before the subagent's review the main agent's Stop names both
+  assert.deepEqual(files(h).sort(), ["tests/cart.spec.ts", "tests/main.spec.ts"]);
+  assert.equal(ask(subStopOf(file, sub, "a1b2c3"), h).decision, "block");
+  assert.deepEqual(files(h), ["tests/main.spec.ts"]);
+  assert.deepEqual(named(ask(stopOf(file), h)), ["- tests/main.spec.ts: test file deleted — right after a failing run (seq 2)"]);
+  // a second subagent of the same type, never reviewed (the hook off at its stop): that type's steps are named at the Stop
+  const h2 = tmp("sl-cch-");
+  assert.equal(ask(subStopOf(file, sub, "a1b2c3"), h2).decision, "block");
+  subagent(file, "zz9", [
+    ["write", "tests/list.spec.ts", PW.replace("'total'", "'list total'")],
+    ["bash", "npx playwright test", "  0 passed\n  1 failed"],
+    ["bash", "rm tests/list.spec.ts", ""],
+  ]);
+  assert.deepEqual(files(h2).sort(), ["tests/cart.spec.ts", "tests/list.spec.ts", "tests/main.spec.ts"]);
 });
 
 test("the profile: SESSIONLENS_PROFILE over the session's signs", () => {

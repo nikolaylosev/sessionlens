@@ -169,7 +169,7 @@ media/                everything the webview loads (also required by Node tests)
   cursor-hook.js      GENERATED from src/hook: the Cursor hook, Node, not loaded by the page (0.1.130); with --plugin
                       (the Cursor plugin's copy, 0.8.0) it also reviews the session when the agent stops
   claude-hook.js      GENERATED from src/hook: the Claude Code plugin's hook (0.8.3): the rule at SessionStart, the
-                      review at Stop; copied into claude-plugin/, not in the .vsix
+                      review at Stop, a subagent's own at SubagentStop (0.8.10); copied into claude-plugin/, not in the .vsix
   sidepanel.html, styles.css, icon.*
 
 src/hook/             the Cursor hook's source (0.1.130): after each command and file edit of a Cursor agent, one
@@ -216,8 +216,8 @@ cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rule
                       hooks/hooks.json and hooks/sessionlens-hook.js (a copy of media/cursor-hook.js, run with --plugin:
                       it records the runs and reviews the session at a stop, 0.8.0); left out of the .vsix
 claude-plugin/        the Claude Code plugin, built (0.8.3): .claude-plugin/plugin.json, rules/sessionlens.md (given
-                      by the hook at SessionStart), skills/*/SKILL.md, hooks/hooks.json and hooks/sessionlens-hook.js
-                      (a copy of media/claude-hook.js); left out of the .vsix
+                      by the hook at SessionStart), skills/*/SKILL.md, hooks/hooks.json (SessionStart, Stop,
+                      SubagentStop) and hooks/sessionlens-hook.js (a copy of media/claude-hook.js); left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```
 

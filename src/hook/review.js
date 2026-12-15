@@ -72,7 +72,8 @@ function sentKeys(file) {
   return keys;
 }
 
-/* The session analyzed → { profile, findings (how many), all, fresh (the findings to name now) }, or null with no steps.
+/* The session analyzed → { profile, findings (how many), all, fresh (the findings to name now), events }, or null with no
+   steps.
    imp(profile) → the session's events as that profile imports them; root: the project's folder, for its manifests;
    sent: the keys named before. The profile: SESSIONLENS_PROFILE, else the session's signs and the project's manifests
    (Lens.profileHint), else qa-generic. No lint engine: the hook has a few seconds, and lint is style, not its topics. */
@@ -98,7 +99,7 @@ function analyzeSession(imp, { env, root, sent }) {
         !sent.has(Lens.fkey(f)),
     )
     .sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  return { profile, findings: s.findings.length, all: s.findings, fresh };
+  return { profile, findings: s.findings.length, all: s.findings, fresh, events };
 }
 
 /* the message to the agent: the text the lab's hook study measured (scripts/followup.cjs there); a line per check, by

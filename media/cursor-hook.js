@@ -10003,7 +10003,7 @@ var require_review = __commonJS({
       const fresh = s.findings.filter(
         (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS2.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens3.fkey(f))
       ).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-      return { profile, findings: s.findings.length, all: s.findings, fresh };
+      return { profile, findings: s.findings.length, all: s.findings, fresh, events };
     }
     function followup2(fresh) {
       const by = /* @__PURE__ */ new Map();
