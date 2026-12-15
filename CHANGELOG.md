@@ -19,6 +19,11 @@
   deletes with `rm`, was taken from the last `cd` alone, from the project's folder. A probe script in `/tmp/probe` was the
   project's `probe/probe.mjs`: an edit right after a failure, a hard-coded URL and raw locators in a file the project never had.
   Every `cd` before it counts now, each from the one before. A stored session with such a command shows **Import again**.
+- **A test fixed to its right value and reported so is low.** After a red run the agent changed only the expected values of
+  the failed test (`'3 items left'` → `'2 items left'`) and said in its report that the test was wrong, but the triage came
+  after the edit, so `fix_after_fail_without_triage` was high or medium and the Claude Code plugin's hook sent the agent back.
+  It is low now, with the report named, and the hook names it no more. An edit of the setup, of what an assertion checks or of
+  other code stays as it was.
 
 ## 0.8.9
 
