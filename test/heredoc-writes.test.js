@@ -117,3 +117,50 @@ test("a rewrite through cat > shows a weakened assertion; >> adds to the file th
     ["user", "run_other"],
   );
 });
+
+/* 0.8.10: the folder is from every `cd` before the here-document, each from the one before. Only the last was taken,
+   from the session's folder, so in the CI lab's plugin-cost (pc-21) `cd /tmp && … && cd probe && cat > probe.mjs`
+   wrote the project's probe/probe.mjs: an edit right after a failure, high, and three code checks on it. */
+test("the folder from all the cds before it: a probe in /tmp is a scratch file, a cd into a subfolder goes on from there", () => {
+  assert.deepEqual(files("cd /tmp && mkdir -p probe && cd probe && cat > probe.mjs <<'EOF'\nx\nEOF\nnode probe.mjs"), []);
+  assert.deepEqual(files("cd /srv && cd app && cat > t.ts <<EOF\nT\nEOF"), [["/srv/app/t.ts", "T\n", false]]);
+  assert.deepEqual(files("cd tests; cd e2e && cat > a.spec.ts <<EOF\nA\nEOF"), [["/Users/me/p/tests/e2e/a.spec.ts", "A\n", false]]);
+  assert.deepEqual(files("cd /tmp && cd /srv/app && cat > t.ts <<EOF\nT\nEOF"), [["/srv/app/t.ts", "T\n", false]], "the last cd absolute");
+  assert.deepEqual(files("cd /srv && cat > a.ts <<EOF\nA\nEOF\ncd app && cat > b.ts <<EOF\nB\nEOF"), [
+    ["/srv/a.ts", "A\n", false],
+    ["/srv/app/b.ts", "B\n", false],
+  ]);
+  // with no folder known, the path as written from the cds
+  assert.deepEqual(
+    Lens.heredocWrites("cd shop && cd tests && cat > a.ts <<EOF\nA\nEOF", "").map((w) => w.file),
+    ["shop/tests/a.ts"],
+  );
+});
+
+test("pc-21: a probe written in /tmp after a red run is no edit right after the failure", () => {
+  const ev = run([
+    ...bash("r", "npx playwright test", "Running 2 tests using 1 worker\n  1 failed\n  1 passed (2.1s)\n"),
+    ...bash("p", "cd /tmp && mkdir -p probe && cd probe && cat > probe.mjs <<'EOF'\nimport { chromium } from 'playwright';\nEOF\nnode probe.mjs", "[]"),
+  ]);
+  assert.ok(!ev.some((e) => e.kind === "write"));
+  assert.equal(Lens.runChecks(ev, cfg).filter((f) => f.check === "fix_after_fail_without_triage").length, 0);
+});
+
+test("Import again: a session of IMPORT_GEN 37 with a here-document or an rm after a cd from the cd before it", () => {
+  const s = (cmd, importGen = 37) => ({
+    profile: "qa-ts",
+    agent: "claude-code",
+    importGen,
+    events: [
+      { seq: 0, kind: "user", text: "Go" },
+      { seq: 1, kind: "run_other", tool: "Bash", cmd },
+    ],
+  });
+  assert.equal(Lens.needsReimport(s("cd /tmp && cd probe && cat > probe.mjs <<'EOF'\nx\nEOF")), true);
+  assert.equal(Lens.needsReimport(s("cd /tmp && cd probe && rm probe.mjs")), true);
+  assert.equal(Lens.needsReimport(s("cd /tmp && cd probe && cat > probe.mjs <<'EOF'\nx\nEOF", Lens.IMPORT_GEN)), false);
+  assert.equal(Lens.needsReimport(s("cd /tmp && cd /srv/app && cat > t.ts <<'EOF'\nx\nEOF")), false, "the last cd absolute: the same");
+  assert.equal(Lens.needsReimport(s("cd ~/x && cd ~/shop && rm t.ts")), false, "from the home folder: the same");
+  assert.equal(Lens.needsReimport(s("cd tests && cat > a.ts <<'EOF'\nx\nEOF")), false, "one cd: the same");
+  assert.equal(Lens.needsReimport(s("cat > a.ts <<'EOF'\nx\nEOF\ncd a && cd b && ls")), false, "the cds after it");
+});
