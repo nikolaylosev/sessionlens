@@ -3336,8 +3336,9 @@ var require_lens = __commonJS({
           String.raw`Claude requested permissions to [^\n]*, but you haven't granted it yet`,
           String.raw`This command requires approval`,
           String.raw`This Bash command contains multiple operations\. The following parts? requires? approval`,
-          String.raw`A variable (?:in braces )?in this command can't be checked before it runs`,
-          String.raw`Parser skipped input between top-level statements`,
+          String.raw`[^\n]*can't be checked before it runs`,
+          String.raw`Contains (?:brace with quote character|backslash-escaped whitespace|control characters|Unicode whitespace|lone surrogate|zsh )`,
+          String.raw`Parser (?:skipped input between top-level statements|did not consume trailing input|aborted)`,
           String.raw`Permission to use [\s\S]*? has been denied`,
           String.raw`Permission for this (?:action|command) was denied by `,
           String.raw`<tool_use_error>Blocked: `
@@ -4698,7 +4699,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 36;
+      const IMPORT_GEN = 37;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4884,7 +4885,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 29 && s.agent === "cursor" && typeof s.source_text === "string" && /"permissionDenied"\s*:/.test(s.source_text)) return true;
         if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
           return true;
-        if ((s.importGen || 0) < 32 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length)
+        if ((s.importGen || 0) < 37 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length)
           return true;
         if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
         if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
