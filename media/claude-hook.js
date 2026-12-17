@@ -3137,6 +3137,12 @@ var require_lens = __commonJS({
       const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
       const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
+      const CD_AT = /(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g;
+      function cdFolder(text, upTo, cwd, resolve) {
+        let dir = cwd;
+        for (const c of text.slice(0, upTo).matchAll(CD_AT)) dir = resolve(c[1], dir);
+        return dir;
+      }
       function heredocWrites(cmd, cwd) {
         const out = [], text = String(cmd || "");
         const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
@@ -3171,8 +3177,7 @@ var require_lens = __commonJS({
             if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
           }
           if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
-          const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
-          const dir = cds.length ? resolve(cds[cds.length - 1][1], cwd) : cwd;
+          const dir = cdFolder(text, m.index, cwd, resolve);
           const full = resolve(file, dir);
           if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
         }
@@ -3184,8 +3189,7 @@ var require_lens = __commonJS({
         let m;
         RM_AT.lastIndex = 0;
         while (m = RM_AT.exec(text)) {
-          const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
-          const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
+          const dir = cdFolder(text, m.index, cwd, (p, from) => shellPath(p.replace(/^(['"])(.*)\1$/, "$2"), from));
           for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
             const bare = t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, "");
             const full = shellPath(bare, dir) || (dir ? "" : bare.replace(/^\.\//, ""));
@@ -4699,7 +4703,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 37;
+      const IMPORT_GEN = 38;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4743,6 +4747,16 @@ var require_lens = __commonJS({
         return s.events.some(
           (e) => e.assert_delta && !e.assert_delta.old && !e.assert_delta.new && e.new_content && linesOf(e).split("\n").some((l) => isAssertLine(l, cfg))
         );
+      }
+      function cdChainBefore0810(s) {
+        return s.events.some((e) => {
+          const t = typeof e.cmd === "string" ? e.cmd : "";
+          if (!/\bcd\s/.test(t)) return false;
+          return [...t.matchAll(HEREDOC_AT), ...t.matchAll(RM_AT)].some((m) => {
+            const cds = [...t.slice(0, m.index).matchAll(CD_AT)];
+            return cds.length > 1 && !/^['"]?[/~]/.test(cds[cds.length - 1][1]);
+          });
+        });
       }
       function otherTestsUnkept(s) {
         const c = s.coverage;
@@ -4888,6 +4902,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 37 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length)
           return true;
         if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
+        if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
         if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))

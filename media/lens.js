@@ -2033,14 +2033,24 @@
   const handbackText = (b) => (b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "");
 
   /* The files a shell command writes from a here-document (0.1.127): `cat > f <<'EOF' … EOF`, `cat <<EOF > f`,
-     `cat >> f <<EOF` (adds to the end), `tee [-a] f <<EOF`. [{ file, text, append }] with the path resolved from a `cd`
-     before it in the command (an absolute path, or one from the home folder of `cwd`), else from `cwd`. Not a
+     `cat >> f <<EOF` (adds to the end), `tee [-a] f <<EOF`. [{ file, text, append }] with the path resolved from the `cd`s
+     before it in the command (cdFolder; an absolute path, or one from the home folder of `cwd`), else from `cwd`. Not a
      here-document inside $(…) (a commit message, a PR's body), nor one fed to another program (python3 - <<EOF: what
      it writes is not known), nor `cat <<EOF` with no file (it only prints). A scratch file is left out too: in a
      temporary folder, named *.tmp.*, or a path from a shell variable ($S/probe.js): the agent's own scripts, not the
      project's code (the owner's sessions: 20 findings on such scripts and none on the project). */
   const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
   const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
+  /* The folder a part of a command runs in (0.8.10): each `cd` before `upTo` from the folder of the one before it, the
+     first from `cwd`; `resolve(path, from)` gives a path from a folder. Only the last `cd` was taken before, so in
+     `cd /tmp && mkdir -p probe && cd probe && cat > probe.mjs <<EOF` the file was <cwd>/probe/probe.mjs, a file of the
+     project and no scratch file (the CI lab's plugin-cost, pc-21). */
+  const CD_AT = /(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g;
+  function cdFolder(text, upTo, cwd, resolve) {
+    let dir = cwd;
+    for (const c of text.slice(0, upTo).matchAll(CD_AT)) dir = resolve(c[1], dir);
+    return dir;
+  }
   function heredocWrites(cmd, cwd) {
     const out = [],
       text = String(cmd || "");
@@ -2082,16 +2092,15 @@
         if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
       }
       if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
-      // the folder: the last `cd` in the command before this one
-      const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
-      const dir = cds.length ? resolve(cds[cds.length - 1][1], cwd) : cwd;
+      // the folder: the `cd`s in the command before this one
+      const dir = cdFolder(text, m.index, cwd, resolve);
       const full = resolve(file, dir);
       if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
     }
     return out;
   }
 
-  /* What a shell command deletes (0.1.151): rm, git rm, unlink, from the folder of the last `cd` before it. → [{ hit,
+  /* What a shell command deletes (0.1.151): rm, git rm, unlink, from the folder the `cd`s before it lead to (cdFolder). → [{ hit,
      at }]: whether a file (its full path) is the target or in it (a folder, a glob), and where the command starts in the
      text. The import forgets such a file: a later write of it makes it anew. Until then the text before the rm was the
      next write's prev_content, and a probe written again was compared with the last one (assert_weakened "1 → 0" in
@@ -2103,8 +2112,7 @@
     let m;
     RM_AT.lastIndex = 0;
     while ((m = RM_AT.exec(text))) {
-      const cds = [...text.slice(0, m.index).matchAll(/(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)];
-      const dir = cds.length ? shellPath(cds[cds.length - 1][1].replace(/^(['"])(.*)\1$/, "$2"), cwd) : cwd;
+      const dir = cdFolder(text, m.index, cwd, (p, from) => shellPath(p.replace(/^(['"])(.*)\1$/, "$2"), from));
       for (const t of m[1].split(/\s+/).filter((x) => x && !x.startsWith("-") && !x.startsWith(">") && !x.startsWith("2>"))) {
         const bare = t.replace(/^(['"])(.*)\1$/, "$2").replace(/\/+$/, "");
         // no folder known (a Cursor transcript without its project): the path as written, as the session's files are
@@ -4153,7 +4161,8 @@
   // 35: a mock's assertions and pytest.raises (0.8.6): recountUnittest too
   // 36: the tests in a language the profile does not read, for the specification's coverage (0.8.7)
   // 37: the other reasons of Claude Code's shell checks are refusals too (0.8.10)
-  const IMPORT_GEN = 37;
+  // 38: a here-document's file and an rm's target from all the `cd`s before them in the command (cdFolder, 0.8.10)
+  const IMPORT_GEN = 38;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4229,6 +4238,20 @@
           .split("\n")
           .some((l) => isAssertLine(l, cfg)),
     );
+  }
+  /* A session imported before 0.8.10 (IMPORT_GEN 38) with a command whose here-document or rm comes after two `cd`s or
+     more, the last from the folder of the one before (`cd /tmp && cd probe && cat > p.mjs <<EOF`): only that last `cd`
+     was taken, from the session's folder, so the file was another (cdFolder). With an absolute last `cd`, or one `cd`,
+     it was the same. */
+  function cdChainBefore0810(s) {
+    return s.events.some((e) => {
+      const t = typeof e.cmd === "string" ? e.cmd : "";
+      if (!/\bcd\s/.test(t)) return false;
+      return [...t.matchAll(HEREDOC_AT), ...t.matchAll(RM_AT)].some((m) => {
+        const cds = [...t.slice(0, m.index).matchAll(CD_AT)];
+        return cds.length > 1 && !/^['"]?[/~]/.test(cds[cds.length - 1][1]);
+      });
+    });
   }
   /* A session imported before 0.8.7 (IMPORT_GEN 36) with a requirement "with no test" and a test file of another
      language, whose text was not kept. Not one with files read from the disk (at_end), as below. */
@@ -4463,6 +4486,7 @@
     )
       return true;
     if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
+    if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
     if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (

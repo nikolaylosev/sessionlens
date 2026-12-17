@@ -36,6 +36,7 @@ test("a file deleted by rm and written again is made anew: no text before, no fe
     `rm ${TMP}`,
     `cd ${ROOT}/tests && rm tmp-probe.spec.ts`,
     `cd ~/x && cd ${ROOT} && rm -f ${TMP} && ls tests`,
+    `cd ${ROOT} && cd tests && rm tmp-probe.spec.ts`,
     "rm -f tests/tmp-*.spec.ts",
     "rm -rf tests",
     `git rm -q ${TMP}`,
@@ -49,7 +50,13 @@ test("a file deleted by rm and written again is made anew: no text before, no fe
 });
 
 test("not forgotten: no rm, or the rm of another file", () => {
-  for (const steps of [[], [B("rm tests/other.spec.ts")], [B("rm -f tests/tmp-probe.spec.ts.bak")], [B(`echo rm ${TMP}`)]]) {
+  for (const steps of [
+    [],
+    [B("rm tests/other.spec.ts")],
+    [B("rm -f tests/tmp-probe.spec.ts.bak")],
+    [B(`echo rm ${TMP}`)],
+    [B("cd /tmp && cd tests && rm tmp-probe.spec.ts")],
+  ]) {
     const ev = importOf(W(TMP, ONE), ...steps, W(TMP, NONE));
     const [, again] = writesOf(ev);
     assert.equal(again.prev_content, ONE, JSON.stringify(steps));

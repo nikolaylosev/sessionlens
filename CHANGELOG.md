@@ -15,6 +15,10 @@
   written was a file edited right after a failure (“Contains brace with quote character”, a probe script in `/tmp`). Every reason
   of those checks counts now: “… can't be checked before it runs”, “Contains …” and the parser's. A stored session with such a
   command shows **Import again**.
+- **A file written after `cd /tmp && cd probe` is in `/tmp`.** The path of a file a command writes from a here-document, or
+  deletes with `rm`, was taken from the last `cd` alone, from the project's folder. A probe script in `/tmp/probe` was the
+  project's `probe/probe.mjs`: an edit right after a failure, a hard-coded URL and raw locators in a file the project never had.
+  Every `cd` before it counts now, each from the one before. A stored session with such a command shows **Import again**.
 
 ## 0.8.9
 

@@ -590,8 +590,8 @@ flowchart TD
   message (`FRAGMENT_SKIP` in `lint.js`): a fragment's test is left out of the message.
   **A file a shell command writes from a here-document** (since 0.1.127; `heredocWrites()` in `lens.js`): `cat > f
   <<'EOF' … EOF`, `cat <<EOF > f`, `cat >> f` and `tee [-a] f` become a `write` (an `edit` for `>>`, only of a file the
-  session saw) before the command's own step, the path resolved from a `cd` before it in the command or from the
-  folder the shell is in. Not a here-document inside `$(…)` (a commit message), one fed to another program
+  session saw) before the command's own step, the path resolved from the `cd`s before it in the command (each from the
+  one before, since 0.8.10) or from the folder the shell is in. Not a here-document inside `$(…)` (a commit message), one fed to another program
   (`python3 - <<EOF`), `cat <<EOF` with no file, or a scratch file: a temporary folder, `*.tmp.*`, a path from a shell
   variable. Cursor's shell commands are read the same way.
   **The files a command changed** (since 0.1.139): Claude Code 2.1.285 and newer diffs them in the tool result
