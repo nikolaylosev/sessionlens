@@ -45,6 +45,7 @@ var require_i18n = __commonJS({
           after_its_red_run: " — its last run failed (seq {seq})",
           asked_delete_note: " — the message before it asks to delete (seq {seq})",
           asked_expect_note: " — the message before the run names the failed test and asks to correct the expectations (seq {seq})",
+          reported_fix_note: " — the report after it says the test was wrong (seq {seq}), and the change was only the expected values of its assertions",
           probe_file_note: " — a temporary file the session made, by its name",
           temp_file_note: " — a temporary file the agent deleted (seq {seq})",
           product_edited: "{file}: product code changed in a testing task{after}",
@@ -5669,6 +5670,71 @@ var require_lens = __commonJS({
         if (!run.tests.failed_names.map(own).some((n) => n.length > 3 && text.includes(n))) return null;
         return [...text.matchAll(CORRECTS)].some((m) => !NOT_CORRECTS.test(text.slice(Math.max(0, m.index - 60), m.index))) ? said : null;
       }
+      const TESTS_WRONG = [
+        /\b(?:tests?|expectations?|assertions?)\b(?:[^.!?\n]|\.(?=\S)){0,60}?\b(?:was|were|is|are)\s+(?:wrong|incorrect)\b/g,
+        /\b(?:bugs?|mistakes?|errors?|faults?|defects?)\s+in\s+(?:my|the|our|this|that|these|those)\s+(?:own\s+)?tests?\b/g,
+        /\b(?:wrong|incorrect)\s+expect(?:ed\s+values?|ations?)\b/g
+      ];
+      const testFaultSaid = (said, mk) => mk.some((m) => /test|assert|expect|тест|ожидани/.test(m) && said.includes(m)) || WHOSE_ERROR.test(said) || TESTS_WRONG.some(
+        (re) => [...said.matchAll(re)].some((m) => !/\b(?:no|not|none|never)\b|n't/.test(said.slice(Math.max(0, m.index - 12), m.index + m[0].length)))
+      );
+      const literalsOut = (l) => l.trim().replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`[^`\\\n]*`/g, "S").replace(/(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])/g, "N").replace(/\[\s*[SN](?:\s*,\s*[SN])*\s*,?\s*\]/g, "[S]").replace(/\b(?:True|False|None|true|false|null|undefined)\b/g, "S");
+      const TITLE_LINE = /^\s*(?:test|it|describe|specify)(?:\.\w+)*\s*\(\s*(['"`])((?:(?!\1).)*)\1/;
+      function lineChanges(a, b) {
+        let s = 0;
+        while (s < a.length && s < b.length && a[s] === b[s]) s++;
+        let e = 0;
+        while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+        const x = a.slice(s, a.length - e), y = b.slice(s, b.length - e);
+        if (x.length * y.length > 25e4) return null;
+        const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
+        for (let i2 = x.length - 1; i2 >= 0; i2--)
+          for (let j2 = y.length - 1; j2 >= 0; j2--) L[i2][j2] = x[i2] === y[j2] ? L[i2 + 1][j2 + 1] + 1 : Math.max(L[i2 + 1][j2], L[i2][j2 + 1]);
+        const removed = [], added = [];
+        let i = 0, j = 0;
+        while (i < x.length || j < y.length) {
+          if (i < x.length && j < y.length && x[i] === y[j]) i++, j++;
+          else if (j < y.length && (i >= x.length || L[i][j + 1] >= L[i + 1][j])) added.push(y[j++]);
+          else removed.push(x[i++]);
+        }
+        return { removed, added };
+      }
+      function valuesOnly(before, after, cfg) {
+        const ch = lineChanges(String(before).split("\n"), String(after).split("\n"));
+        if (!ch) return false;
+        const keep = (l) => l.trim() && !/^\s*(?:\/\/|#|\/\*|\*)/.test(l);
+        const removed = ch.removed.filter(keep), added = ch.added.filter(keep);
+        const titles = (ls) => ls.map((l) => (TITLE_LINE.exec(l) || [])[2]).filter((t) => t != null);
+        const oldTitles = titles(removed), newTitles = titles(added);
+        if (oldTitles.length !== newTitles.length || oldTitles.some((t, k) => !newTitles[k].includes(t))) return false;
+        const r = removed.filter((l) => !TITLE_LINE.test(l)), a = added.filter((l) => !TITLE_LINE.test(l));
+        if (r.length !== a.length) return false;
+        return r.every((l, k) => {
+          const n = a[k];
+          if (!isAssertLine(l, cfg) || !isAssertLine(n, cfg) || literalsOut(l) !== literalsOut(n)) return false;
+          return !/\.to\w+\s*\(/.test(l) || subjectOf(l) === subjectOf(n);
+        });
+      }
+      function reportedTestFix(ev, x, isTest, mk, cfg, words2) {
+        const span = { first: /* @__PURE__ */ new Map(), last: /* @__PURE__ */ new Map() };
+        for (const y of ev) {
+          if (y.seq < x.seq) continue;
+          if (y.kind === "user") return null;
+          if (y.kind === "message") {
+            if (!testFaultSaid(words2(y.text || ""), mk)) continue;
+            if (!span.first.size) return null;
+            for (const [f, b] of span.first) if (!valuesOnly(b, span.last.get(f), cfg)) return null;
+            return y;
+          }
+          if (["edit", "write"].includes(y.kind)) {
+            if (DOC_FILE.test(y.file || "")) continue;
+            if (!isTest(y.file) || y.fragment_only || y.prev_content == null || y.new_content == null) return null;
+            if (!span.first.has(y.file)) span.first.set(y.file, y.prev_content);
+            span.last.set(y.file, y.new_content);
+          } else if (y.cmd && y.seq !== x.seq && shellEdits(y.cmd, cfg, y.dir).length) return null;
+        }
+        return null;
+      }
       function givenPlanRead(ev, upTo, cfg) {
         const said = [];
         for (const e of ev) {
@@ -5952,6 +6018,9 @@ var require_lens = __commonJS({
         /* Since 0.8.10 an edit of a test is low, with that step named, when the message before the run asks to correct the
            expectations of a test that failed in it (askedToCorrect): the person or the orchestrator saw the failure and said
            whose error it is. Not left out: the agent may have changed more than was asked. */
+        /* Since 0.8.10 an edit of a test is low, with the report named, when the agent's report after it says the test was
+           wrong and the edit changed only the test's expected values (reportedTestFix): the triage is there, only after the
+           edit, and nothing the test sets up or checks was taken out. The plugin's hook names no low finding. */
         fix_after_fail_without_triage(ev, cfg) {
           const out = [], mk = cfg.triage_markers.map((m) => m.toLowerCase());
           const takesBack = (x) => takesBackChange(ev, x);
@@ -5985,8 +6054,9 @@ var require_lens = __commonJS({
             const report = (x, files) => {
               const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
               const asked = files.every(isTest) ? askedToCorrect(ev, e) : null;
-              const severity = asked ? "low" : blame || cause || reasoned ? "medium" : "high";
-              const note = asked ? T("asked_expect_note", { seq: asked.seq }) : "";
+              const reported = !asked && !blame && ["edit", "write"].includes(x.kind) && files.every(isTest) ? reportedTestFix(ev, x, isTest, mk, cfg, words2) : null;
+              const severity = asked || reported ? "low" : blame || cause || reasoned ? "medium" : "high";
+              const note = asked ? T("asked_expect_note", { seq: asked.seq }) : reported ? T("reported_fix_note", { seq: reported.seq }) : "";
               out.push(F("fix_after_fail_without_triage", severity, x.seq, T(key, { file: files[0], seq: e.seq }) + note));
             };
             for (const x of ev) {
