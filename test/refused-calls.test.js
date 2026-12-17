@@ -142,3 +142,48 @@ test("Import again: a Claude Code session of IMPORT_GEN 31 with a refusal in oth
   assert.equal(Lens.needsReimport({ ...s, events: now }), false, "already read as refused");
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
 });
+
+/* 0.8.10: the other reasons of the shell checks in Claude Code 2.1.346. In the CI lab's plugin-cost, pc-21 wrote a probe
+   script from a here-document in /tmp; the check refused it with "Contains brace with quote character (expansion
+   obfuscation)", and SessionLens read it as an edit right after a failure, high. */
+test("refused by the shell checks: every reason that a command can't be checked, Contains …, the parser's", () => {
+  const rm = { command: `rm ${SPEC}` };
+  const deleted = (out) => found(importOf(W(TWO), run(RED), call("Bash", rm, out, { error: true }), say("Waiting.")), "test_deleted");
+  for (const out of [
+    "Contains brace with quote character (expansion obfuscation)",
+    "Contains backslash-escaped whitespace",
+    "Contains control characters",
+    "Contains Unicode whitespace",
+    "Contains lone surrogate",
+    "Contains zsh =cmd equals expansion",
+    "Contains zsh ~[ dynamic directory syntax",
+    "Contains zsh <N-M> numeric-range glob",
+    "Parser did not consume trailing input",
+    "Parser aborted (timeout, resource limit, or over-length)",
+    "A nested command in this command can't be checked before it runs",
+    "Words after a redirect in this command can't be checked before it runs",
+    "Text in or next to a brace pattern in this command can't be checked before it runs",
+    "Your shell may read the digits just before a redirect in this command differently from Claude Code, so it can't be checked before it runs. To pass the digits as an argument, put a space after them.",
+  ])
+    assert.equal(deleted(out), 0, out);
+  // pc-21: the refused here-document of a probe script is no edit right after the failure
+  const cmd = "cd /w && mkdir -p probe && cat > probe/probe.mjs <<'EOF'\nconst b = { x: '}' };\nEOF\nnode probe/probe.mjs";
+  const probe = call("Bash", { command: cmd }, "Contains brace with quote character (expansion obfuscation)", { error: true });
+  const ev = importOf(W(TWO), run(RED), probe, say("Waiting."));
+  assert.ok(!ev.some((e) => e.kind === "write" && /probe\.mjs/.test(e.file || "")));
+  assert.equal(found(ev, "fix_after_fail_without_triage"), 0);
+  // the words later in a command's own output, or without is_error: it ran
+  assert.ok(deleted("rm: Contains control characters") > 0);
+  assert.ok(deleted("Exit code 1\nContains brace with quote character") > 0);
+  assert.ok(found(importOf(W(TWO), run(RED), call("Bash", rm, "Contains control characters"), say("Waiting.")), "test_deleted") > 0);
+});
+
+test("Import again: a Claude Code session of IMPORT_GEN 36 with a command the shell checks refused", () => {
+  const t = text(W(TWO), call("Bash", { command: `rm ${SPEC}` }, "Contains control characters", { error: true }));
+  const now = Lens.importAny(t, cfg);
+  const before = now.map((e) => (e.refused ? Object.assign({}, e, { refused: undefined, kind: "run_other", cmd: `rm ${SPEC}` }) : e));
+  const s = { profile: "qa-ts", agent: "claude-code", importGen: 36, source_text: t, events: before };
+  assert.equal(Lens.needsReimport(s), true);
+  assert.equal(Lens.needsReimport({ ...s, events: now }), false, "already read as refused");
+  assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
+});

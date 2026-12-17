@@ -11,6 +11,10 @@
 - **A test corrected as you asked is low.** When the message before the failing run names the failed test and asks to correct its
   expectations (“`test_total` gets two records now, correct only these expectations”), `fix_after_fail_without_triage` is low and
   names that step. “Fix the failing test” does not count, as it does not say whose error it is.
+- **A command Claude Code's shell checks refused ran nothing.** Such a command was read as made, so a here-document it would have
+  written was a file edited right after a failure (“Contains brace with quote character”, a probe script in `/tmp`). Every reason
+  of those checks counts now: “… can't be checked before it runs”, “Contains …” and the parser's. A stored session with such a
+  command shows **Import again**.
 
 ## 0.8.9
 

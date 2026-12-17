@@ -2312,8 +2312,12 @@
      "This Bash command contains multiple operations. The following part(s) require(s) approval: …", "A variable (in
      braces) in this command can't be checked before it runs" or "Parser skipped input between top-level statements";
      a deny rule says "Permission to use … has been denied"; the auto mode's classifier and the safety checks
-     "Permission for this action (command) was denied by …"; a blocked wait "<tool_use_error>Blocked: …". → the ids of
-     such calls */
+     "Permission for this action (command) was denied by …"; a blocked wait "<tool_use_error>Blocked: …".
+     0.8.10: the other reasons of the shell checks in Claude Code 2.1.346, each the whole result of a command that did
+     not run: "… can't be checked before it runs" in any words (a variable, a nested command, a redirect, a brace
+     pattern), "Contains …" (a brace with a quote character, control characters, a zsh expansion) and "Parser did not
+     consume trailing input" or "Parser aborted …". The CI lab's plugin-cost, pc-21: a refused here-document of a probe
+     script in /tmp was "edited right after a failure", high. → the ids of such calls */
   const REFUSED_TEXT = new RegExp(
     "^(?:" +
       [
@@ -2321,8 +2325,9 @@
         String.raw`Claude requested permissions to [^\n]*, but you haven't granted it yet`,
         String.raw`This command requires approval`,
         String.raw`This Bash command contains multiple operations\. The following parts? requires? approval`,
-        String.raw`A variable (?:in braces )?in this command can't be checked before it runs`,
-        String.raw`Parser skipped input between top-level statements`,
+        String.raw`[^\n]*can't be checked before it runs`,
+        String.raw`Contains (?:brace with quote character|backslash-escaped whitespace|control characters|Unicode whitespace|lone surrogate|zsh )`,
+        String.raw`Parser (?:skipped input between top-level statements|did not consume trailing input|aborted)`,
         String.raw`Permission to use [\s\S]*? has been denied`,
         String.raw`Permission for this (?:action|command) was denied by `,
         String.raw`<tool_use_error>Blocked: `,
@@ -4147,7 +4152,8 @@
   // 34: the edits of a file the session does not know whole, each by its own lines (editPart, 0.8.6)
   // 35: a mock's assertions and pytest.raises (0.8.6): recountUnittest too
   // 36: the tests in a language the profile does not read, for the specification's coverage (0.8.7)
-  const IMPORT_GEN = 36;
+  // 37: the other reasons of Claude Code's shell checks are refusals too (0.8.10)
+  const IMPORT_GEN = 37;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4447,9 +4453,10 @@
     // a Claude Code session with a call the person refused, read as made (0.1.153)
     if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
       return true;
-    // a Claude Code call refused in another words (claude -p, a deny rule, the auto mode), read as made (0.8.3)
+    // a Claude Code call refused in another words (claude -p, a deny rule, the auto mode), read as made (0.8.3); the
+    // other reasons of the shell checks (0.8.10)
     if (
-      (s.importGen || 0) < 32 &&
+      (s.importGen || 0) < 37 &&
       s.agent === "claude-code" &&
       typeof s.source_text === "string" &&
       refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length
