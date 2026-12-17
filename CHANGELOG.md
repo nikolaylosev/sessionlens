@@ -2,6 +2,12 @@
 
 ## 0.8.10
 
+### Changed
+- **The Claude Code plugin reviews a subagent when it stops.** Its hook ran only when the main agent stopped, so what a
+  subagent did wrong was told to the main agent after the subagent had handed its work back. The hook now runs at
+  `SubagentStop` too: it reviews the subagent's own log and sends the subagent the same message, once per finding, before
+  it hands its work back. The main agent does not hear those findings again.
+
 ### Fixed
 - **“This code is not changed” is no ban on reading it.** A task line in Russian that says some code did not change (“снимок в
   `app/source/` не меняется”) was taken for a prohibition, so reading the code it points at was `peeked_at_src_before_plan`. A

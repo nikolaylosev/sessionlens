@@ -2,7 +2,7 @@
 /* The Claude Code plugin's hook of SessionLens (0.8.3, the owner's decisions C1a–C5a of 11 Dec, after step 0: in
    `claude -p` a plugin's SessionStart hook adds to the agent's context, its skills are there, and its Stop hook runs,
    can send the agent back to work with {"decision":"block","reason"}, and gets the second stop with stop_hook_active).
-   claude-plugin/hooks/hooks.json runs it, by node, on two events:
+   claude-plugin/hooks/hooks.json runs it, by node, on three events:
 
    - SessionStart: it gives the agent the plugin's rule (rules/sessionlens.md next to the hooks' folder) as
      additionalContext: a Claude Code plugin has no rules of its own, and the rule holds when it is in every session
@@ -11,10 +11,14 @@
      once, the findings of the rule's topics of severity high or medium (review.js), with the text the lab measured,
      and the agent goes on. Not on the stop that comes after such a message (stop_hook_active): one message per reply,
      as Cursor's loop_limit 1. The transcript (transcript_path) is Claude Code's own log, with what the commands printed;
-     its subagents and saved outputs next to it are joined in, as the CLI reads a session (cli/lib/session.js). A
-     subagent's work is not reviewed on its own (C4a: an orchestrator has the MCP server). The keys of what it named go
-     into its log, ~/.claude/sessionlens/log/<session_id>.jsonl (CLAUDE_CONFIG_DIR's, or SESSIONLENS_HOOK_LOG), so work
-     put right does not hear them again in a later reply. SESSIONLENS_HOOK=off turns the review off, SESSIONLENS_PROFILE
+     its subagents and saved outputs next to it are joined in, as the CLI reads a session (cli/lib/session.js). The
+     keys of what it named go into its log, ~/.claude/sessionlens/log/<session_id>.jsonl (CLAUDE_CONFIG_DIR's, or
+     SESSIONLENS_HOOK_LOG), so work put right does not hear them again in a later reply.
+   - SubagentStop (0.8.10, the owner's word of 15 Dec, in place of C4a): a subagent's own log (agent_transcript_path)
+     is reviewed the same way, and the subagent hears it before it hands its work back. In the owner's sessions the work
+     is a subagent's (55 of 58), and the Stop's message went to the main agent, after the subagent was done. Its log is
+     <session_id>.agent-<agent_id>.jsonl, written at every review of it; at the main agent's Stop a finding on a step of
+     a subagent is not named again when every subagent of that type was reviewed at its own stop. SESSIONLENS_HOOK=off turns the review off, SESSIONLENS_PROFILE
      picks the profile. With a dev log folder (~/.sessionlens/dev) it adds a line there.
 
    Never in the agent's way: whatever happens, it prints a JSON object and exits 0. Built into media/claude-hook.js,
@@ -37,26 +41,36 @@ const str = (v) => (typeof v === "string" ? v : "");
 
 const logDir = (env, home) => env.SESSIONLENS_HOOK_LOG || path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "sessionlens", "log");
 
-/* the session of a Stop event, analyzed → review.js analyzeSession's answer, or null when there is nothing to review:
-   another event, the stop after the hook's own message, the review turned off, no transcript */
+// the log of a subagent's reviews: next to its session's, by the subagent's id (a file name too)
+const subagentLog = (dir, id, agentId) => path.join(dir, `${id}.agent-${agentId}.jsonl`);
+
+/* the session of a Stop or SubagentStop event, analyzed → review.js analyzeSession's answer with subagent (the
+   subagent's id, or "" at a Stop), or null when there is nothing to review: another event, the stop after the hook's
+   own message, the review turned off, no transcript */
 function review(p, { env = process.env, home = os.homedir() } = {}) {
-  if (!p || p.hook_event_name !== "Stop" || p.stop_hook_active) return null;
+  if (!p || (p.hook_event_name !== "Stop" && p.hook_event_name !== "SubagentStop") || p.stop_hook_active) return null;
   if (reviewOff(env)) return null;
+  const sub = p.hook_event_name === "SubagentStop";
   const id = str(p.session_id),
-    tp = str(p.transcript_path);
-  if (!SAFE_ID.test(id) || !tp) return null;
+    tp = str(p.transcript_path),
+    agentId = sub ? str(p.agent_id) : "",
+    file = sub ? str(p.agent_transcript_path) : tp;
+  if (!SAFE_ID.test(id) || !file || (sub && !SAFE_ID.test(agentId))) return null;
   let text;
   try {
-    if (fs.statSync(tp).size > MAX_TRANSCRIPT) return null;
-    text = fs.readFileSync(tp, "utf8");
+    if (fs.statSync(file).size > MAX_TRANSCRIPT) return null;
+    text = fs.readFileSync(file, "utf8");
   } catch (e) {
     return null;
   }
-  // its subagents and the outputs Claude Code saved apart, as the CLI joins them (cli/lib/session.js reviewText)
+  const dir = logDir(env, home);
+  let subagents = [];
+  // at a Stop its subagents, and the outputs Claude Code saved apart (in the session's folder, a subagent's too), as the
+  // CLI joins them (cli/lib/session.js reviewText)
   try {
-    const subagents = claudeSubagents(tp);
+    if (!sub) subagents = claudeSubagents(tp);
     if (subagents.length) text = Lens.joinSubagents(text, subagents);
-    const outputs = claudeOutputs(tp, Lens.persistedWanted(text));
+    const outputs = tp ? claudeOutputs(tp, Lens.persistedWanted(text)) : [];
     if (outputs.length) text = Lens.joinOutputs(text, outputs);
     // and the files a command left in a text the log does not show, from the project's folder (0.8.4)
     if (str(p.cwd)) text = withFiles(text, [str(p.cwd)]).text;
@@ -67,7 +81,21 @@ function review(p, { env = process.env, home = os.homedir() } = {}) {
     const r = Lens.importAny(text, Lens.profile(profile), {});
     return Array.isArray(r) && r.length && r[0] && r[0].events ? r[r.length - 1].events : r;
   };
-  return analyzeSession(imp, { env, root: str(p.cwd), sent: sentKeys(path.join(logDir(env, home), id + ".jsonl")) });
+  const r = analyzeSession(imp, { env, root: str(p.cwd), sent: sentKeys(sub ? subagentLog(dir, id, agentId) : path.join(dir, id + ".jsonl")) });
+  if (!r) return null;
+  /* at a Stop: not again what a subagent heard at its own stop. Its steps carry its type (Lens: the agent of a joined
+     subagent's records), so a type counts when every subagent of it was reviewed */
+  const types = new Map();
+  for (const s of subagents) {
+    const t = s.agentType || "subagent";
+    types.set(t, (types.get(t) ?? true) && fs.existsSync(subagentLog(dir, id, s.agentId)));
+  }
+  const heard = (f) => {
+    const e = r.events.find((x) => x.seq === f.seq);
+    return !!(e && e.agent && types.get(e.agent));
+  };
+  if (types.size) r.fresh = r.fresh.filter((f) => !heard(f));
+  return Object.assign(r, { subagent: agentId });
 }
 
 // the plugin's rule, for the agent's context at the start of a session; "" when it cannot be read
@@ -97,16 +125,27 @@ function answer(input, { env = process.env, home = os.homedir(), now = new Date(
     const r = review(p, { env, home });
     if (!r) return {};
     const sent = r.fresh.map((f) => ({ check: f.check, severity: f.severity, seq: f.seq }));
+    const who = r.subagent ? { agent_id: r.subagent, agent_type: str(p.agent_type) } : {};
     try {
-      devLine(home, now, "claude", { session_id: p.session_id, profile: r.profile, findings: r.findings, sent });
+      devLine(home, now, "claude", Object.assign({ session_id: p.session_id }, who, { profile: r.profile, findings: r.findings, sent }));
     } catch (e) {
       /* the dev log is for the developer: never in the way */
     }
-    if (!r.fresh.length) return {};
     const dir = logDir(env, home);
+    const log = r.subagent ? subagentLog(dir, p.session_id, r.subagent) : path.join(dir, p.session_id + ".jsonl");
+    // a subagent reviewed: its log says so even with nothing named, for the main agent's Stop
+    if (r.subagent && !r.fresh.length) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(log, JSON.stringify(Object.assign({ v: VERSION, ts: now.toISOString(), session_id: p.session_id }, who, { event: "reviewed" })) + "\n");
+    }
+    if (!r.fresh.length) return {};
     fs.mkdirSync(dir, { recursive: true });
-    const line = { v: VERSION, ts: now.toISOString(), session_id: p.session_id, event: "review", profile: r.profile, sent: r.fresh.map(Lens.fkey) };
-    fs.appendFileSync(path.join(dir, p.session_id + ".jsonl"), JSON.stringify(line) + "\n");
+    const line = Object.assign({ v: VERSION, ts: now.toISOString(), session_id: p.session_id }, who, {
+      event: "review",
+      profile: r.profile,
+      sent: r.fresh.map(Lens.fkey),
+    });
+    fs.appendFileSync(log, JSON.stringify(line) + "\n");
     return { decision: "block", reason: followup(r.fresh) };
   } catch (e) {
     return {};
@@ -137,5 +176,5 @@ function main() {
   process.stdin.on("end", () => finish(true));
 }
 
-module.exports = { answer, review, ruleText, logDir, VERSION };
+module.exports = { answer, review, ruleText, logDir, subagentLog, VERSION };
 if (require.main === module) main();

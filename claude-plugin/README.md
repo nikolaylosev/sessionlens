@@ -31,8 +31,9 @@ Version 0.8.10, built from the SessionLens repository (`npm run build`); do not 
 - **A hook** (`hooks/`, needs Node 18 or later on your PATH): when the agent stops, it reviews the session with
   SessionLens. If it finds a problem of the rule's topics, of severity high or medium (a test deleted, weakened or
   faked, a test changed right after it failed with no triage, tests said to pass with no run), it sends the agent one
-  message, a line per check, once per finding, and the agent goes on. Style (locators, waits, assertions) stays for the
-  skills. The profile comes from the project's manifests (`package.json`, `pyproject.toml`, `pom.xml`, …); set
+  message, a line per check, once per finding, and the agent goes on. A subagent's work is reviewed when the subagent
+  stops, so it hears the message before it hands its work back, and the main agent does not hear it again. Style
+  (locators, waits, assertions) stays for the skills. The profile comes from the project's manifests (`package.json`, `pyproject.toml`, `pom.xml`, …); set
   `SESSIONLENS_PROFILE` (for example `qa-ts`) to choose it, and `SESSIONLENS_HOOK=off` to turn the review off.
   It works in `claude -p` too. What it named is kept in `~/.claude/sessionlens/log`; nothing is sent anywhere.
 

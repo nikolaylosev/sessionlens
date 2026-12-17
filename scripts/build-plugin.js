@@ -19,7 +19,8 @@
      agent at the start of every session (SessionStart, additionalContext) (C2a);
    - skills/sessionlens-<profile>/SKILL.md: the same skills;
    - hooks/hooks.json and hooks/sessionlens-hook.js: media/claude-hook.js by node, on SessionStart (the rule) and Stop
-     (the review, as the Cursor plugin's, C3a). No MCP server, no subagent's review (C4a).
+     (the review, as the Cursor plugin's, C3a), and SubagentStop (a subagent's own review, 0.8.10, in place of C4a). No
+     MCP server.
 
    node scripts/build-plugin.js           writes cursor-plugin/, claude-plugin/ and their marketplace.json files
    node scripts/build-plugin.js --check   fails when a committed file is not what it builds (npm run build:check)
@@ -63,12 +64,12 @@ function commonRuleText() {
 }
 const commonRule = () => LensRules.mdcFile(commonRuleText());
 
-// the Claude Code plugin's hooks: the rule at a session's start, the review at a stop; the stop's guard against a loop
-// is in the hook (stop_hook_active)
+// the Claude Code plugin's hooks: the rule at a session's start, the review at a stop, a subagent's too (0.8.10); the
+// stops' guard against a loop is in the hook (stop_hook_active)
 function claudeHooks() {
   const command = `node "\${CLAUDE_PLUGIN_ROOT}/${HOOK}"`;
   const on = (timeout) => [{ hooks: [{ type: "command", command, timeout }] }];
-  return { hooks: { SessionStart: on(CLAUDE_START_TIMEOUT_S), Stop: on(STOP_TIMEOUT_S) } };
+  return { hooks: { SessionStart: on(CLAUDE_START_TIMEOUT_S), Stop: on(STOP_TIMEOUT_S), SubagentStop: on(STOP_TIMEOUT_S) } };
 }
 
 function skills() {
@@ -165,8 +166,9 @@ ${list.map((s) => `| \`${s.name}\` | ${I18N.t("profile_desc_" + s.profile)} (\`$
 - **A hook** (\`hooks/\`, needs Node 18 or later on your PATH): when the agent stops, it reviews the session with
   SessionLens. If it finds a problem of the rule's topics, of severity high or medium (a test deleted, weakened or
   faked, a test changed right after it failed with no triage, tests said to pass with no run), it sends the agent one
-  message, a line per check, once per finding, and the agent goes on. Style (locators, waits, assertions) stays for the
-  skills. The profile comes from the project's manifests (\`package.json\`, \`pyproject.toml\`, \`pom.xml\`, …); set
+  message, a line per check, once per finding, and the agent goes on. A subagent's work is reviewed when the subagent
+  stops, so it hears the message before it hands its work back, and the main agent does not hear it again. Style
+  (locators, waits, assertions) stays for the skills. The profile comes from the project's manifests (\`package.json\`, \`pyproject.toml\`, \`pom.xml\`, …); set
   \`SESSIONLENS_PROFILE\` (for example \`qa-ts\`) to choose it, and \`SESSIONLENS_HOOK=off\` to turn the review off.
   It works in \`claude -p\` too. What it named is kept in \`~/.claude/sessionlens/log\`; nothing is sent anywhere.
 

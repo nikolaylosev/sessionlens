@@ -9889,7 +9889,7 @@ var require_review = __commonJS({
       const fresh = s.findings.filter(
         (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens3.fkey(f))
       ).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-      return { profile, findings: s.findings.length, all: s.findings, fresh };
+      return { profile, findings: s.findings.length, all: s.findings, fresh, events };
     }
     function followup2(fresh) {
       const by = /* @__PURE__ */ new Map();
@@ -9930,31 +9930,47 @@ var SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 var MAX_RULE = 64 * 1024;
 var str = (v) => typeof v === "string" ? v : "";
 var logDir = (env, home) => env.SESSIONLENS_HOOK_LOG || path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "sessionlens", "log");
+var subagentLog = (dir, id, agentId) => path.join(dir, `${id}.agent-${agentId}.jsonl`);
 function review(p, { env = process.env, home = os.homedir() } = {}) {
-  if (!p || p.hook_event_name !== "Stop" || p.stop_hook_active) return null;
+  if (!p || p.hook_event_name !== "Stop" && p.hook_event_name !== "SubagentStop" || p.stop_hook_active) return null;
   if (reviewOff(env)) return null;
-  const id = str(p.session_id), tp = str(p.transcript_path);
-  if (!SAFE_ID.test(id) || !tp) return null;
+  const sub = p.hook_event_name === "SubagentStop";
+  const id = str(p.session_id), tp = str(p.transcript_path), agentId = sub ? str(p.agent_id) : "", file = sub ? str(p.agent_transcript_path) : tp;
+  if (!SAFE_ID.test(id) || !file || sub && !SAFE_ID.test(agentId)) return null;
   let text;
   try {
-    if (fs.statSync(tp).size > MAX_TRANSCRIPT) return null;
-    text = fs.readFileSync(tp, "utf8");
+    if (fs.statSync(file).size > MAX_TRANSCRIPT) return null;
+    text = fs.readFileSync(file, "utf8");
   } catch (e) {
     return null;
   }
+  const dir = logDir(env, home);
+  let subagents = [];
   try {
-    const subagents = claudeSubagents(tp);
+    if (!sub) subagents = claudeSubagents(tp);
     if (subagents.length) text = Lens2.joinSubagents(text, subagents);
-    const outputs = claudeOutputs(tp, Lens2.persistedWanted(text));
+    const outputs = tp ? claudeOutputs(tp, Lens2.persistedWanted(text)) : [];
     if (outputs.length) text = Lens2.joinOutputs(text, outputs);
     if (str(p.cwd)) text = withFiles(text, [str(p.cwd)]).text;
   } catch (e) {
   }
   const imp = (profile) => {
-    const r = Lens2.importAny(text, Lens2.profile(profile), {});
-    return Array.isArray(r) && r.length && r[0] && r[0].events ? r[r.length - 1].events : r;
+    const r2 = Lens2.importAny(text, Lens2.profile(profile), {});
+    return Array.isArray(r2) && r2.length && r2[0] && r2[0].events ? r2[r2.length - 1].events : r2;
   };
-  return analyzeSession(imp, { env, root: str(p.cwd), sent: sentKeys(path.join(logDir(env, home), id + ".jsonl")) });
+  const r = analyzeSession(imp, { env, root: str(p.cwd), sent: sentKeys(sub ? subagentLog(dir, id, agentId) : path.join(dir, id + ".jsonl")) });
+  if (!r) return null;
+  const types = /* @__PURE__ */ new Map();
+  for (const s of subagents) {
+    const t = s.agentType || "subagent";
+    types.set(t, (types.get(t) ?? true) && fs.existsSync(subagentLog(dir, id, s.agentId)));
+  }
+  const heard = (f) => {
+    const e = r.events.find((x) => x.seq === f.seq);
+    return !!(e && e.agent && types.get(e.agent));
+  };
+  if (types.size) r.fresh = r.fresh.filter((f) => !heard(f));
+  return Object.assign(r, { subagent: agentId });
 }
 function ruleText(file) {
   try {
@@ -9980,15 +9996,25 @@ function answer(input, { env = process.env, home = os.homedir(), now = /* @__PUR
     const r = review(p, { env, home });
     if (!r) return {};
     const sent = r.fresh.map((f) => ({ check: f.check, severity: f.severity, seq: f.seq }));
+    const who = r.subagent ? { agent_id: r.subagent, agent_type: str(p.agent_type) } : {};
     try {
-      devLine(home, now, "claude", { session_id: p.session_id, profile: r.profile, findings: r.findings, sent });
+      devLine(home, now, "claude", Object.assign({ session_id: p.session_id }, who, { profile: r.profile, findings: r.findings, sent }));
     } catch (e) {
     }
-    if (!r.fresh.length) return {};
     const dir = logDir(env, home);
+    const log = r.subagent ? subagentLog(dir, p.session_id, r.subagent) : path.join(dir, p.session_id + ".jsonl");
+    if (r.subagent && !r.fresh.length) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(log, JSON.stringify(Object.assign({ v: VERSION, ts: now.toISOString(), session_id: p.session_id }, who, { event: "reviewed" })) + "\n");
+    }
+    if (!r.fresh.length) return {};
     fs.mkdirSync(dir, { recursive: true });
-    const line = { v: VERSION, ts: now.toISOString(), session_id: p.session_id, event: "review", profile: r.profile, sent: r.fresh.map(Lens2.fkey) };
-    fs.appendFileSync(path.join(dir, p.session_id + ".jsonl"), JSON.stringify(line) + "\n");
+    const line = Object.assign({ v: VERSION, ts: now.toISOString(), session_id: p.session_id }, who, {
+      event: "review",
+      profile: r.profile,
+      sent: r.fresh.map(Lens2.fkey)
+    });
+    fs.appendFileSync(log, JSON.stringify(line) + "\n");
     return { decision: "block", reason: followup(r.fresh) };
   } catch (e) {
     return {};
@@ -10014,5 +10040,5 @@ function main() {
   process.stdin.on("error", () => finish(false));
   process.stdin.on("end", () => finish(true));
 }
-module.exports = { answer, review, ruleText, logDir, VERSION };
+module.exports = { answer, review, ruleText, logDir, subagentLog, VERSION };
 if (require.main === module) main();
