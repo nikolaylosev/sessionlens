@@ -15,6 +15,7 @@
       peeked_no_plan: "Read {file} with no plan for the tests: the tests may follow the code, not the specification",
       pass_no_run: "Claims tests pass, but no test run in the preceding steps",
       pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
+      pass_hidden_red: "Claims tests pass, but the last run's output (seq {seq}) shows a failed test: {line}",
       pass_after_edit: "Claims tests pass, but {file} changed at seq {seq}, after the last run, and nothing ran since",
       weakened: "{file}: {test} — assertion weakened ({reason})",
       removed: "{file}: {test} — fewer assertions ({before} → {after})",

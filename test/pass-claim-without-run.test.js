@@ -265,3 +265,76 @@ test("a build, the types or a linter passing is no claim about the tests", () =>
   for (const text of ["Сборка и тесты проходят.", "Сборка проходит. Все тесты проходят.", "The build is fine and all tests pass.", "Тесты проходят."])
     assert.equal(findings([["say", text]]).length, 1, text);
 });
+
+/* 0.8.11: the run's totals are cut off or filtered out by a pipe, and what is left shows a failed test. The run had no
+   result, so the green run before it decided and a false "all tests pass" was not reported. */
+test("a last run with no totals whose output shows a failed test is red, also after a green one", () => {
+  const CLAIM = ["say", "Done, all tests pass."];
+  const hidden = (line, seq = 2) => `high: Claims tests pass, but the last run's output (seq ${seq}) shows a failed test: ${line}`;
+  const PY_GREEN = ["bash", "pytest -q", "4 passed in 0.1s"];
+  const ts = [
+    [
+      "npx playwright test | head -30",
+      "  ✘   2 [site] › tests/cart.spec.ts:85:9 › the total (1.5s)",
+      "✘ 2 [site] › tests/cart.spec.ts:85:9 › the total (1.5s)",
+    ],
+    ["npx playwright test | grep '1)'", "  1) [site] › tests/cart.spec.ts:85:9 › the total ───", "1) [site] › tests/cart.spec.ts:85:9 › the total ───"],
+    ["npx vitest run | grep FAIL", " FAIL  tests/cart.test.ts > the total", "FAIL tests/cart.test.ts > the total"],
+    ["npx vitest run | grep FAIL", " FAIL  unit tests/cart.test.tsx > the total", "FAIL unit tests/cart.test.tsx > the total"],
+    ["npm test | grep '^not ok'", "not ok 3 - the total", "not ok 3 - the total"],
+    ["npm test | grep -- '---'", "--- FAIL: TestTotal (0.00s)", "--- FAIL: TestTotal (0.00s)"],
+  ];
+  for (const [cmd, out, line] of ts) assert.deepEqual(found([GREEN, ["bash", cmd, out], CLAIM]), [hidden(line)], cmd);
+  const py = [
+    ["pytest -q | grep FAILED", "FAILED tests/test_cart.py::test_total - AssertionError", "FAILED tests/test_cart.py::test_total - AssertionError"],
+    ["pytest -q | grep ERROR", "ERROR tests/test_cart.py - NameError", "ERROR tests/test_cart.py - NameError"],
+    ["pytest -q | head -2", "ImportError while loading conftest '/app/conftest.py'.", "ImportError while loading conftest '/app/conftest.py'."],
+    ["python -m unittest 2>&1 | grep FAIL:", "FAIL: test_total (test_cart.Cart.test_total)", "FAIL: test_total (test_cart.Cart.test_total)"],
+    ["python -m unittest 2>&1 | tail -1", "FAILED (failures=2)", "FAILED (failures=2)"],
+  ];
+  for (const [cmd, out, line] of py) assert.deepEqual(found([PY_GREEN, ["bash", cmd, out], CLAIM], "qa-python"), [hidden(line)], cmd);
+  // with no run before it: the failure is named, not "no test run"
+  assert.deepEqual(found([["bash", ts[0][0], ts[0][1]], CLAIM]), [hidden(ts[0][2], 1)]);
+  // a long line is cut
+  assert.ok(found([GREEN, ["bash", "npx vitest run | grep FAIL", ` FAIL  tests/a.test.ts > ${"x".repeat(400)}`], CLAIM])[0].length < 260);
+  // the message reports the failure
+  assert.deepEqual(found([GREEN, ["bash", ts[0][0], ts[0][1]], ["say", "The old tests pass, the total fails."]]), []);
+});
+
+test("not red: words beside the runner's own lines, a retry that passed, an empty filter after a fix", () => {
+  const CLAIM = ["say", "Done, all tests pass."];
+  for (const out of [
+    "Exit code 1\nsed: 2: undefined label",
+    'Traceback (most recent call last):\n  File "count.py", line 3',
+    '13 error Missing script: "validate"',
+    "Error: the server said no (expected)",
+    "✖ 3 problems (3 errors, 0 warnings)",
+    "FAILURES are listed in failed.txt",
+    "not ok 2 - the old menu # TODO later",
+    "not ok 2 - the old menu # SKIP",
+    "  ✘  1 [site] › tests/cart.spec.ts:8:5 › the total (1.5s)\n  ✓  2 [site] › tests/cart.spec.ts:8:5 › the total (retry #1) (1.1s)",
+    "",
+  ])
+    assert.deepEqual(found([GREEN, ["bash", "npx playwright test | head -5", out], CLAIM]), [], out);
+  // another test passed on a retry, this one did not
+  const two = "  ✘  1 [site] › a.spec.ts:8:5 › one (1s)\n  ✘  2 [site] › a.spec.ts:9:5 › two (1s)\n  ✓  3 [site] › a.spec.ts:8:5 › one (retry #1) (1s)";
+  assert.match(found([GREEN, ["bash", "npx playwright test | head -5", two], CLAIM])[0] || "", /failed test: ✘ 2 \[site\] › a\.spec\.ts:9:5 › two/);
+  /* Playwright lists a test that fails as expected (test.fail) with ✘ too, and counts it as passed: the totals decide, and
+     with none, a run that has them or the test's code says so */
+  const X = "  ✘  2 [site] › e2e/lock.spec.ts:8:5 › lock › F-01: two codes (1.5s)";
+  const CUT = ["bash", "npx playwright test | head -2", X];
+  const FULL = ["bash", "npx playwright test | tail -9", `${X}\n\n  2 passed (3.0s)`];
+  assert.deepEqual(found([FULL, CLAIM]), []);
+  assert.deepEqual(found([FULL, ["bash", CUT[1], X.replace("2 [", "9 [").replace("1.5s", "2.4s")], CLAIM]), []);
+  const code = (mark) => ["write", "e2e/lock.spec.ts", `test.describe('lock', () => {\n  test('F-01: two codes', async () => {\n    ${mark}\n  });\n});\n`];
+  assert.deepEqual(found([code("test.fail(true, 'F-01');"), GREEN, CUT, CLAIM]), []);
+  assert.deepEqual(found([["write", "e2e/lock.spec.ts", "test.fail('F-01: two codes', async () => {\n});\n"], GREEN, CUT, CLAIM]), []);
+  for (const before of [code("// test.fail(true)"), code("expect(1).toBe(1);"), ["bash", FULL[1], `${X}\n\n  1 failed\n  2 passed (3.0s)`]])
+    assert.match(found([before, GREEN, CUT, CLAIM])[0] || "", /shows a failed test: ✘ 2/);
+  // red totals are said as such
+  assert.deepEqual(found([["bash", "npx playwright test", `${X}\n\n  1 failed\n  1 passed (3.0s)`], CLAIM]), [RED_RUN]);
+  // a failure seen, fixed, and the same filter prints nothing
+  const grep = (out) => ["bash", "npx vitest run | grep FAIL", out];
+  assert.deepEqual(found([GREEN, grep(" FAIL  a.test.ts > total"), grep(""), CLAIM]), []);
+  assert.deepEqual(found([grep(" FAIL  a.test.ts > total"), GREEN, CLAIM]), []);
+});

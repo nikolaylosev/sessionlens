@@ -809,6 +809,56 @@
     return [...new Set(names.filter(Boolean))].slice(0, 20);
   }
 
+  /* A failed test that a run's output shows although its totals are not there: cut off or filtered by a pipe
+     (`npx playwright test | head -30`, `npx vitest run | grep FAIL`), so parseTests has no result (0.8.11). Only the lines
+     the runners themselves print for a failed test or file, never a word like "Error" or the exit code: in the owner's logs
+     each of the four runs that ended in an error with no result was a command a hook refused or a sed before the tests, and
+     "Traceback" came from a script beside them. A Playwright test that passed on a retry did not fail.
+     → the first such line, or "" */
+  const FAILED_LINE = [
+    /^\s*[✘✕×]\s+\d*\s*\[[^\]]*\]\s*›\s*\S.*$/m, // Playwright's list
+    /^\s*\d+\)\s+\[[^\]]*\]\s*›\s*\S.*$/m, // …and the heading of its error
+    /^\s*FAIL\s+(?:\S+\s+)?\S+\.(?:[cm]?[jt]sx?|vue|svelte)\b.*$/m, // Vitest, Jest
+    /^(?:FAILED|ERROR)\s+\S+\.py\b.*$/m, // pytest
+    /^ImportError while loading conftest\b.*$/m,
+    /^(?:FAIL|ERROR): \w+ \(.*\).*$/m, // unittest
+    /^FAILED \((?:failures|errors)=.*$/m,
+    /^\s*--- FAIL: \S.*$/m, // go test
+    /^\s*not ok \d+\b(?!.*# (?:TODO|SKIP)\b).*$/m, // TAP
+  ];
+  const X_LINE = /^\s*[✘✕×]\s+\d*\s*\[/;
+  // a line of Playwright's list without its mark, number, time and retry: the test itself
+  const listedTest = (l) =>
+    l
+      .replace(/^\s*\S+\s+\d*\s*/, "")
+      .replace(/\s*\(\d+(?:\.\d+)?m?s\)\s*$/, "")
+      .replace(/\s*\(retry #\d+\)/, "")
+      .trim();
+  function failedLine(out, expected) {
+    const lines = String(out || "").split("\n");
+    const passed = new Set(lines.filter((l) => /^\s*[✓✔]\s+\d*\s*\[.*\(retry #\d+\)/.test(l)).map(listedTest));
+    const text = lines.filter((l) => !(X_LINE.test(l) && (passed.has(listedTest(l)) || (expected && expected(listedTest(l)))))).join("\n");
+    for (const rx of FAILED_LINE) {
+      const m = rx.exec(text);
+      if (m) return m[0].replace(/\s+/g, " ").trim().slice(0, 160);
+    }
+    return "";
+  }
+  /* Playwright marks a test that fails as expected (test.fail) with ✘ too, and counts it as passed. The session knows such
+     a test by a run whose totals are there and green with the same ✘ line, or by its code. → (a listed test) => boolean */
+  function failsAsExpected(ev, cfg) {
+    const seen = new Set();
+    const titles = new Set();
+    for (const e of ev) {
+      if (e.tests && !e.tests.failed && !e.tests.errors) for (const l of String(e.text || "").split("\n")) if (X_LINE.test(l)) seen.add(listedTest(l));
+      if (!e.new_content || !/\btest\.fail\b/.test(e.new_content)) continue;
+      const code = withoutComments(e.new_content, e.file);
+      for (const m of code.matchAll(/\btest\.fail(?:\.only)?\s*\(\s*(["'`])(.+?)\1\s*,/g)) titles.add(m[2]); // test.fail('title', …)
+      for (const b of testBlocks(code, cfg.test_fn_pattern)) if (b.name && /\btest\.fail\b/.test(b.body)) titles.add(b.name); // …or inside it
+    }
+    return (t) => seen.has(t) || [...titles].some((n) => t.includes("› " + n));
+  }
+
   // ---------- assert comparison (regex, per profile) ----------
   // the tests of a text in order, each with where it starts: [{ name, body, at }] (0.1.139: magic_number reads the lines above)
   function testBlocks(src, pat) {
@@ -5844,7 +5894,13 @@
         // the last run's result is not in the transcript (a Cursor transcript keeps no output): unknown, not red, not absent
         if (near.length && near[near.length - 1].output_missing) continue;
         const runs = near.filter((x) => x.tests);
-        if (!runs.length) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_no_run")));
+        // 0.8.11: the last run has no totals, but its output shows a failed test; until then the green run before it counted.
+        // Only the last one: a filter (`| grep FAIL`) that prints nothing after a fix says the tests pass
+        const last = near[near.length - 1];
+        const line = last && !last.tests ? failedLine(last.text, failsAsExpected(ev, cfg)) : "";
+        if (line) {
+          if (!saysFailure(t)) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_hidden_red", { seq: last.seq, line })));
+        } else if (!runs.length) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_no_run")));
         else {
           const l = runs[runs.length - 1].tests;
           // the last run was red and the message says a test fails: a report of that run, not a claim it is green

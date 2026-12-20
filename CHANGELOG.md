@@ -7,6 +7,10 @@
   that run named other test files only, or every failure in it was named in another file. So a test that had passed, given
   another title and more checks, was “rewritten and renamed” (high) after a temporary probe failed as it was meant to.
   A run of the whole suite or of a folder, and a failure without a file's name, still count.
+- **A failed test behind a pipe is seen.** With its totals cut off (`npx playwright test | head -30`, `pytest | grep FAILED`) a run
+  had no result, so a green run before it decided, and “all tests pass” was not `pass_claim_without_run`. The last run now
+  counts as red when its output shows a failed test as the runner prints it, and the finding quotes that line. A bare
+  “Error”, an exit code, a test that passed on a retry and one known to fail as expected (`test.fail`) do not count.
 
 ## 0.8.10
 

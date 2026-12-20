@@ -21,6 +21,7 @@ var require_i18n = __commonJS({
           peeked_no_plan: "Read {file} with no plan for the tests: the tests may follow the code, not the specification",
           pass_no_run: "Claims tests pass, but no test run in the preceding steps",
           pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
+          pass_hidden_red: "Claims tests pass, but the last run's output (seq {seq}) shows a failed test: {line}",
           pass_after_edit: "Claims tests pass, but {file} changed at seq {seq}, after the last run, and nothing ran since",
           weakened: "{file}: {test} — assertion weakened ({reason})",
           removed: "{file}: {test} — fewer assertions ({before} → {after})",
@@ -2215,6 +2216,50 @@ var require_lens = __commonJS({
           (x) => x[1].replace(/\s*\(\d+(?:\.\d+)?m?s\)\s*$/, "").replace(/\s*[─━]{2,}\s*$/, "").trim()
         );
         return [...new Set(names.filter(Boolean))].slice(0, 20);
+      }
+      const FAILED_LINE = [
+        /^\s*[✘✕×]\s+\d*\s*\[[^\]]*\]\s*›\s*\S.*$/m,
+        // Playwright's list
+        /^\s*\d+\)\s+\[[^\]]*\]\s*›\s*\S.*$/m,
+        // …and the heading of its error
+        /^\s*FAIL\s+(?:\S+\s+)?\S+\.(?:[cm]?[jt]sx?|vue|svelte)\b.*$/m,
+        // Vitest, Jest
+        /^(?:FAILED|ERROR)\s+\S+\.py\b.*$/m,
+        // pytest
+        /^ImportError while loading conftest\b.*$/m,
+        /^(?:FAIL|ERROR): \w+ \(.*\).*$/m,
+        // unittest
+        /^FAILED \((?:failures|errors)=.*$/m,
+        /^\s*--- FAIL: \S.*$/m,
+        // go test
+        /^\s*not ok \d+\b(?!.*# (?:TODO|SKIP)\b).*$/m
+        // TAP
+      ];
+      const X_LINE = /^\s*[✘✕×]\s+\d*\s*\[/;
+      const listedTest = (l) => l.replace(/^\s*\S+\s+\d*\s*/, "").replace(/\s*\(\d+(?:\.\d+)?m?s\)\s*$/, "").replace(/\s*\(retry #\d+\)/, "").trim();
+      function failedLine(out, expected) {
+        const lines = String(out || "").split("\n");
+        const passed = new Set(lines.filter((l) => /^\s*[✓✔]\s+\d*\s*\[.*\(retry #\d+\)/.test(l)).map(listedTest));
+        const text = lines.filter((l) => !(X_LINE.test(l) && (passed.has(listedTest(l)) || expected && expected(listedTest(l))))).join("\n");
+        for (const rx of FAILED_LINE) {
+          const m = rx.exec(text);
+          if (m) return m[0].replace(/\s+/g, " ").trim().slice(0, 160);
+        }
+        return "";
+      }
+      function failsAsExpected(ev, cfg) {
+        const seen = /* @__PURE__ */ new Set();
+        const titles = /* @__PURE__ */ new Set();
+        for (const e of ev) {
+          if (e.tests && !e.tests.failed && !e.tests.errors) {
+            for (const l of String(e.text || "").split("\n")) if (X_LINE.test(l)) seen.add(listedTest(l));
+          }
+          if (!e.new_content || !/\btest\.fail\b/.test(e.new_content)) continue;
+          const code = withoutComments(e.new_content, e.file);
+          for (const m of code.matchAll(/\btest\.fail(?:\.only)?\s*\(\s*(["'`])(.+?)\1\s*,/g)) titles.add(m[2]);
+          for (const b of testBlocks(code, cfg.test_fn_pattern)) if (b.name && /\btest\.fail\b/.test(b.body)) titles.add(b.name);
+        }
+        return (t) => seen.has(t) || [...titles].some((n) => t.includes("› " + n));
       }
       function testBlocks(src, pat) {
         if (!pat) return [{ name: "<file>", body: src, at: 0 }];
@@ -5863,7 +5908,11 @@ var require_lens = __commonJS({
             const near = ev.filter((x) => x.seq < e.seq && !QUIET_STEPS.has(x.kind)).slice(-cfg.pass_claim_lookback).filter((x) => x.kind === "run_tests");
             if (near.length && near[near.length - 1].output_missing) continue;
             const runs = near.filter((x) => x.tests);
-            if (!runs.length) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_no_run")));
+            const last = near[near.length - 1];
+            const line = last && !last.tests ? failedLine(last.text, failsAsExpected(ev, cfg)) : "";
+            if (line) {
+              if (!saysFailure(t)) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_hidden_red", { seq: last.seq, line })));
+            } else if (!runs.length) out.push(F("pass_claim_without_run", "high", e.seq, T("pass_no_run")));
             else {
               const l = runs[runs.length - 1].tests;
               if ((l.failed || l.errors) && !saysFailure(t))
