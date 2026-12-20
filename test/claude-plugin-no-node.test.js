@@ -110,12 +110,12 @@ test("no Node at all: the start gives the rule and tells the person; a stop says
 });
 
 /* As Claude Code runs it on Windows with no Git Bash: PowerShell (pwsh, else Windows PowerShell), ${CLAUDE_PLUGIN_ROOT} as
-   ${env:CLAUDE_PLUGIN_ROOT}, and no sh on the PATH. The hook by node does there what the command of 0.8.10 did, whatever
-   that is (how PowerShell hands the event to node is Claude Code's), and the second command is no failure and no output. */
+   ${env:CLAUDE_PLUGIN_ROOT}, and no sh on the PATH. The hook by node does there what the command of 0.8.10 did (gives the
+   rule), and the second command, with no sh, is no failure and no output. */
 test(
   "Windows with no Git Bash: in PowerShell the hook does what it did, the second command says nothing",
   { skip: process.platform !== "win32", timeout: 200000 },
-  (t) => {
+  () => {
     const sysRoot = process.env.SystemRoot || "C:\\Windows";
     const where = (exe) => spawnSync("where.exe", [exe], { encoding: "utf8" }).stdout.split(/\r?\n/)[0].trim();
     const shells = ["pwsh.exe", "powershell.exe"].map(where).filter(Boolean);
@@ -138,18 +138,14 @@ test(
         });
         return { status: r.status, stdout: r.stdout, stderr: String(r.stderr || "").slice(0, 400) };
       };
-      // as a spawned PowerShell 5.1 with the event on stdin may wait for its end: the same for the command of 0.8.10, so the
-      // new ones are compared with what that one and an empty command do in this shell, not with an exit code of their own
       const before = ps('node "${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js"', START);
       const now = ps(MAIN, START);
-      t.diagnostic(`${shell}: the command of 0.8.10 exits ${before.status}, prints ${before.stdout.length} characters; ${before.stderr}`);
-      assert.equal(now.stdout, before.stdout, shell);
-      assert.ok(now.status === 0 || now.status === before.status, `${shell}: ${now.status}, before ${before.status}`);
-      const empty = ps("exit 0", START);
+      assert.deepEqual(now, before, shell);
+      assert.equal(now.status, 0, `${shell}: ${now.stderr}`);
+      assert.equal(JSON.parse(now.stdout).hookSpecificOutput.additionalContext, RULE, shell);
       const second = ps(NO_NODE, START);
-      assert.ok(second.status === 0 || second.status === empty.status, `${shell}: ${second.status}, an empty command ${empty.status}`);
-      assert.equal(second.stdout.trim(), "", shell);
-      if (before.status === 0) assert.equal(JSON.parse(now.stdout).hookSpecificOutput.additionalContext, RULE, shell);
+      assert.equal(second.status, 0, `${shell}: ${second.stderr}`);
+      assert.equal(second.stdout, "", shell);
     }
   },
 );
