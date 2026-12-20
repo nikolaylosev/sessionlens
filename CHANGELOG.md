@@ -8,6 +8,11 @@
   specification has no step.
 
 ### Fixed
+- **Import again keeps the verdicts when the steps are numbered anew.** A verdict follows its finding by the finding's
+  wording, and when an earlier verdict of a finding that is gone had the same wording, or two findings of one step had
+  one key, nothing moved, and Import again said that verdicts would be lost. The steps before and after are paired now,
+  so a verdict goes to the finding on the step its own was. In the owner's sessions 3 to 4 of 8 to 18 verdicts were
+  lost so, none now.
 - **A call a hook blocked is no call.** A Claude Code hook that blocks a command, an edit or a write (PreToolUse, exit code 2)
   leaves the call unrun, and its result says so ("PreToolUse:Bash hook error: …"). It was read as made: a blocked test run
   was a run that failed with no result, a blocked `rm` deleted its file. Such a call is now a refused step, like a call the

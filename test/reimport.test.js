@@ -91,7 +91,11 @@ async function tab(opts = {}) {
     created: "2026-09-01T00:00:00.000Z",
     events,
     findings,
-    verdicts: Object.fromEntries([claim, ...more].map((f) => [Lens.fkey(f), { v: "ok", note: "seen", at: "2026-09-01T00:00:00.000Z" }])),
+    verdicts: Object.fromEntries([
+      ...[claim, ...more].map((f) => [Lens.fkey(f), { v: "ok", note: "seen", at: "2026-09-01T00:00:00.000Z" }]),
+      // a verdict of an earlier analysis, on a finding of the same wording that is gone (step 99)
+      ...(opts.stale ? [[Lens.fkey(Object.assign({}, claim, { seq: 99 })), { v: "fp", note: "older", at: "2026-08-01T00:00:00.000Z" }]] : []),
+    ]),
     spec: "R1 the discount is applied",
     source_text: opts.sourceText || "",
     ...(opts.extra || {}),
@@ -309,6 +313,33 @@ test("Import again with the steps numbered differently: the verdict moves with i
   assert.notEqual(Lens.fkey(claim), claimKey, "the step's number changed");
   assert.deepEqual(s.verdicts[Lens.fkey(claim)], { v: "ok", note: "seen", at: "2026-09-01T00:00:00.000Z" }, "the verdict followed it");
   assert.equal(s.verdicts[claimKey], undefined);
+  p.close();
+});
+
+/* 0.8.11: with a verdict of a finding that is gone, of the same wording, the steps renumbered had two old verdicts for one
+   finding, so neither moved and Import again asked about a lost verdict. The steps are paired now (stepMap). */
+test("Import again with the steps numbered differently and an older verdict of the same wording: it moves by its step (0.8.11)", async () => {
+  const text = transcript();
+  const events = oldEvents(text)
+    .slice(1)
+    .map((e, i) => Object.assign(e, { seq: i }));
+  const { dir, p, claimKey } = await tab({ events, sourceText: text, stale: true });
+  const asked = [];
+  p.window.confirmDialog = async (msg) => (asked.push(msg), true);
+  const n0 = puts(p).length;
+  click(p, "#reimport-go");
+  await until(() => puts(p).length > n0);
+  await p.idle();
+  assert.deepEqual(asked, [], "no verdict is lost, so nothing is asked");
+  const { session: s } = await disk(dir);
+  const claim = s.findings.find((f) => f.check === "pass_claim_without_run");
+  assert.notEqual(Lens.fkey(claim), claimKey, "the step's number changed");
+  assert.deepEqual(s.verdicts[Lens.fkey(claim)], { v: "ok", note: "seen", at: "2026-09-01T00:00:00.000Z" }, "its own verdict, not the older one");
+  assert.ok(
+    Object.values(s.verdicts).some((v) => v.note === "older"),
+    "the older verdict stays where it was",
+  );
+  assert.equal("renumbered" in s, false, "the pairing of the steps is not kept");
   p.close();
 });
 
