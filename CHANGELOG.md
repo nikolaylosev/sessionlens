@@ -2,6 +2,11 @@
 
 ## 0.8.11
 
+### Added
+- **A model's finding leads to its step.** The model names no step, so its finding had no link to the timeline. The card now
+  links to the step its quote is from, and the timeline marks that step, also for findings already stored. A quote from the
+  specification has no step.
+
 ### Fixed
 - **A red run of other tests is no red run of this one.** `test_deleted` took the last red run for the test's own, also when
   that run named other test files only, or every failure in it was named in another file. So a test that had passed, given
