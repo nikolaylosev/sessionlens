@@ -5055,6 +5055,24 @@
     const name = f.split("/").pop();
     return p.some((x) => x.includes(name) || !/\S+(?:\.(?:spec|test|cy)\.[cm]?[jt]sx?|_test\.(?:py|go)|\.py)\b|::/.test(x));
   };
+  /* 0.8.11: the run was of other test files only, all of them named, so it says nothing of this file's tests. A command we
+     do not know as a test run, a name with a variable or a glob in it, and a failure that names the file: not known to be
+     of others. */
+  const ranOthersOnly = (run, f, cfg) => {
+    const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+    const name = f.split("/").pop();
+    const failed = (run.tests && run.tests.failed_names) || [];
+    return p.length > 0 && !p.some((x) => /[$*?]/.test(x)) && !ranFile(run, f, cfg) && !failed.some((t) => String(t).includes(name));
+  };
+  /* 0.8.11: a red run whose every failure is named with its file, and none of them is this one: this file's tests did not
+     fail in it. Fewer names than failures, or a name without a file (unittest's), do not say so. */
+  const failedElsewhere = (run, f) => {
+    const t = run.tests || {};
+    const names = (t.failed_names || []).map(String);
+    const name = f.split("/").pop();
+    const named = (x) => /[\w-]\.(?:(?:spec|test|cy)\.[cm]?[jt]sx?|py)\b/.test(x);
+    return names.length >= (t.failed || 0) + (t.errors || 0) && names.every((x) => named(x) && !x.includes(name));
+  };
   const greenRun = (run) => !!run && !run.tests.failed && !run.tests.errors && run.tests.passed > 0;
   // the versions of the session's code files, in order: what test_deleted and temporaryFiles compare
   const codeVersions = (ev, cfg) => ev.filter((e) => ["write", "edit"].includes(e.kind) && e.file && e.new_content && isCode(e.file, cfg));
@@ -6298,7 +6316,8 @@
           : null;
       };
       const push = (key, file, seq, names, red, own, probe) => {
-        const recent = red !== undefined ? red : redRunBefore(ev, seq);
+        const before = redRunBefore(ev, seq);
+        const recent = red !== undefined ? red : before && !ranOthersOnly(before, file, cfg) ? before : null;
         const r = recent || own;
         const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
         const vars = { file, n: names.length, names: names.join(", "), after };
@@ -6320,7 +6339,8 @@
           for (let i = runs.length - 1; i >= 0; i--) {
             const t = testsAt(file, runs[i].seq);
             if (t && !(name in t)) continue;
-            if (red(runs[i])) return runs[i];
+            if (ranOthersOnly(runs[i], file, cfg)) continue; // a run of other files is no run of this test (0.8.11)
+            if (red(runs[i]) && !failedElsewhere(runs[i], file)) return runs[i];
             break;
           }
         return null;
@@ -8044,7 +8064,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.10";
+  const ANALYSIS_VERSION = "0.8.11";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
