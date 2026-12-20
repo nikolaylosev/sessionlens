@@ -121,13 +121,13 @@ test(
     const shells = ["pwsh.exe", "powershell.exe"].map(where).filter(Boolean);
     assert.ok(shells.length, "a PowerShell");
     for (const shell of shells) {
-      const env = {
-        SystemRoot: sysRoot,
+      // the runner's own environment (PATHEXT, …), with a PATH that has node and no sh
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"));
+      Object.assign(env, {
         PATH: [path.join(sysRoot, "System32"), path.dirname(shell), path.dirname(process.execPath)].join(";"),
         CLAUDE_PLUGIN_ROOT: PLUGIN,
-        USERPROFILE: os.tmpdir(),
         SESSIONLENS_HOOK_LOG: path.join(os.tmpdir(), "sl-nonode-log"),
-      };
+      });
       assert.notEqual(spawnSync("where.exe", ["sh"], { env }).status, 0, "no sh on this PATH");
       const ps = (command, input) => {
         const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, "${env:CLAUDE_PLUGIN_ROOT}")], {
