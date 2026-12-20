@@ -8,6 +8,10 @@
   specification has no step.
 
 ### Fixed
+- **The Claude Code plugin's hook finds Node outside the PATH.** An editor started from the Dock or a menu has not the PATH of
+  a terminal, so a Node installed by Homebrew or nvm was not found, and the hook failed at every stop without a word. It
+  now looks where Homebrew, nvm, Volta, fnm, asdf, mise and the Windows installer put Node 18 or later. With none at all,
+  the agent still gets the plugin's rule, and a message at the start of the session says that nothing will be reviewed.
 - **A red run of other tests is no red run of this one.** `test_deleted` took the last red run for the test's own, also when
   that run named other test files only, or every failure in it was named in another file. So a test that had passed, given
   another title and more checks, was “rewritten and renamed” (high) after a temporary probe failed as it was meant to.

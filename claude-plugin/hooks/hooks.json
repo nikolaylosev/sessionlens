@@ -5,7 +5,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"; exit 0",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/without-node.sh\" SessionStart; exit 0",
             "timeout": 10
           }
         ]
@@ -16,7 +21,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"; exit 0",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/without-node.sh\" Stop; exit 0",
             "timeout": 30
           }
         ]
@@ -27,7 +37,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js\"; exit 0",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/without-node.sh\" SubagentStop; exit 0",
             "timeout": 30
           }
         ]

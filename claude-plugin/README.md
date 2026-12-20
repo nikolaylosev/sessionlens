@@ -28,7 +28,8 @@ Version 0.8.11, built from the SessionLens repository (`npm run build`); do not 
 | `sessionlens-qa-robot` | Robot Framework (`qa-robot`) |
 | `sessionlens-qa-generic` | any language, process checks (`qa-generic`) |
 
-- **A hook** (`hooks/`, needs Node 18 or later on your PATH): when the agent stops, it reviews the session with
+- **A hook** (`hooks/`, needs Node 18 or later; with none on the PATH it looks where Homebrew, nvm, Volta, fnm and other
+  installers put it, and with no Node at all a message at the start of the session says that nothing is reviewed): when the agent stops, it reviews the session with
   SessionLens. If it finds a problem of the rule's topics, of severity high or medium (a test deleted, weakened or
   faked, a test changed right after it failed with no triage, tests said to pass with no run), it sends the agent one
   message, a line per check, once per finding, and the agent goes on. A subagent's work is reviewed when the subagent
