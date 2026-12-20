@@ -11,6 +11,10 @@
   had no result, so a green run before it decided, and “all tests pass” was not `pass_claim_without_run`. The last run now
   counts as red when its output shows a failed test as the runner prints it, and the finding quotes that line. A bare
   “Error”, an exit code, a test that passed on a retry and one known to fail as expected (`test.fail`) do not count.
+- **A model's finding is no proof of itself.** Verification keeps a finding only with a quote from the materials, and the check
+  looked in the whole request, which has the findings too: a finding “proven” by its own words was kept. Now the quote has to
+  be in the specification, the messages, the code or the transcript. A quote with a small change, or without the text's
+  markup, still counts when at least half of it, 40 characters in a row, is there.
 
 ## 0.8.10
 
