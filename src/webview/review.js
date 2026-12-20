@@ -638,8 +638,9 @@ export function renderReview() {
             vd = s.verdicts[k] || {};
           const ai = f.source === "ai",
             sp = f.source === "spec",
-            src = f.source || "formal";
-          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${f.seq >= 0 ? ` · <a href="#e${esc(f.seq)}">seq ${esc(f.seq)}</a>` : ""}</div>${sgHtml(s, k, vd)}
+            src = f.source || "formal",
+            at = stepOf(s, f);
+          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, k, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
         })
         .join("")
@@ -714,7 +715,7 @@ export function renderReview() {
         renderReview();
       }),
     );
-  const flagged = new Set(s.findings.map((f) => f.seq));
+  const flagged = new Set(s.findings.map((f) => stepOf(s, f)));
   const ph = {};
   Lens.phases(s.events).forEach((p) => (ph[p.start] = p.name));
   const names = { plan: T("ph_plan"), code: T("ph_code"), run: T("ph_run") };
@@ -830,6 +831,8 @@ export function renderCoverage(s) {
 /* The suggestion for a finding (exp/verdict-suggest): each variant in a block of its own, in the order they came, with
    the whole reason, the quote and its step, the note Use would take, and Use; the variant the verdict was taken from
    is marked (0.1.150: a list of up to three, no longer a drop-down that clipped the reason and hid the note) */
+// the step a finding leads to: its own, or for a model's finding the one its quote is from (0.8.11)
+const stepOf = (s, f) => (f.seq >= 0 || f.source !== "ai" ? f.seq : LensAI.quoteStep(s.events, f.evidence));
 const sgButtons = () => ({ ok: T("btn_ok"), fp: T("btn_fp"), later: T("btn_later") });
 function sgWhy(x) {
   const at = x.seq >= 0 ? `<a href="#e${esc(x.seq)}">seq ${esc(x.seq)}</a>` : esc(T("sg_final"));

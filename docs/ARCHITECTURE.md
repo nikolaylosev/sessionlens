@@ -901,7 +901,8 @@ sequenceDiagram
 - **What is sent:** each model button says it on hover (README, "Your data"). Since 0.1.116 every prompt has its
   secrets masked (`LensAI.maskSecrets`, which is `Lens.redactSecrets`) where it is built, and `callModel()` masks
   again; the verifier checks quotes against the masked text that was sent, without the
-  findings themselves (`proof`, `quoteIn`, 0.8.11).
+  findings themselves (`proof`, `quoteIn`, 0.8.11). The panel links a model finding to the step its
+  quote is from (`quoteStep`); the finding keeps `seq: -1`, so its key and its verdict stay.
 - **Pacing:** a queue with a minimum gap between requests and retries on HTTP 429 (`sessionlens.minGapMs`).
 - **Model rules** tab: the prompts of each task are editable and exportable.
 - **CLI safety:** `claude -p` runs with no tools, no MCP, no slash commands, in an empty temp folder, without

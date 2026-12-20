@@ -1075,19 +1075,45 @@ in full. Update that skill with the rules above instead of writing a new one:
      its parts is enough: its first 80 characters, or (0.8.11) 40 characters in a row that are at least half of the part; a
      shorter part as a whole, 12 at least. Of 87 findings verified in the owner's sessions 86 have such a quote in their own
      session, and 3 of 581 in another one. */
-  function quoteIn(text, quote) {
+  const quoteParts = (quote) => {
     const all = plain(quote);
-    if (all.length < 12) return false;
+    if (all.length < 12) return [];
     const parts = all
       .split(/\.{3}|…/)
       .map((x) => x.trim())
       .filter((x) => x.length >= 12);
-    return (parts.length ? parts : [all]).some((x) => {
-      if (text.includes(x.slice(0, 80))) return true;
-      const n = Math.max(40, Math.ceil(x.length / 2));
-      for (let at = 0; at + n <= x.length; at++) if (text.includes(x.slice(at, at + n))) return true;
-      return false;
-    });
+    return parts.length ? parts : [all];
+  };
+  const startIn = (text, part) => text.includes(part.slice(0, 80));
+  const halfIn = (text, part) => {
+    const n = Math.max(40, Math.ceil(part.length / 2));
+    for (let at = 0; at + n <= part.length; at++) if (text.includes(part.slice(at, at + n))) return true;
+    return false;
+  };
+  const quoteIn = (text, quote) => quoteParts(quote).some((x) => startIn(text, x) || halfIn(text, x));
+  /* The step a model finding's quote is from (0.8.11): the model names none, so the finding led nowhere. The first step
+     with the quote as it is, else with the half that quoteIn takes; one that wrote or said it before one whose output
+     shows it (a file read, a run). -1: in no step, as a quote from the specification. */
+  const stepTexts = new WeakMap();
+  function quoteStep(events, quote) {
+    const parts = quoteParts(quote);
+    if (!parts.length || !Array.isArray(events)) return -1;
+    let steps = stepTexts.get(events);
+    if (!steps) {
+      const said = (e) => ["message", "user"].includes(e.kind);
+      steps = events.map((e) => ({
+        seq: e.seq,
+        made: plain([e.cmd, e.new_content, e.thought, said(e) ? e.text : ""].filter(Boolean).join("\n")),
+        shown: said(e) ? "" : plain(e.text),
+      }));
+      stepTexts.set(events, steps);
+    }
+    for (const has of [startIn, halfIn])
+      for (const where of ["made", "shown"]) {
+        const at = steps.find((x) => x[where] && parts.some((p) => has(x[where], p)));
+        if (at) return at.seq;
+      }
+    return -1;
   }
 
   /* Second pass: keep only findings the model can back with a line that really exists in the materials. */
@@ -1279,6 +1305,7 @@ in full. Update that skill with the rules above instead of writing a new one:
 
   return {
     maskSecrets,
+    quoteStep,
     keyless,
     used,
     modelLabel,
