@@ -282,7 +282,9 @@ If you find nothing, reply exactly: []`;
       `# Test code\n${code.text}`,
       `# Transcript (compressed)\n${compact(session.events, o.maxTranscript)}`,
     ];
-    return { system: local ? guard(LOCAL_SYSTEM) : SYSTEM(), user: maskSecrets(parts.join("\n\n")), truncated: code.truncated };
+    // what a finding can be proven with: all but the formal findings, which are SessionLens's words, not the session's (0.8.11)
+    const proof = parts.filter((x) => !x.startsWith("# Formal findings")).join("\n\n");
+    return { system: local ? guard(LOCAL_SYSTEM) : SYSTEM(), user: maskSecrets(parts.join("\n\n")), proof: maskSecrets(proof), truncated: code.truncated };
   }
 
   /* Lenient extraction for JSON the model broke with raw quotes inside strings: split into {...} objects,
@@ -1062,6 +1064,32 @@ in full. Update that skill with the rules above instead of writing a new one:
       .trim()
       .toLowerCase();
 
+  // a text as a quote is compared: without its markup (a quote from a document or a comment often leaves it out)
+  const plain = (s) =>
+    norm(
+      String(s || "")
+        .replace(/[`*_"'«»“”‘’]/g, "")
+        .replace(/(^|\s)(?:\/\/|#+|\/\*+|\*\/|\|)(?=\s|$)/g, " "),
+    );
+  /* The quote is in the text (plain). Models leave out the middle of a quote ("…") and change a character or two, so one of
+     its parts is enough: its first 80 characters, or (0.8.11) 40 characters in a row that are at least half of the part; a
+     shorter part as a whole, 12 at least. Of 87 findings verified in the owner's sessions 86 have such a quote in their own
+     session, and 3 of 581 in another one. */
+  function quoteIn(text, quote) {
+    const all = plain(quote);
+    if (all.length < 12) return false;
+    const parts = all
+      .split(/\.{3}|…/)
+      .map((x) => x.trim())
+      .filter((x) => x.length >= 12);
+    return (parts.length ? parts : [all]).some((x) => {
+      if (text.includes(x.slice(0, 80))) return true;
+      const n = Math.max(40, Math.ceil(x.length / 2));
+      for (let at = 0; at + n <= x.length; at++) if (text.includes(x.slice(at, at + n))) return true;
+      return false;
+    });
+  }
+
   /* Second pass: keep only findings the model can back with a line that really exists in the materials. */
   async function verify(session, findings, settings, fetchImpl) {
     if (!findings.length) return { kept: [], dropped: [], raw: "" };
@@ -1080,7 +1108,8 @@ in full. Update that skill with the rules above instead of writing a new one:
       .filter((n) => byFile[n])
       .map((n) => `### ${n}\n${byFile[n].slice(0, 20000)}`)
       .join("\n\n");
-    const user = maskSecrets(`# Findings\n${list}\n\n${p.user}${extra ? `\n\n# Cited files\n${extra}` : ""}`);
+    const files = extra ? `\n\n# Cited files\n${extra}` : "";
+    const user = maskSecrets(`# Findings\n${list}\n\n${p.user}${files}`);
     const reqText = `${T("req_verify", used(settings))}\n--- system ---\n${VERIFY_SYSTEM()}\n\n--- user ---\n${user}`;
     let text;
     try {
@@ -1100,18 +1129,10 @@ in full. Update that skill with the rules above instead of writing a new one:
     } catch {
       return { kept: findings, dropped: [], raw: rawV, error: T("verify_unparsed") };
     }
-    const materials = norm(user);
-    const isGrounded = (evidence) => {
-      const ev = norm(evidence);
-      if (ev.length < 12) return false;
-      // models elide the middle of a quote: check the longest literal fragment instead of the whole string
-      const parts = ev
-        .split(/\.{3}|…/)
-        .map((x) => x.trim())
-        .filter((x) => x.length >= 12);
-      const candidates = parts.length ? parts : [ev];
-      return candidates.some((x) => materials.includes(x.slice(0, 80)));
-    };
+    /* 0.8.11: not the whole request: it has the findings themselves, the ones to verify and the formal ones, so a finding
+       "proven" by its own words, or by the quote the review had made up for it, was kept as verified */
+    const materials = plain(maskSecrets(p.proof + files));
+    const isGrounded = (evidence) => quoteIn(materials, evidence);
     const kept = [],
       dropped = [],
       verifier = modelLabel(settings);
