@@ -8,6 +8,10 @@
   specification has no step.
 
 ### Fixed
+- **A call a hook blocked is no call.** A Claude Code hook that blocks a command, an edit or a write (PreToolUse, exit code 2)
+  leaves the call unrun, and its result says so ("PreToolUse:Bash hook error: …"). It was read as made: a blocked test run
+  was a run that failed with no result, a blocked `rm` deleted its file. Such a call is now a refused step, like a call the
+  person refused. Import again reads a session already stored anew.
 - **The Claude Code plugin's hook finds Node outside the PATH.** An editor started from the Dock or a menu has not the PATH of
   a terminal, so a Node installed by Homebrew or nvm was not found, and the hook failed at every stop without a word. It
   now looks where Homebrew, nvm, Volta, fnm, asdf, mise and the Windows installer put Node 18 or later. With none at all,

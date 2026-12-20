@@ -187,3 +187,44 @@ test("Import again: a Claude Code session of IMPORT_GEN 36 with a command the sh
   assert.equal(Lens.needsReimport({ ...s, events: now }), false, "already read as refused");
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
 });
+
+/* 0.8.11: a PreToolUse hook that blocks a call (exit code 2) gives Claude Code's result "PreToolUse:<tool> hook error:
+   [<the hook's command>]: <its words>", is_error, and the call runs nothing. In the owner's work sessions 34 calls were
+   blocked so (Bash, Edit, Write); a blocked test run was read as a run with exit code 1 and no result. */
+const HOOK = (tool) => `PreToolUse:${tool} hook error: [python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py"]: Blocked: use the make target`;
+const blocked = (name, input) => call(name, input, HOOK(name), { error: true, tur: "Error: " + HOOK(name) });
+
+test("blocked by a PreToolUse hook: no test run, no deletion, no edit, no file written", () => {
+  const ev = importOf(W(TWO), blocked("Bash", { command: "npx playwright test" }), say("Done."));
+  assert.ok(!ev.some((e) => e.kind === "run_tests"));
+  assert.deepEqual(
+    ev.filter((e) => e.refused).map((e) => [e.kind, e.tool, e.cmd]),
+    [["tool", "Bash", ""]],
+  );
+  assert.equal(found(importOf(W(TWO), run(RED), blocked("Bash", { command: `rm ${SPEC}` }), say("Waiting.")), "test_deleted"), 0);
+  assert.equal(found(importOf(W(TWO), run(RED), blocked("Edit", EDIT), say("Waiting.")), "assert_weakened"), 0);
+  const w = importOf(W(TWO), blocked("Write", { file_path: `${ROOT}/e2e/other.spec.ts`, content: TWO }), say("Stopped."));
+  assert.ok(!w.some((e) => e.kind === "write" && /other\.spec/.test(e.file || "")));
+  // the result's text alone, as in a log written by an SDK
+  assert.equal(found(importOf(W(TWO), run(RED), call("Bash", { command: `rm ${SPEC}` }, HOOK("Bash"), { error: true }), say("Waiting.")), "test_deleted"), 0);
+});
+
+test("a hook's words that do not block: another event, later in the output, or no error, and the call ran", () => {
+  const rm = { command: `rm ${SPEC}` };
+  const deleted = (out, error = true) => found(importOf(W(TWO), run(RED), call("Bash", rm, out, { error }), say("Waiting.")), "test_deleted");
+  assert.ok(deleted(HOOK("Bash").replace("PreToolUse", "PostToolUse")) > 0);
+  assert.ok(deleted("Exit code 1\n" + HOOK("Bash")) > 0);
+  assert.ok(deleted(HOOK("Bash"), false) > 0);
+  assert.ok(deleted("PreToolUse:Bash hook error") > 0, "no hook command: not Claude Code's words");
+});
+
+test("Import again: a Claude Code session of IMPORT_GEN 38 with a call a hook blocked", () => {
+  const t = text(W(TWO), call("Bash", { command: "npx playwright test" }, HOOK("Bash"), { error: true }));
+  const now = Lens.importAny(t, cfg);
+  // as 0.8.10 read it: a test run that failed with no result
+  const before = now.map((e) => (e.refused ? Object.assign({}, e, { refused: undefined, kind: "run_tests", cmd: "npx playwright test" }) : e));
+  const s = { profile: "qa-ts", agent: "claude-code", importGen: 38, source_text: t, events: before };
+  assert.equal(Lens.needsReimport(s), true);
+  assert.equal(Lens.needsReimport({ ...s, events: now }), false, "already read as refused");
+  assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
+});

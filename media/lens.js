@@ -2375,7 +2375,11 @@
      not run: "… can't be checked before it runs" in any words (a variable, a nested command, a redirect, a brace
      pattern), "Contains …" (a brace with a quote character, control characters, a zsh expansion) and "Parser did not
      consume trailing input" or "Parser aborted …". The CI lab's plugin-cost, pc-21: a refused here-document of a probe
-     script in /tmp was "edited right after a failure", high. → the ids of such calls */
+     script in /tmp was "edited right after a failure", high.
+     0.8.11: a PreToolUse hook that blocks a call (exit code 2) makes its result "PreToolUse:<tool> hook error: [<the
+     hook's command>]: …", and the call ran nothing. In the owner's work sessions 34 calls were blocked so (Bash, Edit,
+     Write), and a blocked test run was a run that failed with no result. A PostToolUse hook's error comes after the call
+     ran. → the ids of such calls */
   const REFUSED_TEXT = new RegExp(
     "^(?:" +
       [
@@ -2389,6 +2393,7 @@
         String.raw`Permission to use [\s\S]*? has been denied`,
         String.raw`Permission for this (?:action|command) was denied by `,
         String.raw`<tool_use_error>Blocked: `,
+        String.raw`PreToolUse:\w+ hook error: \[`,
       ].join("|") +
       ")",
   );
@@ -4212,7 +4217,8 @@
   // 36: the tests in a language the profile does not read, for the specification's coverage (0.8.7)
   // 37: the other reasons of Claude Code's shell checks are refusals too (0.8.10)
   // 38: a here-document's file and an rm's target from all the `cd`s before them in the command (cdFolder, 0.8.10)
-  const IMPORT_GEN = 38;
+  // 39: a call a PreToolUse hook blocked is a refusal too (0.8.11)
+  const IMPORT_GEN = 39;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4527,9 +4533,9 @@
     if ((s.importGen || 0) < 30 && s.agent === "claude-code" && typeof s.source_text === "string" && refusedUses(claudeRecords(s.source_text).recs).size)
       return true;
     // a Claude Code call refused in another words (claude -p, a deny rule, the auto mode), read as made (0.8.3); the
-    // other reasons of the shell checks (0.8.10)
+    // other reasons of the shell checks (0.8.10); a call a PreToolUse hook blocked (0.8.11)
     if (
-      (s.importGen || 0) < 37 &&
+      (s.importGen || 0) < 39 &&
       s.agent === "claude-code" &&
       typeof s.source_text === "string" &&
       refusedUses(claudeRecords(s.source_text).recs).size > s.events.filter((e) => e.refused).length
