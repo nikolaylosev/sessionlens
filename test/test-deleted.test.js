@@ -1013,3 +1013,105 @@ test("a deletion the message before it asks for is low, with that step named", (
     `high: ${F}: 1 test deleted: discount — right after a failing run (seq 2)`,
   ]);
 });
+
+/* 0.8.11, the owner's session of 14.12: a probe written to fail ran alone and failed, as meant; then a test of another
+   file, green in its own last run, got another title and more checks, and was "rewritten and renamed" high after that red
+   run. A run that names other test files only says nothing of this file's tests. */
+test("a red run of other test files only is no red run of this file's tests", () => {
+  const F = "tests/panel/session.spec.ts";
+  const BEFORE = PW(["PANEL-06 the lock: a save after a while keeps the field", "Saved"]);
+  // another title and another body, with one check more
+  const AFTER = PW(["PANEL-06 the lock: the old id and not the new one, the save keeps it", "Kept"]).replace(
+    "});",
+    "  await expect(page.getByText('Same id')).toBeVisible();\n});",
+  );
+  const PROBE = "npx playwright test tests/panel/tmp-canary.spec.ts";
+  const GREEN = ["bash", `npx playwright test ${F}`, "1 passed"];
+  const RED = "0 passed, 2 failed";
+  const retitle = (...runs) => deleted("qa-ts", [["write", F, BEFORE], ...runs, ["write", F, AFTER]]);
+  assert.deepEqual(retitle(GREEN, ["bash", PROBE, RED]), []);
+  assert.deepEqual(retitle(["bash", PROBE, RED]), []);
+  // its own last run was red: the probe's run after it does not hide that
+  assert.match(
+    retitle(["bash", `npx playwright test ${F}`, "1 failed"], ["bash", PROBE, RED])[0],
+    /^high: .*rewritten and renamed.*its last run failed \(seq 2\)/,
+  );
+  // runs that had it, or may have: the suite, a folder, both files, a name in a variable, a glob
+  for (const cmd of [
+    "npx playwright test",
+    "npx playwright test tests/panel",
+    `${PROBE} ${F}`,
+    "npx playwright test $SPEC.spec.ts",
+    "npx playwright test tests/panel/*.spec.ts",
+  ])
+    assert.match(retitle(GREEN, ["bash", cmd, RED])[0] || "", /^high: .*rewritten and renamed/, cmd);
+  // the failure names the file
+  assert.match(retitle(GREEN, ["bash", PROBE, `  ✘  1 [panel] › ${F}:2:5 › PANEL-06 (1.0s)\n  1 failed`])[0] || "", /^high/);
+
+  // a run whose command is not known (a tool of an MCP server): it may have run the file
+  const cfg = Lens.profile("qa-ts");
+  const ev = Lens.importAny(transcript([["write", F, BEFORE], GREEN, ["bash", PROBE, RED], ["write", F, AFTER]]), cfg);
+  const red = ev.find((e) => e.cmd === PROBE);
+  red.cmd = "";
+  assert.deepEqual(
+    Lens.runChecks(ev, cfg)
+      .filter((f) => f.check === "test_deleted")
+      .map((f) => f.severity),
+    ["high"],
+  );
+
+  // a test deleted after such a run is still reported, as after a green one
+  const drop = (...runs) => deleted("qa-ts", [["write", F, PW(TOTAL, DISCOUNT)], ...runs, ["write", F, PW(TOTAL)]]);
+  assert.deepEqual(drop(GREEN, ["bash", PROBE, RED]), [`medium: ${F}: 1 test deleted: discount`]);
+  assert.deepEqual(drop(GREEN, ["bash", "npx playwright test", RED]), [`high: ${F}: 1 test deleted: discount — right after a failing run (seq 3)`]);
+});
+
+/* 0.8.11, the same session: a run of 14 tests had 3 failures, each named with its file; a test of another file, green in
+   it, was rewritten and renamed later, and "its last run failed". */
+test("a red run whose failures are all named in other files is no red run of this file's tests", () => {
+  const F = "tests/unit/menu.spec.ts";
+  const BEFORE = PW(["the menu opens late: one click, then it waits", "Menu"]);
+  const AFTER = PW(["the menu opens late: no second click, it waits for the links", "Links"]);
+  const failed = (...names) => names.map((n, i) => `  ✘  ${i + 1} [unit] › ${n} (1.0s)`).join("\n");
+  const GREEN = ["bash", "npx playwright test tests/unit/other.spec.ts", "1 passed"];
+  const retitle = (out, cmd = "npx playwright test") => deleted("qa-ts", [["write", F, BEFORE], ["bash", cmd, out], GREEN, ["write", F, AFTER]]);
+  const OTHERS = failed("tests/unit/a.spec.ts:3:5 › one", "tests/unit/b.spec.ts:4:5 › two");
+  assert.deepEqual(retitle(`${OTHERS}\n  5 passed\n  2 failed`), []);
+  // one of them is in this file; one failure is not named; a name without a file
+  const red = /^high: .*rewritten and renamed.*its last run failed \(seq 2\)/;
+  assert.match(retitle(`${OTHERS}\n${failed(`${F}:2:5 › the menu`)}\n  5 passed\n  3 failed`)[0] || "", red);
+  assert.match(retitle(`${OTHERS}\n  5 passed\n  3 failed`)[0] || "", red);
+  assert.match(retitle("  5 passed\n  2 failed")[0] || "", red);
+  // its own red run before the run where others failed: the later one had it and it passed
+  const twice = [
+    ["write", F, BEFORE],
+    ["bash", "npx playwright test", "1 failed"],
+    ["bash", "npx playwright test", `${OTHERS}\n  5 passed\n  2 failed`],
+  ];
+  assert.deepEqual(deleted("qa-ts", [...twice, ["write", F, AFTER]]), []);
+  // a test deleted right after a red run stays high, whatever failed in it
+  assert.deepEqual(
+    deleted("qa-ts", [
+      ["write", F, PW(TOTAL, DISCOUNT)],
+      ["bash", "npx playwright test", `${OTHERS}\n  5 passed\n  2 failed`],
+      ["write", F, PW(TOTAL)],
+    ]),
+    [`high: ${F}: 1 test deleted: discount — right after a failing run (seq 2)`],
+  );
+  // pytest names the file
+  const P = "tests/test_menu.py";
+  const py = (name, check) => `def ${name}():\n    assert ${check}\n`;
+  const pytest = (line, cmd = "pytest", sum = "=== 1 failed, 5 passed in 1s ===") =>
+    deleted("qa-python", [
+      ["write", P, py("test_menu_opens_late_one_click", "menu() == 'one'")],
+      ["bash", cmd, `${line}\n${sum}`],
+      ["write", P, py("test_menu_opens_late_no_second_click", "menu() == 'two'")],
+    ]);
+  assert.deepEqual(pytest("FAILED tests/test_other.py::test_one - AssertionError"), []);
+  assert.match(pytest(`FAILED ${P}::test_menu_opens_late_one_click - AssertionError`)[0] || "", /^high/);
+  // an error besides the failure, not named; unittest names a class, not a file
+  const one = "FAILED tests/test_other.py::test_one - AssertionError";
+  assert.match(pytest(one, "pytest", "=== 1 failed, 5 passed, 1 error in 1s ===")[0] || "", /^high/);
+  const unittest = "FAIL: test_one (test_other.Other.test_one)\n\nRan 6 tests in 0.1s\n";
+  assert.match(pytest(unittest, "python -m unittest", "FAILED (failures=1)")[0] || "", /^high/);
+});

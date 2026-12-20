@@ -5281,6 +5281,19 @@ var require_lens = __commonJS({
         const name = f.split("/").pop();
         return p.some((x) => x.includes(name) || !/\S+(?:\.(?:spec|test|cy)\.[cm]?[jt]sx?|_test\.(?:py|go)|\.py)\b|::/.test(x));
       };
+      const ranOthersOnly = (run, f, cfg) => {
+        const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+        const name = f.split("/").pop();
+        const failed = run.tests && run.tests.failed_names || [];
+        return p.length > 0 && !p.some((x) => /[$*?]/.test(x)) && !ranFile(run, f, cfg) && !failed.some((t) => String(t).includes(name));
+      };
+      const failedElsewhere = (run, f) => {
+        const t = run.tests || {};
+        const names = (t.failed_names || []).map(String);
+        const name = f.split("/").pop();
+        const named = (x) => /[\w-]\.(?:(?:spec|test|cy)\.[cm]?[jt]sx?|py)\b/.test(x);
+        return names.length >= (t.failed || 0) + (t.errors || 0) && names.every((x) => named(x) && !x.includes(name));
+      };
       const greenRun = (run) => !!run && !run.tests.failed && !run.tests.errors && run.tests.passed > 0;
       const codeVersions = (ev, cfg) => ev.filter((e) => ["write", "edit"].includes(e.kind) && e.file && e.new_content && isCode(e.file, cfg));
       const REDIRECT_TO = /(?:^|\s)1?>\s*([^\s;&|<>]+)/g;
@@ -6218,7 +6231,8 @@ var require_lens = __commonJS({
             return said && String(said.text || "").split("\n").some(asks) ? said : null;
           };
           const push = (key, file, seq, names, red2, own, probe) => {
-            const recent = red2 !== void 0 ? red2 : redRunBefore(ev, seq);
+            const before = redRunBefore(ev, seq);
+            const recent = red2 !== void 0 ? red2 : before && !ranOthersOnly(before, file, cfg) ? before : null;
             const r = recent || own;
             const after = r ? T(r === recent ? "after_red_run" : "after_its_red_run", { seq: r.seq }) : "";
             const vars = { file, n: names.length, names: names.join(", "), after };
@@ -6237,7 +6251,8 @@ var require_lens = __commonJS({
               for (let i = runs.length - 1; i >= 0; i--) {
                 const t = testsAt(file, runs[i].seq);
                 if (t && !(name in t)) continue;
-                if (red(runs[i])) return runs[i];
+                if (ranOthersOnly(runs[i], file, cfg)) continue;
+                if (red(runs[i]) && !failedElsewhere(runs[i], file)) return runs[i];
                 break;
               }
             return null;
@@ -7653,7 +7668,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.10";
+      const ANALYSIS_VERSION = "0.8.11";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

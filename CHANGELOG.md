@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.11
+
+### Fixed
+- **A red run of other tests is no red run of this one.** `test_deleted` took the last red run for the test's own, also when
+  that run named other test files only, or every failure in it was named in another file. So a test that had passed, given
+  another title and more checks, was “rewritten and renamed” (high) after a temporary probe failed as it was meant to.
+  A run of the whole suite or of a folder, and a failure without a file's name, still count.
+
 ## 0.8.10
 
 ### Changed
