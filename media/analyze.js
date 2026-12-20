@@ -52,6 +52,8 @@
     s.suppressed = cal.suppressed;
     s.calibHidden = cal.hidden; // what an "off" check found: counted for calibration, never shown
     lens.carryVerdicts(s); // a verdict on a finding the new version words differently stays with it (0.1.116)
+    // the steps of an Import again, new numbers for old (0.8.11): until an analysis with every engine has moved the verdicts
+    if (!s.lintPending) delete s.renumbered;
     s.metrics = lens.metrics(s.events, cfg);
     // the files whose text at the end the log does not show: a command changed them after the last one it does (0.8.4)
     const outdated = lens.outdatedFiles(s.events, cfg);

@@ -818,6 +818,14 @@ summary stores the `analyzedGen` its findings were computed with.
   left, 6 are findings that are gone (false ones fixed) and the rest groups whose number of findings changed.
   `reimport()` analyzes the trial on a copy of the verdicts and counts a verdict as lost when no new finding has it,
   under its old key or a new one: until 0.1.127 the trial moved the session's own verdicts before the person chose.
+  Since 0.8.11 `reimport()` pairs the old steps with the new ones (`Lens.stepMap`: the longest common run of steps known
+  by time, tool or kind, file and command) and gives the pairs to the analysis as `s.renumbered`, which stays until an
+  analysis with every engine has used it. The first pass then looks on the step the old one is now, not on the same
+  number, and a step with no pair moves nothing by its number. On it a verdict goes to the finding of its wording, else
+  to the only one of its check. Findings with one key count once in both passes, as they share its verdict. On the
+  owner's sessions a fresh import that numbered the steps after 70 one lower kept 5, 5, 14 and 12 of the 8, 9, 18 and 16
+  verdicts that matched before, and keeps all of them now; in another session the pass by number had given a verdict
+  of a probe script's finding to a test file's finding that took its step number.
 
 **A known difference from 0.1.100.** Before, the loop recomputed all sessions in a row, and each next one saw calibration
 (`calibStats()`, now `calibStatsBySource()`) with the already recomputed findings of the previous ones. Now calibration is taken from the summaries at the moment

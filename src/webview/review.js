@@ -343,6 +343,7 @@ export async function reimport() {
   const match = Lens.transcriptMatch(s.events, events);
   if (match < 0.8 && !(await confirmDialog(T("reimport_other", { p: Math.round(match * 100) })))) return;
   await needEngine(s.profile);
+  const renumbered = Lens.stepMap(s.events, events);
   // the verdicts that match a finding now and would not after the new import
   const keys = (x) => new Set([...(x.findings || []), ...(x.calibHidden || [])].map(fkey).filter((k) => s.verdicts[k]));
   const gen = state.gens[sid];
@@ -354,6 +355,7 @@ export async function reimport() {
     findings: s.findings.filter((f) => f.source === "ai"),
     verdicts: Object.assign({}, s.verdicts),
     suggest: s.suggest && s.suggest.items ? Object.assign({}, s.suggest, { items: Object.assign({}, s.suggest.items) }) : s.suggest,
+    renumbered, // which new step each old one is: a verdict goes with its step (0.8.11)
   });
   analyzeNow(trial);
   state.gens[sid] = gen;
@@ -364,6 +366,7 @@ export async function reimport() {
   const was = { events: s.events.length, findings: s.findings.length, importGen: s.importGen || 0 };
   await updateSession(sid, (x) => {
     x.events = events;
+    x.renumbered = renumbered;
     x.seg = null;
     x.seg_error = null;
     x.seg_raw = null;

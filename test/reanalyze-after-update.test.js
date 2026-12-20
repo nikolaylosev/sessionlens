@@ -10,10 +10,11 @@ const os = require("os");
 const path = require("path");
 const { bootHost, openPage } = require("./host-panel");
 const { createStore } = require("../store.js");
-const { load } = require("./helpers");
+const { load, M } = require("./helpers");
 const PKG = require("../package.json");
 
 const { Lens } = load();
+const LensAnalyze = require(M("analyze.js"));
 const cfg = Lens.profile("qa-ts");
 
 // the generation as 0.1.115 computed it, for the same inputs (no version in it)
@@ -99,6 +100,84 @@ test("carryVerdicts: a verdict follows its finding to another step, by its check
   // another check of the same wording is not it
   const other = { findings: [f("magic_number", 12, W)], verdicts: { [Lens.fkey(f("weak_assert", 5, W))]: v("x") } };
   assert.equal(Lens.carryVerdicts(other), 0);
+});
+
+/* 0.8.11: in the owner's sessions a fresh import numbered the steps after 70 one lower and lost 3 to 4 verdicts of 8 to
+   18: a verdict of a finding that is gone had the same wording as a moved one, or two findings of a step had one key. */
+test("carryVerdicts with the steps of Import again: by its step, past a gone finding's verdict; two findings of one key are one", () => {
+  const f = (check, seq, message) => ({ check, seq, message, severity: "high", source: "formal" });
+  const v = (note) => ({ v: "ok", note, at });
+  const E = (seq) => `Edited e2e/a.spec.ts right after a failure (seq ${seq})`;
+  const stale = () => ({
+    findings: [f("fix_after_fail_without_triage", 279, E(278))],
+    verdicts: {
+      [Lens.fkey(f("fix_after_fail_without_triage", 268, E(267)))]: v("gone"),
+      [Lens.fkey(f("fix_after_fail_without_triage", 280, E(279)))]: v("this one"),
+    },
+  });
+  const was = stale();
+  assert.equal(Lens.carryVerdicts(was), 0, "two old for one new: which is unknown without the steps");
+  const now = Object.assign(stale(), { renumbered: { 1: 1, 268: 267, 280: 279 } });
+  assert.equal(Lens.carryVerdicts(now), 1);
+  assert.equal(now.verdicts[Lens.fkey(now.findings[0])].note, "this one");
+  assert.ok(now.verdicts[Lens.fkey(f("fix_after_fail_without_triage", 268, E(267)))], "the gone one's verdict stays");
+  // two findings of its check on its step: the one of its wording
+  const both = {
+    findings: [f("fix_after_fail_without_triage", 279, E(278)), f("fix_after_fail_without_triage", 279, "Edited helpers/stand.ts after a failure")],
+    verdicts: {
+      [Lens.fkey(f("fix_after_fail_without_triage", 268, E(267)))]: v("gone"),
+      [Lens.fkey(f("fix_after_fail_without_triage", 280, E(279)))]: v("this one"),
+    },
+    renumbered: { 268: 267, 280: 279 },
+  };
+  assert.equal(Lens.carryVerdicts(both), 1);
+  assert.equal(both.verdicts[Lens.fkey(both.findings[0])].note, "this one");
+  // a new wording on its step too, and a step that is gone moves nothing by its number
+  const worded = {
+    findings: [f("weak_assert", 40, "e2e/a.spec.ts: new words")],
+    verdicts: { [Lens.fkey(f("weak_assert", 41, "e2e/a.spec.ts: old words"))]: v("x") },
+    renumbered: { 41: 40 },
+  };
+  assert.equal(Lens.carryVerdicts(worded), 1);
+  const gone = {
+    findings: [f("weak_assert", 41, "e2e/a.spec.ts: new words")],
+    verdicts: { [Lens.fkey(f("weak_assert", 41, "e2e/b.spec.ts: x"))]: v("x") },
+    renumbered: { 40: 39 },
+  };
+  assert.equal(Lens.carryVerdicts(gone), 0, "step 41 is no step now: the finding there is another one");
+  // without the steps, the same number is the same step, as before
+  assert.equal(Lens.carryVerdicts({ findings: gone.findings, verdicts: { ...gone.verdicts } }), 1);
+  // two findings of one key (their first 40 characters) share one verdict: it moves to them
+  const M = "e2e/unit/menu.spec.ts: the menu never opens and an error is thrown";
+  const two = {
+    findings: [f("magic_number", 228, M + " (1500)"), f("magic_number", 228, M + " (2000)")],
+    verdicts: { [Lens.fkey(f("magic_number", 229, M))]: v("both") },
+  };
+  assert.equal(Lens.fkey(two.findings[0]), Lens.fkey(two.findings[1]));
+  assert.equal(Lens.carryVerdicts(two), 1);
+  assert.equal(two.verdicts[Lens.fkey(two.findings[0])].note, "both");
+  const pinned = Object.assign({}, two, { verdicts: { [Lens.fkey(f("magic_number", 229, M))]: v("both") }, renumbered: { 229: 228 } });
+  assert.equal(Lens.carryVerdicts(pinned), 1);
+});
+
+test("stepMap: the old steps and the new ones paired by time, tool, file and command, in order", () => {
+  const e = (seq, ts, tool, cmd) => ({ seq, ts, kind: tool ? "run_other" : "message", tool, cmd });
+  const before = [e(0, "t1", "", ""), e(1, "t2", "Bash", "ls"), e(2, "t3", "Bash", "npx playwright test"), e(3, "t4", "Bash", "ls"), e(4, "t5", "", "")];
+  // the blocked run is a refused step now (no command), and a step is added before it
+  const after = [e(0, "t1", "", ""), e(1, "t2", "Bash", "ls"), e(2, "t2", "Read", ""), e(3, "t3", "Bash", ""), e(4, "t4", "Bash", "ls"), e(5, "t5", "", "")];
+  assert.deepEqual(Lens.stepMap(before, after), { 0: 0, 1: 1, 3: 4, 4: 5 });
+  // the same command again is paired in order, not with its first time
+  const twice = [e(0, "", "Bash", "ls"), e(1, "", "Bash", "ls")];
+  assert.deepEqual(Lens.stepMap(twice, [e(0, "", "", ""), ...twice.map((x) => ({ ...x, seq: x.seq + 1 }))]), { 0: 1, 1: 2 });
+  assert.deepEqual(Lens.stepMap([], after), {});
+  const long = Array.from({ length: 3001 }, (_, i) => e(i, "", "Bash", "ls"));
+  assert.deepEqual(Lens.stepMap(long, long), {}, "too long to pair: nothing, as before 0.8.11");
+});
+
+test("analyze: the steps of Import again stay until an analysis with every engine has used them", () => {
+  const s = { id: "x", profile: "qa-ts", events: EVENTS, findings: [], verdicts: {}, spec: "", renumbered: { 1: 1 } };
+  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+  assert.equal("renumbered" in s, false);
 });
 
 test("a session analyzed by 0.1.115 is analyzed again: the new checks show up and an old verdict moves with its finding", async () => {

@@ -8159,6 +8159,10 @@
      them anew. Then it is the finding of the same check and the same wording (its numbers aside), when there are as
      many such findings as such verdicts: the first verdict to the first finding, and so on. Runs after every
      analysis, over the findings shown and hidden. A model's suggested verdicts (s.suggest.items) move the same way.
+     Since 0.8.11 Import again gives the old step's new number (s.renumbered, stepMap()): a verdict goes to the finding of
+     its check on that step, of its wording or the only one there, also when a verdict of a finding that is gone has the
+     same wording; findings with one key are one finding, as they share its verdict. In the owner's sessions a fresh
+     import that numbered the steps after 70 one lower lost 3 to 4 verdicts of 8 to 18 so.
      → how many verdicts moved */
   function carryVerdicts(s) {
     if (!s) return 0;
@@ -8167,8 +8171,9 @@
        the same way; a variant whose quote was on the finding's own step points at its new step (a copy: a trial
        analysis of Import again must leave the session's own items as they were) */
     const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : null;
+    const steps = s.renumbered && typeof s.renumbered === "object" ? s.renumbered : null;
     if (items)
-      carryKeys(items, all, (it, from, f) => {
+      carryKeys(items, all, steps, (it, from, f) => {
         const d = f.seq - from;
         const variants = Array.isArray(it.variants)
           ? it.variants.map((v) => (v && v.seq === from && d ? Object.assign({}, v, { seq: f.seq }) : v))
@@ -8176,14 +8181,22 @@
         return Object.assign({}, it, { variants });
       });
     const verdicts = s.verdicts;
-    return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all) : 0;
+    return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all, steps) : 0;
   }
   /* carryVerdicts' moves for one map keyed by fkey: to the finding of the same check and step with nothing under its
-     own key, else to one of the same check and wording elsewhere. remake(value, oldSeq, finding): what goes under the
-     new key (the value itself by default). → how many moved */
-  function carryKeys(map, all, remake) {
+     own key, else to one of the same check and wording elsewhere. steps: { old step: new step } of an import again, or
+     null (the steps kept their numbers). remake(value, oldSeq, finding): what goes under the new key (the value itself
+     by default). → how many moved */
+  function carryKeys(map, all, steps, remake) {
     const now = new Set(all.map(fkey));
     let moved = 0;
+    const words = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
+    // the findings with nothing under their key, one per key: findings with one key share its verdict
+    const free = (pick) => {
+      const seen = new Map();
+      for (const f of all) if (pick(f) && !map[fkey(f)] && !seen.has(fkey(f))) seen.set(fkey(f), f);
+      return [...seen.values()];
+    };
     const move = (k, f) => {
       const nk = fkey(f);
       map[nk] = remake ? remake(map[k], Number(k.split("@")[1]), f) : map[k];
@@ -8191,16 +8204,20 @@
       now.add(nk);
       moved++;
     };
-    // the same step, new wording
+    /* the same step, or the step it is now (steps): of the same wording, else the only finding of its check there; a
+       step that is gone has none */
     for (const k of Object.keys(map)) {
       if (now.has(k)) continue;
       const [check, seq] = k.split("@");
-      const free = all.filter((f) => f.check === check && String(f.seq) === seq && !map[fkey(f)]);
-      if (free.length === 1) move(k, free[0]);
+      const at = steps ? steps[seq] : Number(seq);
+      if (at === undefined) continue;
+      const here = free((f) => f.check === check && f.seq === at);
+      const same = here.filter((f) => words(fkey(f)) === words(k));
+      if (same.length === 1) move(k, same[0]);
+      else if (!same.length && here.length === 1) move(k, here[0]);
     }
     /* another step, the same check and wording (the numbers in the text, a step or a count, may have moved with it):
        as many old as new ones, paired in the order of steps; one and one is the common case */
-    const words = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
     const groups = new Map();
     const group = (check, w) => {
       const k = check + "@" + w;
@@ -8208,7 +8225,7 @@
       return groups.get(k);
     };
     for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words(k)).old.push(k);
-    for (const f of all) if (!map[fkey(f)]) group(f.check, words(fkey(f))).now.push(f);
+    for (const f of free(() => true)) group(f.check, words(fkey(f))).now.push(f);
     for (const g of groups.values()) {
       if (!g.old.length || g.old.length !== g.now.length) continue;
       g.old.sort((a, b) => Number(a.split("@")[1]) - Number(b.split("@")[1]));
@@ -8216,6 +8233,34 @@
       g.old.forEach((k, i) => move(k, g.now[i]));
     }
     return moved;
+  }
+  /* Import again (0.8.11): which new step each old step is, for carryVerdicts. A step is known by its time, tool (or
+     kind), file and command, which an import of another version reads the same; the two lists are paired as the longest
+     common run of such steps in order, so a step read anew, added or left out is no step of the other. → { old seq:
+     new seq }, {} for sessions too long to pair (over 3,000 steps each) */
+  function stepMap(before, after) {
+    const a = Array.isArray(before) ? before : [],
+      b = Array.isArray(after) ? after : [];
+    const out = {};
+    if (!a.length || !b.length || a.length * b.length > 9e6) return out;
+    const sig = (e) => [e.ts || "", e.tool || e.kind || "", e.file || "", String(e.cmd || "").slice(0, 300)].join("\u0000");
+    const x = a.map(sig),
+      y = b.map(sig),
+      n = a.length,
+      m = b.length,
+      w = m + 1;
+    const L = new Uint16Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--) L[i * w + j] = x[i] === y[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (x[i] === y[j]) {
+        out[a[i].seq] = b[j].seq;
+        i++;
+        j++;
+      } else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) i++;
+      else j++;
+    }
+    return out;
   }
   /* When the agent ran: the time of the session's first step that has one, as an ISO string; "" when the transcript
      has no times (a claude.ai export). created is when the session was imported, which can be much later. */
@@ -8514,6 +8559,7 @@
     blocksByTest,
     fkey,
     carryVerdicts,
+    stepMap,
     snippet,
     analysisGen,
     ANALYSIS_VERSION,

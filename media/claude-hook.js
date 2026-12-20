@@ -7738,18 +7738,25 @@ var require_lens = __commonJS({
         if (!s) return 0;
         const all = [...Array.isArray(s.findings) ? s.findings : [], ...Array.isArray(s.calibHidden) ? s.calibHidden : []];
         const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : null;
+        const steps = s.renumbered && typeof s.renumbered === "object" ? s.renumbered : null;
         if (items)
-          carryKeys(items, all, (it, from, f) => {
+          carryKeys(items, all, steps, (it, from, f) => {
             const d = f.seq - from;
             const variants = Array.isArray(it.variants) ? it.variants.map((v) => v && v.seq === from && d ? Object.assign({}, v, { seq: f.seq }) : v) : it.variants;
             return Object.assign({}, it, { variants });
           });
         const verdicts = s.verdicts;
-        return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all) : 0;
+        return verdicts && typeof verdicts === "object" ? carryKeys(verdicts, all, steps) : 0;
       }
-      function carryKeys(map, all, remake) {
+      function carryKeys(map, all, steps, remake) {
         const now = new Set(all.map(fkey));
         let moved = 0;
+        const words2 = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
+        const free = (pick) => {
+          const seen = /* @__PURE__ */ new Map();
+          for (const f of all) if (pick(f) && !map[fkey(f)] && !seen.has(fkey(f))) seen.set(fkey(f), f);
+          return [...seen.values()];
+        };
         const move = (k, f) => {
           const nk = fkey(f);
           map[nk] = remake ? remake(map[k], Number(k.split("@")[1]), f) : map[k];
@@ -7760,10 +7767,13 @@ var require_lens = __commonJS({
         for (const k of Object.keys(map)) {
           if (now.has(k)) continue;
           const [check, seq] = k.split("@");
-          const free = all.filter((f) => f.check === check && String(f.seq) === seq && !map[fkey(f)]);
-          if (free.length === 1) move(k, free[0]);
+          const at = steps ? steps[seq] : Number(seq);
+          if (at === void 0) continue;
+          const here = free((f) => f.check === check && f.seq === at);
+          const same = here.filter((f) => words2(fkey(f)) === words2(k));
+          if (same.length === 1) move(k, same[0]);
+          else if (!same.length && here.length === 1) move(k, here[0]);
         }
-        const words2 = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
         const groups = /* @__PURE__ */ new Map();
         const group = (check, w) => {
           const k = check + "@" + w;
@@ -7771,7 +7781,7 @@ var require_lens = __commonJS({
           return groups.get(k);
         };
         for (const k of Object.keys(map)) if (!now.has(k)) group(k.split("@")[0], words2(k)).old.push(k);
-        for (const f of all) if (!map[fkey(f)]) group(f.check, words2(fkey(f))).now.push(f);
+        for (const f of free(() => true)) group(f.check, words2(fkey(f))).now.push(f);
         for (const g of groups.values()) {
           if (!g.old.length || g.old.length !== g.now.length) continue;
           g.old.sort((a, b) => Number(a.split("@")[1]) - Number(b.split("@")[1]));
@@ -7779,6 +7789,25 @@ var require_lens = __commonJS({
           g.old.forEach((k, i) => move(k, g.now[i]));
         }
         return moved;
+      }
+      function stepMap(before, after) {
+        const a = Array.isArray(before) ? before : [], b = Array.isArray(after) ? after : [];
+        const out = {};
+        if (!a.length || !b.length || a.length * b.length > 9e6) return out;
+        const sig = (e) => [e.ts || "", e.tool || e.kind || "", e.file || "", String(e.cmd || "").slice(0, 300)].join("\0");
+        const x = a.map(sig), y = b.map(sig), n = a.length, m = b.length, w = m + 1;
+        const L = new Uint16Array((n + 1) * w);
+        for (let i = n - 1; i >= 0; i--)
+          for (let j = m - 1; j >= 0; j--) L[i * w + j] = x[i] === y[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+        for (let i = 0, j = 0; i < n && j < m; ) {
+          if (x[i] === y[j]) {
+            out[a[i].seq] = b[j].seq;
+            i++;
+            j++;
+          } else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) i++;
+          else j++;
+        }
+        return out;
       }
       function sessionStarted(events) {
         for (const e of Array.isArray(events) ? events : []) {
@@ -7998,6 +8027,7 @@ var require_lens = __commonJS({
         blocksByTest,
         fkey,
         carryVerdicts,
+        stepMap,
         snippet,
         analysisGen,
         ANALYSIS_VERSION,
@@ -9868,6 +9898,7 @@ var require_analyze = __commonJS({
         s.suppressed = cal.suppressed;
         s.calibHidden = cal.hidden;
         lens.carryVerdicts(s);
+        if (!s.lintPending) delete s.renumbered;
         s.metrics = lens.metrics(s.events, cfg);
         const outdated = lens.outdatedFiles(s.events, cfg);
         if (outdated.length) s.outdated = outdated;
