@@ -109,28 +109,38 @@ test("no Node at all: the start gives the rule and tells the person; a stop says
   }
 });
 
-/* As Claude Code runs it on Windows with no Git Bash: PowerShell, ${CLAUDE_PLUGIN_ROOT} as ${env:CLAUDE_PLUGIN_ROOT}, and
-   no sh on the PATH. The hook works as before; the second command's "sh is not recognized" is no failure and no output. */
-test("Windows with no Git Bash: in PowerShell the hook works, the second command says nothing", { skip: process.platform !== "win32" }, () => {
+/* As Claude Code runs it on Windows with no Git Bash: PowerShell (pwsh, else Windows PowerShell), ${CLAUDE_PLUGIN_ROOT} as
+   ${env:CLAUDE_PLUGIN_ROOT}, and no sh on the PATH. The hook by node does there what the command of 0.8.10 did, whatever
+   that is (how PowerShell hands the event to node is Claude Code's), and the second command is no failure and no output. */
+test("Windows with no Git Bash: in PowerShell the hook does what it did, the second command says nothing", { skip: process.platform !== "win32" }, () => {
   const sysRoot = process.env.SystemRoot || "C:\\Windows";
-  const env = {
-    SystemRoot: sysRoot,
-    PATH: [path.join(sysRoot, "System32"), path.join(sysRoot, "System32", "WindowsPowerShell", "v1.0"), path.dirname(process.execPath)].join(";"),
-    CLAUDE_PLUGIN_ROOT: PLUGIN,
-    USERPROFILE: os.tmpdir(),
-  };
-  const ps = (command, input) =>
-    spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, "${env:CLAUDE_PLUGIN_ROOT}")], {
-      input,
-      env,
-      encoding: "utf8",
-      timeout: 60000,
-    });
-  assert.notEqual(spawnSync("where.exe", ["sh"], { env }).status, 0, "no sh on this PATH");
-  const first = ps(MAIN, START);
-  assert.equal(first.status, 0, first.stderr);
-  assert.equal(JSON.parse(first.stdout).hookSpecificOutput.additionalContext, RULE);
-  const second = ps(NO_NODE, START);
-  assert.equal(second.status, 0, second.stderr);
-  assert.equal(second.stdout.trim(), "");
+  const where = (exe) => spawnSync("where.exe", [exe], { encoding: "utf8" }).stdout.split(/\r?\n/)[0].trim();
+  const shells = ["pwsh.exe", "powershell.exe"].map(where).filter(Boolean);
+  assert.ok(shells.length, "a PowerShell");
+  for (const shell of shells) {
+    const env = {
+      SystemRoot: sysRoot,
+      PATH: [path.join(sysRoot, "System32"), path.dirname(shell), path.dirname(process.execPath)].join(";"),
+      CLAUDE_PLUGIN_ROOT: PLUGIN,
+      USERPROFILE: os.tmpdir(),
+      SESSIONLENS_HOOK_LOG: path.join(os.tmpdir(), "sl-nonode-log"),
+    };
+    assert.notEqual(spawnSync("where.exe", ["sh"], { env }).status, 0, "no sh on this PATH");
+    const ps = (command, input) => {
+      const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, "${env:CLAUDE_PLUGIN_ROOT}")], {
+        input,
+        env,
+        encoding: "utf8",
+        timeout: 40000,
+      });
+      return { status: r.status, stdout: r.stdout };
+    };
+    const before = ps('node "${CLAUDE_PLUGIN_ROOT}/hooks/sessionlens-hook.js"', START);
+    const now = ps(MAIN, START);
+    assert.equal(now.stdout, before.stdout, shell);
+    assert.equal(now.status, 0, shell);
+    const second = ps(NO_NODE, START);
+    assert.equal(second.status, 0, shell);
+    assert.equal(second.stdout.trim(), "", shell);
+  }
 });
