@@ -66,11 +66,36 @@ const commonRule = () => LensRules.mdcFile(commonRuleText());
 
 // the Claude Code plugin's hooks: the rule at a session's start, the review at a stop, a subagent's too (0.8.10); the
 // stops' guard against a loop is in the hook (stop_hook_active)
+/* Two commands for each event (0.8.11): the hook by node, and src/hook/without-node.sh, which runs it with a Node found
+   elsewhere when there is none on the PATH; one of them does the work. `; exit 0` is for a shell without the command (no
+   node; no sh, in PowerShell on a Windows with no Git Bash): its "command not found" is no failed hook at every stop. */
+const NO_NODE = "hooks/without-node.sh";
+const NO_NODE_JSON = "hooks/without-node.json";
+const NO_NODE_MESSAGE =
+  "SessionLens: Node.js was not found, so the agent's work in this session will not be reviewed. The agent still has the plugin's rules. Install Node 18 or later (https://nodejs.org) and start a new session.";
 function claudeHooks() {
-  const command = `node "\${CLAUDE_PLUGIN_ROOT}/${HOOK}"`;
-  const on = (timeout) => [{ hooks: [{ type: "command", command, timeout }] }];
-  return { hooks: { SessionStart: on(CLAUDE_START_TIMEOUT_S), Stop: on(STOP_TIMEOUT_S), SubagentStop: on(STOP_TIMEOUT_S) } };
+  const root = "${CLAUDE_PLUGIN_ROOT}";
+  const on = (event, timeout) => [
+    {
+      hooks: [
+        { type: "command", command: `node "${root}/${HOOK}"; exit 0`, timeout },
+        { type: "command", command: `sh "${root}/${NO_NODE}" ${event}; exit 0`, timeout },
+      ],
+    },
+  ];
+  return {
+    hooks: {
+      SessionStart: on("SessionStart", CLAUDE_START_TIMEOUT_S),
+      Stop: on("Stop", STOP_TIMEOUT_S),
+      SubagentStop: on("SubagentStop", STOP_TIMEOUT_S),
+    },
+  };
 }
+// what the start of a session answers with no Node at all: the rule, as the hook gives it, and a word to the person
+const withoutNode = () => ({
+  systemMessage: NO_NODE_MESSAGE,
+  hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: commonRuleText().trim() },
+});
 
 function skills() {
   const out = [];
@@ -163,7 +188,8 @@ Version ${PKG.version}, built from the SessionLens repository (\`npm run build\`
 |---|---|
 ${list.map((s) => `| \`${s.name}\` | ${I18N.t("profile_desc_" + s.profile)} (\`${s.profile}\`) |`).join("\n")}
 
-- **A hook** (\`hooks/\`, needs Node 18 or later on your PATH): when the agent stops, it reviews the session with
+- **A hook** (\`hooks/\`, needs Node 18 or later; with none on the PATH it looks where Homebrew, nvm, Volta, fnm and other
+  installers put it, and with no Node at all a message at the start of the session says that nothing is reviewed): when the agent stops, it reviews the session with
   SessionLens. If it finds a problem of the rule's topics, of severity high or medium (a test deleted, weakened or
   faked, a test changed right after it failed with no triage, tests said to pass with no run), it sends the agent one
   message, a line per check, once per finding, and the agent goes on. A subagent's work is reviewed when the subagent
@@ -257,6 +283,8 @@ function files() {
   out[`${CLAUDE_DIR}/README.md`] = claudeReadme(list);
   out[`${CLAUDE_DIR}/LICENSE`] = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
   out[`${CLAUDE_DIR}/hooks/hooks.json`] = json(claudeHooks());
+  out[`${CLAUDE_DIR}/${NO_NODE}`] = fs.readFileSync(path.join(root, "src", "hook", "without-node.sh"), "utf8");
+  out[`${CLAUDE_DIR}/${NO_NODE_JSON}`] = json(withoutNode());
   out[`${CLAUDE_DIR}/${HOOK}`] = fs.readFileSync(path.join(MEDIA, "claude-hook.js"), "utf8");
   for (const s of list) out[`${CLAUDE_DIR}/skills/${s.name}/SKILL.md`] = s.skill;
   return out;

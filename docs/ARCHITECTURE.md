@@ -217,7 +217,8 @@ cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rule
                       it records the runs and reviews the session at a stop, 0.8.0); left out of the .vsix
 claude-plugin/        the Claude Code plugin, built (0.8.3): .claude-plugin/plugin.json, rules/sessionlens.md (given
                       by the hook at SessionStart), skills/*/SKILL.md, hooks/hooks.json (SessionStart, Stop,
-                      SubagentStop) and hooks/sessionlens-hook.js (a copy of media/claude-hook.js); left out of the .vsix
+                      SubagentStop) and hooks/sessionlens-hook.js (a copy of media/claude-hook.js); since 0.8.11 also
+                      hooks/without-node.sh (from src/hook) and without-node.json, for a PATH with no node; left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```
 
