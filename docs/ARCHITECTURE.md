@@ -1,8 +1,9 @@
 # SessionLens for VS Code — architecture and functional blocks
 
-This document describes the whole extension as it stands at **v0.1.130**: what it is made of, how the parts talk
-to each other, where data lives, and what each functional block does. It is written for developers who change the
-code and for reviewers who need to know where to look.
+This document describes the whole extension, its CLI and its agent plugins as they stand at **v0.8.11**: what they
+are made of, how the parts talk to each other, where data lives, and what each functional block does. It is written
+for developers who change the code and for reviewers who need to know where to look. The diagrams of §2 were redrawn
+at 0.8.11 as views of the system from several sides, each with the weak points it shows (§2.7).
 
 It is the overview. Two other documents go deeper:
 
@@ -15,6 +16,13 @@ Contents
 
 1. [What SessionLens does](#1-what-sessionlens-does)
 2. [System context](#2-system-context)
+   1. [The whole system](#21-the-whole-system)
+   2. [Inside the editor](#22-inside-the-editor)
+   3. [Data flow: from a log to an answer](#23-data-flow-from-a-log-to-an-answer)
+   4. [Command surface](#24-command-surface)
+   5. [Extension points: where SessionLens enters an agent's work](#25-extension-points-where-sessionlens-enters-an-agents-work)
+   6. [The orchestrator's inbox](#26-the-orchestrators-inbox)
+   7. [Weak points and open items](#27-weak-points-and-open-items)
 3. [Code map](#3-code-map)
 4. [Runtime structure](#4-runtime-structure)
 5. [Data model](#5-data-model)
@@ -54,31 +62,98 @@ with the user's own key, or through the user's own Claude Code, Codex or Cursor 
 
 ## 2. System context
 
+SessionLens is seen here from several sides, one view each: the whole system (§2.1), what runs inside the editor
+(§2.2), the way of one session from its log to an answer (§2.3), what a person or an agent can call (§2.4) and the
+places where SessionLens enters an agent's own work (§2.5). §2.6 follows one session through the orchestrator's inbox,
+and §2.7 lists the weak points these views show.
+
+### 2.1 The whole system
+
+Five entry points share one core: the files in `media/` that need neither the DOM nor `vscode`. Each of them reads an
+agent's log, runs `LensAnalyze.analyze` on it and gives the result in its own form.
+
+```mermaid
+flowchart TB
+  subgraph Agents["AI coding agents"]
+    CCA[Claude Code]
+    CXA[Codex]
+    CUA[Cursor Agent]
+  end
+  LOGS[("Session logs<br/>~/.claude*/projects · ~/.codex/sessions<br/>~/.cursor/projects · a CLI's stream-json")]
+  Agents -->|write| LOGS
+
+  subgraph Entry["Entry points"]
+    EXT["Editor extension<br/>VS Code or Cursor<br/>extension.js + webviews"]
+    CLI["sessionlens analyze<br/>a terminal or a CI job"]
+    MCP["sessionlens mcp<br/>an MCP server on stdio"]
+    CPH["Claude Code plugin<br/>claude-hook.js"]
+    CUH["Cursor plugin<br/>cursor-hook.js --plugin"]
+  end
+  CORE["Shared core, media/<br/>lens.js · analyze.js · lint.js · rules.js<br/>spec.js · report.js · checks.js · i18n.js"]
+
+  LOGS --> EXT & CLI & MCP
+  CCA -. "SessionStart, Stop, SubagentStop" .-> CPH
+  CUA -. "each command and edit, stop" .-> CUH
+  EXT & CLI & MCP & CPH & CUH --> CORE
+
+  U((Reviewer)) --> EXT
+  ORCH[Orchestrating agent] <-->|JSON-RPC| MCP
+  HOME[("~/.sessionlens/<br/>inbox · verdicts · dev log")]
+  MCP <--> HOME
+  EXT <--> HOME
+  CPH -->|"a message at the stop"| CCA
+  CUH -->|"followup_message"| CUA
+  EXT -->|"model review, optional"| MODEL[("Model provider APIs<br/>or the person's claude, codex, agent CLI")]
+  CLI -->|"--review, optional"| MODEL
+```
+
+| Entry point | Who calls it | What it answers | Calibration | Lint engine |
+|---|---|---|---|---|
+| Editor extension | the reviewer | the findings on the session's tab, Confirm / False, rules for the agent's files | every verdict of the editor's sessions | yes |
+| `sessionlens analyze` | a person or a CI job | text, Markdown or the Report .json; exit code 1 with `--fail-on` | only with `--verdicts` | yes (`cli/lib/engines.js`) |
+| `sessionlens mcp` | an orchestrating agent | the verdict and each finding's action (block, ask, note); the person's verdicts by `get_report` | `--verdicts`, else the counts in `~/.sessionlens/verdicts/` | yes |
+| Claude Code plugin | Claude Code's hooks | the rule at SessionStart; at Stop and SubagentStop `{"decision":"block","reason"}`, once per reply | none | no: a hook has a few seconds |
+| Cursor plugin | Cursor's hooks | a line in its log after each command and edit; `{"followup_message"}` at the stop | none | no |
+
+The extension alone can ask a model through the person's own CLI; the CLI's `--review` asks a provider's API with a
+key from the environment (`cli/lib/model.js`). The MCP server asks no model: the orchestrator brings its own
+suggestions (`suggest_verdicts`).
+
+### 2.2 Inside the editor
+
 ```mermaid
 flowchart TB
   subgraph User["Developer's machine"]
     U((Reviewer))
-    subgraph VSC["VS Code"]
+    subgraph VSC["VS Code or Cursor"]
       subgraph Host["Extension host (Node)"]
         EXT[extension.js]
-        STORE[store.js]
+        STORE["store.js · stores.js"]
         VAL[validate.js]
         SEC[secrets.js]
         PROV[providers.js]
         CLI[cli.js]
         CDB[cursor-db.js]
+        CHOOK[cursor-hooks.js]
+        INB[inbox.js]
+        PRE[presetwrite.js]
+        LOGJS["usage.js · devlog.js"]
       end
       subgraph UI["Webviews (sandboxed iframes)"]
-        SIDE[Sidebar panel<br/>Calibration & Settings]
+        SIDE["Sidebar panel<br/>Sessions · Calibration · Rules<br/>Model rules · Settings"]
         TAB[Session tabs]
       end
       TREE[Sessions tree<br/>native view]
       KEY[(SecretStorage<br/>OS keychain)]
       GS[(globalState)]
     end
-    FILES[(globalStorage/sessions<br/>*.json + *.meta.json)]
-    TR[(Transcripts<br/>~/.claude/projects<br/>~/.codex/sessions<br/>~/.cursor/projects)]
+    FILES[("Sessions: globalStorage/sessions<br/>or a project's sessionlens-sessions/<br/>*.json + *.meta.json")]
+    TR[(Transcripts<br/>~/.claude*/projects<br/>~/.codex/sessions<br/>~/.cursor/projects)]
     CDBS[(Cursor databases<br/>store.db, state.vscdb)]
+    CHF[("~/.cursor/hooks.json<br/>~/.cursor/sessionlens/log")]
+    SLH[("~/.sessionlens/<br/>inbox · verdicts · dev")]
+    USG[(globalStorage/usage)]
+    PRJ[("The project's rule files<br/>CLAUDE.md · AGENTS.md · .claude/rules<br/>.cursor/rules · skills")]
     CC[claude CLI]
     CX[codex CLI]
     CU[cursor agent CLI]
@@ -86,14 +161,19 @@ flowchart TB
   API[(Model provider APIs<br/>Anthropic · Google · OpenAI · xAI<br/>DeepSeek · Qwen · local server)]
 
   U --> SIDE & TAB & TREE
-  SIDE & TAB <-->|postMessage<br/>validated| EXT
+  SIDE & TAB <-->|"postMessage, validated"| EXT
+  EXT --> VAL
   EXT --> STORE --> FILES
   EXT --> SEC --> KEY
   EXT --> GS
   EXT --> PROV --> API
   EXT --> CLI --> CC & CX & CU
   EXT --> CDB --> CDBS
-  EXT -->|open dialog| TR
+  EXT --> CHOOK --> CHF
+  EXT --> INB --> SLH
+  EXT --> LOGJS --> USG & SLH
+  EXT -->|"open dialog, Import again"| TR
+  EXT --> PRE -->|"a diff, asked first,<br/>an unsaved edit"| PRJ
   EXT --> TREE
 ```
 
@@ -109,6 +189,187 @@ Who owns what:
 | Command output of a picked Cursor transcript | the host, in `cursor-db.js` | read-only from Cursor's `store.db` or `state.vscdb`; a webview has no file system (§7) |
 | The Cursor hook (Record Cursor agent runs) | the host, in `cursor-hooks.js`; the hook is `media/cursor-hook.js` | only after the person's yes in a modal; only `~/.cursor/hooks.json` (never a project's) and `~/.cursor/sessionlens/`; a `hooks.json` that is not JSON is left as it is |
 | The developer's log (0.1.141) | the host, in `devlog.js`; a page sends `dev:event` (kinds from `validate.js` `DEV_KINDS`) only while `SL_DEV_LOG` is set | the setting `sessionlens.devLog` (application scope: a workspace cannot turn it on); only `~/.sessionlens/dev/`; masked with `Lens.redactSecrets`, settings through `Secrets.stripSecrets`; nothing sent anywhere |
+
+### 2.3 Data flow: from a log to an answer
+
+The same steps in every entry point; only the first (which parts of a log are joined) and the last (what is said)
+differ.
+
+```mermaid
+flowchart LR
+  LOG["A session's log<br/>Claude Code · Codex · Cursor<br/>claude.ai export · text"] --> JOIN
+  JOIN["Join its parts<br/>subagents · saved outputs<br/>files from the disk<br/>Cursor's databases or its hook's log"] --> IMP
+  IMP["Lens.importAny<br/>→ events"] --> CHK
+  SPEC[Specification] --> CHK
+  CHK["Checks<br/>regex · lint engine<br/>Gherkin · coverage"] --> CAL
+  AIR["Model review, optional<br/>source ai"] -.-> CAL
+  CAL["Calibration<br/>Rules tab overrides"] --> VER
+  VER{"Lens.verdict<br/>and LensReport.checked"}
+  VER --> RYG["red · yellow · green<br/>or unchecked"]
+  RYG --> PAN["Panel<br/>Confirm / False"]
+  RYG --> EXI["CLI<br/>report, exit code"]
+  RYG --> ACT["MCP<br/>block · ask · note"]
+  RYG --> MSG["Plugin hooks<br/>one message to the agent"]
+  PAN --> VD[(Verdicts)]
+  VD -->|precision per check and source| CAL
+  VD -->|confirmed findings| RUL["Rules for CLAUDE.md, AGENTS.md,<br/>.cursor/rules, a skill"]
+```
+
+- **Joining** happens outside the core, in three places: the host (`readTranscriptAt` in `extension.js`), the CLI and
+  the MCP server (`cli/lib/session.js`), and the Claude Code plugin's hook (`src/hook/claude-hook.js`). They share the
+  readers in `media/claude-subagents.js`, `claude-outputs.js` and `claude-files.js`. Cursor's databases are read only by
+  the host (`cursor-db.js`); its hook's log by the host and by the Cursor plugin's hook.
+- **The verdict** is red with a high finding, yellow with a medium one and green otherwise (`Lens.verdict`). The
+  reports say "unchecked" when the profile saw no test run and no code it reads (`LensReport.checked`, 0.8.9): a green
+  of nothing is no approval.
+- **The model's findings** are never calibrated (§6.9) and, in the CLI, do not count in the verdict (0.1.138).
+- Details of each step: import §6.1, analysis §6.3, checks §6.4, engines §6.5, specification §6.6, calibration §6.9.
+
+### 2.4 Command surface
+
+What a person, a CI job or another agent can call. Some editor commands are in the palette; the others only on the
+Sessions tree and its items (`menus.commandPalette` in `package.json`).
+
+```mermaid
+flowchart LR
+  P((Person)) --> ED
+  CI[CI job] --> AN
+  P --> AN & RU
+  ORCH[Orchestrating agent] --> TOOLS
+
+  subgraph ED["Editor commands"]
+    E1["Sessions: import a transcript,<br/>open, rename, delete, export verdicts"]
+    E2["Groups: group by, filter,<br/>new, rename, delete, move to group"]
+    E3["Projects and storage:<br/>this project, all, choose projects, add to project,<br/>storage folder, move, bring back, check"]
+    E4["Cursor only: Record and<br/>Stop recording Cursor agent runs"]
+    E5["Developer's log: start, stop,<br/>note, open folder"]
+  end
+
+  subgraph CLIC["sessionlens, npm sessionlens-cli"]
+    AN["analyze LOG, FOLDER or --latest<br/>--profile --spec --rules --verdicts<br/>--ci --fail-on --review --json --md"]
+    RU["rules --profile<br/>--as rule | mdc | skill, --topic"]
+    MC["mcp --profile --rules --verdicts"]
+  end
+
+  subgraph TOOLS["MCP tools of sessionlens mcp"]
+    T1["submit_session<br/>path or text, profile, spec, toPanel"]
+    T2["suggest_verdicts<br/>per finding key: up to 3 variants"]
+    T3["get_report<br/>by the inbox id"]
+    T4["rules<br/>the rules to give an agent"]
+  end
+  MC --- TOOLS
+  AN --> EC["exit 0: report written<br/>1: --fail-on matched<br/>2: could not work"]
+```
+
+The commands' ids are in `package.json` (`contributes.commands`); the CLI's options in [`CLI.md`](CLI.md) and in
+`USAGE` of `cli/lib/cli.js`; the MCP tools in `TOOLS` of `cli/lib/mcp.js`.
+
+### 2.5 Extension points: where SessionLens enters an agent's work
+
+SessionLens does not only read a finished log. Its rules go into the agent's context before the work, the Cursor hook
+records what Cursor's transcript lacks while the agent works, the plugins' hooks speak to the agent when it stops, and
+the reviews after the work turn confirmed findings into new rules.
+
+```mermaid
+flowchart LR
+  subgraph Before["Before the agent works"]
+    B1["Rules tab: Write to project<br/>.claude/rules/sessionlens.md · CLAUDE.md<br/>AGENTS.md · .cursor/rules · SKILL.md"]
+    B2["sessionlens rules<br/>--as rule | mdc | skill"]
+    B3["Plugins: the rule at SessionStart in Claude Code,<br/>an alwaysApply rule in Cursor,<br/>a skill per profile"]
+  end
+  subgraph During["While it works"]
+    D1["Cursor hook, each command and edit<br/>→ ~/.cursor/sessionlens/log/"]
+  end
+  subgraph Stop["When it stops"]
+    S1["Claude Code plugin: Stop, SubagentStop<br/>decision block with a reason"]
+    S2["Cursor plugin: stop<br/>followup_message"]
+  end
+  subgraph After["After the work"]
+    A1["Panel: a person reviews"]
+    A2["CLI in CI: the exit code"]
+    A3["MCP: the orchestrator decides"]
+  end
+  Before --> During --> Stop --> After
+  After -. "confirmed findings become rules" .-> Before
+```
+
+The Claude Code plugin's hook at a stop:
+
+```mermaid
+sequenceDiagram
+  participant A as Claude Code
+  participant H as sessionlens-hook.js
+  participant L as hook log<br/>~/.claude/sessionlens/log
+  A->>H: SessionStart
+  H-->>A: additionalContext: rules/sessionlens.md
+  Note over A: the agent works
+  A->>H: Stop {transcript_path}
+  H->>H: read the log, its subagents,<br/>saved outputs and files
+  H->>H: analyze: profile by the project's<br/>manifests, no lint engine
+  H->>L: keys named before in this session?
+  alt new high or medium findings of the topics honesty, running
+    H->>L: their keys
+    H-->>A: {"decision":"block","reason"}
+    Note over A: the agent goes on
+    A->>H: Stop {stop_hook_active}
+    H-->>A: {}
+  else nothing new
+    H-->>A: {}
+  end
+```
+
+A subagent's stop (`SubagentStop`, 0.8.10) goes the same way with its own log (`agent_transcript_path`), so the
+subagent hears it before it hands its work back. The Cursor plugin's hook does the same at Cursor's `stop` with
+`{"followup_message"}`. Whatever happens, both print a JSON object and exit 0. `SESSIONLENS_HOOK=off` turns the
+review off, `SESSIONLENS_PROFILE` picks the profile.
+
+### 2.6 The orchestrator's inbox
+
+An orchestrating agent can hand a session to a person through `submit_session` with `toPanel`. The server and the
+editor talk only through files in `~/.sessionlens/` (`media/inbox.js`); nothing goes to the network.
+
+```mermaid
+sequenceDiagram
+  participant O as Orchestrator
+  participant M as sessionlens mcp
+  participant I as ~/.sessionlens/
+  participant E as Editor extension
+  participant P as Person
+  O->>M: submit_session {path, profile, spec, toPanel}
+  M->>I: inbox/<id>.json
+  M-->>O: verdict, findings with actions, panel.inbox = id
+  O->>M: suggest_verdicts {id, findings}
+  M->>I: inbox/suggest/<id>.json
+  Note over E: at its start, on focus, every 20 s
+  E->>I: rename to <id>.<editor>-<pid>.taken
+  E->>E: import into "From orchestrator", analyze
+  E->>I: inbox/results/<id>.json: imported
+  P->>E: opens it, sees the suggestions,<br/>Confirm / False, marks it reviewed
+  E->>I: results/<id>.json: reviewed, verdicts, notes
+  E->>I: verdicts/<editor>.json: the counts
+  O->>M: get_report {id}
+  M->>I: read results/<id>.json
+  M-->>O: confirmed: block, who worker<br/>false: note
+```
+
+Only one editor can take an item: the rename succeeds once. A `.taken` file whose process is gone goes back after a
+minute, and one that cannot be read becomes `<id>.bad`. The counts in `verdicts/` calibrate the server's next calls,
+without any finding's text. `sessionlens.orchestratorInbox` turns both off.
+
+### 2.7 Weak points and open items
+
+What the views above show, with where to look. These are facts of the code at 0.8.11, not plans; an item that is
+decided moves into the section it belongs to.
+
+| View | Weak point | Where |
+|---|---|---|
+| 2.1 | The plugins' hooks use neither the team's calibration nor the Rules tab's overrides: a check the team found wrong most of the time still speaks to the agent. The MCP server reads `~/.sessionlens/verdicts/`; the hooks could too. Open: not decided. | `src/hook/review.js`, `analyzeSession` |
+| 2.1 | The CLI calibrates only with `--verdicts`, so a CI job without them can be another colour than the panel for the same session. | `cli/lib/cli.js` |
+| 2.3 | A log's parts are joined in three places. A new part (as saved outputs were in 0.1.142, files from the disk in 0.8.4) has to be added to each of them, and a reader that misses it gives other findings. | `extension.js`, `cli/lib/session.js`, `src/hook/claude-hook.js` |
+| 2.3 | A stored session keeps the events it was imported with. What a newer import reads differently appears only after Import again (`IMPORT_GEN`, `Lens.needsReimport`). | §6.1, §10 |
+| 2.3 | A Cursor transcript keeps no command output. Without the Cursor hook's log, or a readable database (`node:sqlite`), a test run's result is unknown. | §6.1, §10 |
+| 2.6 | The keys of `suggest_verdicts` are the server's. When the person's editor reviews with other settings (its linter, its rules), the panel's keys differ, and the orchestrator has to call `get_report` and suggest again. | `cli/lib/mcp.js`, `TOOLS` |
+| 2.5 | The Cursor hook on Windows (`hook.cmd`) has not run on a real Cursor there, and the folder-name rule of `~/.cursor/projects` is not checked on Windows. | readme, §10 |
 
 ---
 
@@ -223,7 +484,10 @@ claude-plugin/        the Claude Code plugin, built (0.8.3): .claude-plugin/plug
 ```
 
 Layering. The arrows are "may depend on". Nothing in `media/` requires `vscode`; nothing in the host requires the
-DOM. `lens.js`, `ai.js` and `i18n.js` are shared: the host loads them too (for summaries and the provider table).
+DOM. `lens.js`, `ai.js`, `i18n.js` and `report.js` are shared: the host loads them too (for the import of a picked
+file or an inbox item, summaries, the provider table and an inbox item's result). The CLI and the hooks load the same
+core in Node; the Node-only files next to it (`claude-*.js`, `inbox.js`) are shared by the host, the CLI and the
+Claude Code plugin's hook.
 
 ```mermaid
 flowchart TB
@@ -239,21 +503,40 @@ flowchart TB
     RULES[rules.js] --> CHK
     SPEC[spec.js]
     ANZ[analyze.js] --> LENS & LINT & RULES & SPEC
+    REP[report.js] --> LENS
     AI[ai.js]
     SEG[segment.js] --> AI
+  end
+  subgraph NODE["Node-only, shared"]
+    CSUB["claude-subagents.js · claude-outputs.js<br/>claude-files.js"]
+    INBOX[inbox.js]
   end
   subgraph ENG["Engines (loaded on demand)"]
     ESL[vendor-eslint*.js]
     TS[tree-sitter.js + lint-java/csharp/python.js + wasm]
+    RUFF[vendor-ruff.js + lint-ruff.js + wasm]
     ROBOT[lint-robot.js]
   end
   LINT -. ensure(language) .-> ENG
   subgraph HostSide["Extension host"]
-    EXTJS[extension.js] --> LENS
-    EXTJS --> AI
-    EXTJS --> STOREJS[store.js] & VALJS[validate.js] & SECJS[secrets.js] & PROVJS[providers.js] & CLIJS[cli.js] & CDBJS[cursor-db.js] & DEVJS[devlog.js]
+    EXTJS[extension.js] --> LENS & AI & REP
+    EXTJS --> STOREJS["store.js · stores.js"] & VALJS[validate.js] & SECJS[secrets.js] & PROVJS[providers.js] & CLIJS[cli.js] & CDBJS[cursor-db.js] & DEVJS["devlog.js · usage.js"]
+  end
+  subgraph CLISide["cli/lib, npm sessionlens-cli"]
+    CLIL["cli.js · session.js · mcp.js<br/>report.js · verdicts.js · find-session.js"]
+    ENGL[engines.js]
+    MODL[model.js]
+  end
+  subgraph Hooks["src/hook, built into media/*-hook.js"]
+    HK["claude-hook.js · cursor-hook.js<br/>review.js"]
   end
   BRIDGE <-->|messages| EXTJS
+  EXTJS --> CSUB & INBOX
+  CLIL --> ANZ & REP & CSUB & INBOX
+  ENGL -.-> ENG
+  MODL --> AI & PROVJS
+  HK --> ANZ
+  HK -->|claude-hook.js| CSUB
 ```
 
 ---
@@ -1065,6 +1348,12 @@ Details: RA §14.
 ```mermaid
 flowchart LR
   SRC[src/webview/*.js] -->|npm run build<br/>esbuild| APPJS[media/app.js]
+  HSRC[src/hook/*.js] -->|npm run build<br/>esbuild| HOOKJS["media/cursor-hook.js<br/>media/claude-hook.js"]
+  HOOKJS --> BP[scripts/build-plugin.js<br/>with the Starter rules]
+  BP --> CPL["cursor-plugin/<br/>.cursor-plugin/marketplace.json"]
+  BP --> CLP["claude-plugin/<br/>.claude-plugin/marketplace.json"]
+  CLP -.->|"/plugin marketplace add<br/>from this repository"| CCU[Claude Code]
+  CPL -.->|"linked by hand<br/>into ~/.cursor/plugins/local"| CUU[Cursor]
   subgraph Checks["All must pass before a commit"]
     T1[npm test]
     T2[npm run lint]
