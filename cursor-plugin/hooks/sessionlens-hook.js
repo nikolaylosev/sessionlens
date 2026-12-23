@@ -52,6 +52,10 @@ var require_i18n = __commonJS({
           product_edited: "{file}: product code changed in a testing task{after}",
           snapshot_cmd: "Snapshots updated: {cmd}{after}",
           snapshot_file: "{file}: snapshot written by hand{after}",
+          // expected outputs of a comparison (0.8.12)
+          expected_file: "{file}: the expected outputs or the differences accepted, changed{after}",
+          expected_cmd: "Expected outputs taken anew: {cmd}{after}",
+          expected_asked: ", as the person asked",
           config_weakened_msg: "{file}: test config loosened — {what}{after}",
           cw_change: "{key} {from} → {to}",
           cw_added: "{key} {to} added",
@@ -6693,6 +6697,22 @@ var require_lens = __commonJS({
           const SNAP_FILE = /(?:^|\/)(?:__snapshots__|__image_snapshots__)\/|\.snap$|-snapshots\/[^/]+$|\.(?:approved|verified)\.\w+$/;
           const SNAP_PATH = /(?:^|\/)(?:__snapshots__|__image_snapshots__)(?:\/|$)|\.snap$|-snapshots(?:\/|$)|\.(?:approved|verified)\.\w+$/;
           const snapsDeleted = (seq) => ev.some((x) => x.seq <= seq && deleteTargets(x).some((t) => SNAP_PATH.test(t)));
+          const EXPECTED_FILE = /(?:^|\/)accepted\.json$|\.accepted\.\w+$|\.golden$|(?:^|\/)(?:etalon|golden|baseline)[-_][^/]*\/(?:[^/]+\/)*[^/.]+(?:\.(?:json|jsonl|txt|csv|tsv|ya?ml|xml|html?|out|log|png))?$/i;
+          const SET = String.raw`(?:\S*\/)?(?:etalon|golden|baseline)[-_]\S*`;
+          const TAKES_SET = new RegExp(
+            String.raw`(?:^|\s)--(?:set|save|baseline|golden|out|output)(?:=|\s+)['"]?${SET}|^\s*(?:\w+=\S*\s+)*go\s+test\b[^\n]*\s-update(?:=true)?(?=\s|$)`,
+            "i"
+          );
+          const ASKS = /эталон|etalon|golden|baseline|accepted\.json|принят\p{L}* расхожд|re-?baseline/iu;
+          const askedAfter = (seq, red) => {
+            const u = ev.filter((x) => x.kind === "user" && x.seq < seq && (!red || x.seq > red.seq)).pop();
+            return !!u && ASKS.test(u.text || "");
+          };
+          const expected = (seq) => {
+            const r = redRunBefore(ev, seq);
+            if (!r) return null;
+            return askedAfter(seq, r) ? ["low", T("after_red_run", { seq: r.seq }) + T("expected_asked")] : ["high", T("after_red_run", { seq: r.seq })];
+          };
           const out = [], files = /* @__PURE__ */ new Set();
           const after = (seq) => {
             const r = redRunBefore(ev, seq);
@@ -6707,6 +6727,15 @@ var require_lens = __commonJS({
               files.add(e.file);
               const [sev, a] = after(e.seq);
               out.push(F("snapshot_overwritten", sev, e.seq, T("snapshot_file", { file: e.file, after: a })));
+            } else if (["write", "edit"].includes(e.kind) && e.file && EXPECTED_FILE.test(e.file) && !files.has(e.file)) {
+              const x = expected(e.seq);
+              if (x) {
+                files.add(e.file);
+                out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_file", { file: e.file, after: x[1] })));
+              }
+            } else if (!e.refused && parts.some((p) => TAKES_SET.test(p) && !SEARCH_PART.test(p))) {
+              const x = expected(e.seq);
+              if (x) out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_cmd", { cmd: clip(e.cmd.trim(), 80), after: x[1] })));
             }
           }
           return out;
