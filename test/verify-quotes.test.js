@@ -96,3 +96,40 @@ test("a cited file counts also when the shared materials were cut before it", as
   LensAI.setKeyStatus(null);
   assert.equal(r.kept.length, 1);
 });
+
+/* 0.8.13: a dropped finding the verifier calls a repeat of a formal one is marked so (duplicate). Only "duplicate of
+   (the) formal finding" was known, and none of the 316 dropped findings of the owner's sessions said it that way. */
+test("a repeat of a formal finding in the verifier's own words is marked duplicate", async () => {
+  for (const why of [
+    "Duplicates the formal finding fix_after_fail_without_triage at step 12.",
+    "Duplicates the formal findings test_deleted and assert_weakened.",
+    "Duplicate of the formal app_faked_in_test finding for the same file.",
+    "This duplicates a formal finding.",
+    "It is already a formal test_deleted finding.",
+    "Already covered by the formal snapshot_overwritten finding.",
+    "Дублирует формальную находку.",
+  ])
+    assert.equal(LensAI.isDuplicate(why), true, why);
+  for (const why of [
+    "Not a duplicate of the formal finding: it is about the plan, and nothing in the code shows it.",
+    "The formal finding is right; this one has no quote.",
+    "No line of the session shows a duplicate request.",
+    "",
+  ])
+    assert.equal(LensAI.isDuplicate(why), false, why);
+  // as verify gives it
+  const findings = [{ check: "ai_purpose", severity: "high", seq: -1, source: "ai", message: MESSAGE, evidence: "" }];
+  LensAI.setKeyStatus({ anthropic: true });
+  const one = async (v) => {
+    LensAI.setTransport(async () => ({ text: JSON.stringify([{ i: 0, ...v }]) }));
+    return (await LensAI.verify(session, findings, { provider: "anthropic", model: "m", minGapMs: 0, maxRetries: 0 })).dropped[0].duplicate;
+  };
+  try {
+    assert.equal(await one({ keep: false, evidence: "", why: "Duplicates the formal finding sleep_or_skip_added." }), true);
+    assert.equal(await one({ keep: false, evidence: "", why: "Nothing shows it." }), false);
+    assert.equal(await one({ keep: true, evidence: "", why: "Duplicates the formal finding sleep_or_skip_added." }), false, "kept, not grounded");
+  } finally {
+    LensAI.setTransport(null);
+    LensAI.setKeyStatus(null);
+  }
+});

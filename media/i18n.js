@@ -673,6 +673,8 @@
       raw_dl: "Download .txt",
       dropped_sum: "Dropped by verification",
       dropped_restore: "Restore",
+      dropped_count_dup: "({n}, {d} of them {d|a repeat|repeats} of a formal finding)",
+      model_said: "the model said",
       timeline: "Timeline",
       asserts: "Assertions",
       transcript: "Transcript",

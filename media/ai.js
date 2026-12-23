@@ -1116,6 +1116,13 @@ in full. Update that skill with the rules above instead of writing a new one:
     return -1;
   }
 
+  /* The verifier's reason says the finding repeats a formal one (0.8.13). Until then only "duplicate of (the) formal
+     finding" was known, and none of the 316 dropped findings of the owner's sessions said it so: they say "Duplicates
+     the formal finding", "duplicate of the formal test_deleted finding", "already a formal … finding", "already covered
+     by the formal … finding". Not "not a duplicate of the formal …". */
+  const DUPLICATE = /(?<!\bnot\s(?:an?\s)?)\b(?:duplicat\w*|already(?:\s+covered\s+by)?)\s+(?:of\s+)?(?:the\s+|an?\s+)?formal\b|дубл/i;
+  const isDuplicate = (/** @type {any} */ why) => DUPLICATE.test(String(why || ""));
+
   /* Second pass: keep only findings the model can back with a line that really exists in the materials. */
   async function verify(session, findings, settings, fetchImpl) {
     if (!findings.length) return { kept: [], dropped: [], raw: "" };
@@ -1175,7 +1182,7 @@ in full. Update that skill with the rules above instead of writing a new one:
       }
       // a kept-but-ungrounded finding is dropped for that reason, not for the model's own rationale
       // "duplicate of a formal finding" is the verifier working as intended, not a defect worth reading
-      const dup = !v.keep && /duplicate of (?:the )?formal finding|дубл/i.test(String(v.why || ""));
+      const dup = !v.keep && isDuplicate(v.why);
       dropped.push({ ...f, why: v.keep ? T("not_grounded") : v.why || T("not_proven"), model_why: v.why || "", duplicate: dup, verifier });
     });
     return { kept, dropped, raw: rawV };
@@ -1306,6 +1313,7 @@ in full. Update that skill with the rules above instead of writing a new one:
   return {
     maskSecrets,
     quoteStep,
+    isDuplicate,
     keyless,
     used,
     modelLabel,
