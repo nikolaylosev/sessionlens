@@ -804,7 +804,8 @@ If you find nothing, reply exactly: []`;
               cliPath: (settings.cliPaths || {})[settings.provider] || (settings.provider === "claudecli" ? settings.cliPath : "") || "",
             },
             args,
-            { user: maskSecrets(args.user) },
+            // what a reader does not see, written out (0.8.13, Lens.visible)
+            { user: Ls().visible(maskSecrets(args.user)) },
           );
           // an injected fetchImpl (tests) always wins; otherwise an HTTP provider goes through the host, never from here
           if (!p.cli && !fetchImpl) {
@@ -1065,9 +1066,11 @@ in full. Update that skill with the rules above instead of writing a new one:
       .toLowerCase();
 
   // a text as a quote is compared: without its markup (a quote from a document or a comment often leaves it out)
+  // the session's text as the model read it: a character it cannot see written out (Lens.visible, 0.8.13)
   const plain = (s) =>
     norm(
-      String(s || "")
+      Ls()
+        .visible(s || "")
         .replace(/[`*_"'«»“”‘’]/g, "")
         .replace(/(^|\s)(?:\/\/|#+|\/\*+|\*\/|\|)(?=\s|$)/g, " "),
     );

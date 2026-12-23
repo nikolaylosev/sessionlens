@@ -2,6 +2,14 @@
 
 ## 0.8.13
 
+### Added
+- **Characters no one sees are written out.** A control character, a C1 one such as U+0080, a zero-width space, a
+  soft hyphen, a byte order mark or a bidirectional mark is shown as `⟨U+0080⟩`, marked, in a finding's quote and code,
+  in a suggestion's quote and in the steps' commands and messages. The models get the session the same way, and a quote
+  they give of such a line is checked against it. In one session the model's review called a branch unreachable because
+  it read `== ""` where the code had `== "\u0080"`. A no-break space and an emoji's variation selector are left as they
+  are.
+
 ### Fixed
 - **A suggested verdict's quote on another step is named so.** A variant whose quote was not on the step it named was
   marked "the quote is not in the session", even when the quote was on another step. It now says where it is: "the quote

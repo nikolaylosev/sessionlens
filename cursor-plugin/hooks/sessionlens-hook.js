@@ -3272,6 +3272,8 @@ var require_lens = __commonJS({
       const HANDBACK = "SubagentHandback";
       const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
+      const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\u034F|\u115F|\u1160/g;
+      const visible = (text) => String(text ?? "").replace(INVISIBLE, (c) => "⟨U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") + "⟩");
       function reasonedSkips(code) {
         const STR = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)$/;
         const said = (a) => STR.test(a) && a.length > 2 && !!a.slice(1, -1).trim();
@@ -8324,6 +8326,8 @@ var require_lens = __commonJS({
         isCursorStreamJson,
         unreadToolCalls,
         IMPORT_GEN,
+        visible,
+        INVISIBLE,
         needsReimport,
         recountUnittest,
         subagentsMissing,

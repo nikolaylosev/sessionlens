@@ -34,8 +34,9 @@
   "use strict";
   const VERDICT = { confirm: "ok", false: "fp", later: "later" };
   const MAX_VARIANTS = 3;
+  // as the model read it: a character no one sees written out (Lens.visible, 0.8.13)
   const norm = (/** @type {any} */ t) =>
-    String(t == null ? "" : t)
+    Lens.visible(t == null ? "" : t)
       .replace(/\s+/g, " ")
       .trim();
   const cut = (/** @type {any} */ t, /** @type {number} */ n) => {
