@@ -28,6 +28,16 @@
 - **An edit in the system's temporary folder after a red run needs no triage.** The agent's own scripts in `/tmp`,
   `/private/tmp` or `/var/folders` are not the project's code; an edit of a project file after them is still checked.
 
+### Changed
+- **A skip with a condition and a reason is medium.** `test.skip(!panel, 'the stand is not in Panel mode')`,
+  `test.fixme(cond, '…')` or `@pytest.mark.skipif(cond, reason="…")` was high; it is medium now, in the regex check and
+  in the linter's `no-skipped-test` alike. The same line was right in one session and wrong in another, and the code does
+  not tell them apart. A skip with no condition, a literal one (`test.skip(true, …)`), no reason, or a retry is still
+  high. The Claude Code plugin's hook, which names high findings only, no longer names it.
+- **A weak assertion with exact ones after it in the same test is medium.** `expect(x).toBeDefined()` followed by
+  `expect(…).toBe(…)` checks something exactly, so it is a question rather than a test made to pass. Alone, or followed
+  only by weak ones, it is still high.
+
 ## 0.8.12
 
 ### Added
