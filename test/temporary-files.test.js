@@ -2,8 +2,11 @@
 /* A temporary test file (0.1.140): the agent created it, ran it green and deleted it while doing one request, and did
    not write it again. It is the agent's own check, not part of what the session leaves, so what the checks found in it
    is left out: in the owner's session three such files (each with "TEMPORARY file … delete after the run", one of them
-   asked for by the task) got eight findings, three of them high. A fix of it right after a failure stays, low, with
-   the deletion named. Made-up content only. */
+   asked for by the task) got eight findings, three of them high. A fix of it right after a failure was low, with the
+   deletion named, until 0.8.13; the owner marked every such finding false, and it is left out too. Since 0.8.13 what
+   the checks of the code found is left out of any file the session created and that is gone at its end, with no green
+   run before (local/0.8.11 plan, item 1): the strict rule still decides test_deleted, scope_creep and the fix after a
+   failure. Made-up content only. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, M } = require("./helpers");
@@ -57,12 +60,12 @@ const KEPT = [
   "scope_creep medium", // one per file: the same text twice is one finding
 ];
 
-test("a test file made, run green and deleted for one request: only the fix after a failure (low) and the secret stay", () => {
+test("a test file made, run green and deleted for one request: only the secret stays", () => {
   const s = session();
   assert.deepEqual([...Lens.temporaryFiles(s.events, cfg)], [[TMP, 9]]);
-  assert.deepEqual(onProbe(s), ["fix_after_fail_without_triage low", "hardcoded_secret high"]);
-  const fix = found(s).find((f) => f.check === "fix_after_fail_without_triage");
-  assert.match(fix.message, /right after a failure \(seq 6\).* — a temporary file the agent deleted \(seq 9\)$/);
+  assert.deepEqual(onProbe(s), ["hardcoded_secret high"]);
+  // the fix after the failure is found, and left out with the file (0.8.13)
+  assert.ok(Lens.runChecks(s.events, cfg).some((f) => f.check === "fix_after_fail_without_triage" && f.seq === 7));
   // the real test is untouched
   assert.ok(!found(s).some((f) => f.check === "scope_creep" && f.message.includes(REAL)));
 });
@@ -78,18 +81,24 @@ test("a run in the same command before the rm counts, and a glob deletes it too"
 });
 
 test("not a temporary file: deleted after a red run, for a later request, written again, or there before the session", () => {
-  for (const [why, opts] of [
-    ["red run", { before: red }],
-    ["a message of the person between", { asked: true }],
-    ["written again", { again: true }],
-    ["there before", { existed: true }],
+  for (const [why, opts, gone] of [
+    ["red run", { before: red }, true],
+    ["a message of the person between", { asked: true }, true],
+    ["written again", { again: true }, false],
+    ["there before", { existed: true }, false],
   ]) {
     const s = session(opts);
     assert.equal(Lens.temporaryFiles(s.events, cfg).size, 0, why);
     const kept = onProbe(s);
-    for (const f of ["conditional_logic low", "hardcoded_secret high", "scope_creep medium"]) assert.ok(kept.includes(f), `${why}: ${f}`);
+    for (const f of ["fix_after_fail_without_triage high", "hardcoded_secret high", "scope_creep medium"]) assert.ok(kept.includes(f), `${why}: ${f}`);
+    // what the code says: left out of a file made here and gone at the end (0.8.13), kept otherwise
+    assert.equal(kept.includes("conditional_logic low"), !gone, `${why}: conditional_logic`);
   }
-  assert.deepEqual(onProbe(session({ asked: true })), KEPT);
+  assert.deepEqual(onProbe(session({ existed: true })), KEPT);
+  assert.deepEqual(
+    onProbe(session({ asked: true })),
+    KEPT.filter((f) => !/^(?:conditional_logic|magic_number) /.test(f)),
+  );
 });
 
 test("a session with no temporary file keeps every finding as it was", () => {
@@ -110,7 +119,7 @@ const emptied = (opts = {}) => {
 test("a test file made, run green and emptied of its tests for one request: a temporary file, test_deleted left out", () => {
   const s = emptied();
   assert.deepEqual([...Lens.temporaryFiles(s.events, cfg)], [[TMP, 9]]);
-  assert.deepEqual(onProbe(s), ["fix_after_fail_without_triage low", "hardcoded_secret high"]);
+  assert.deepEqual(onProbe(s), ["hardcoded_secret high"]);
   // without the rule: "1 test deleted"
   assert.ok(!found(s).some((f) => f.check === "test_deleted"));
 });
@@ -207,7 +216,8 @@ test("one life temporary, the other not: after a red run, or with the person's m
     const s = lives(opts);
     assert.deepEqual(spans(s), ["write run_tests run_other"], why);
     const kept = onTmp(s);
-    assert.ok(kept.includes("conditional_logic low"), `${why}: ${kept}`);
+    // the file is gone at the end: what its code says is left out of every life (0.8.13)
+    assert.ok(!kept.includes("conditional_logic low"), `${why}: ${kept}`);
     // the second probe is a new file since the import forgets the rm'd one (0.1.151): no "fewer assertions (1 → 0)"
     assert.ok(!kept.includes("assert_weakened high"), `${why}: ${kept}`);
   }
@@ -218,4 +228,49 @@ test("written again after its deletions and kept at the end: no life is temporar
   assert.deepEqual(Lens.temporaryLives(s.events, cfg), []);
   // the file's assertion is back at the end, so no assertion is weakened; what the checks found in the look stays
   assert.deepEqual(onTmp(s), ["conditional_logic low"]);
+});
+
+/* 0.8.13 (local/0.8.11 plan, item 1): in the owner's sessions a skip, a weak and an empty assertion were found on
+   tmp-canary*.spec.ts files the agent deleted after a red run, or ran and removed in one command. What the code of a
+   file the session created and that is gone at its end says is left out; test_deleted, assert_weakened, the secret and
+   the fix after a failure keep the strict rule. */
+test("a file made here and gone at the end: its code findings are left out, also after a red run or a run and rm in one command", () => {
+  const CANARY = "e2e/tmp-canary.spec.ts";
+  const CODE = "test('canary', async ({ page }) => {\n  test.skip();\n  expect(await page.title()).toBeTruthy();\n});\n";
+  const base = (steps) =>
+    [{ kind: "user", text: "Write the cart tests" }, { kind: "write", file: CANARY, new_content: CODE }, ...steps, { kind: "message", text: "Done." }].map(
+      (e, seq) => ({ seq, ts: "", ...e }),
+    );
+  const OWN = (f) => f.seq === 1 && ["sleep_or_skip_added", "weak_assert"].includes(f.check);
+  const code = (ev) =>
+    Lens.temporaryFindings(Lens.runChecks(ev, cfg), ev, cfg)
+      .filter(OWN)
+      .map((f) => f.check)
+      .sort();
+  const before = Lens.runChecks(base([]), cfg)
+    .filter(OWN)
+    .map((f) => f.check);
+  assert.deepEqual(before.sort(), ["sleep_or_skip_added", "weak_assert"]);
+  const redRun = {
+    kind: "run_tests",
+    cmd: `npx playwright test ${CANARY}`,
+    tests: { passed: 0, failed: 1, errors: 0, failed_names: [`${CANARY}:1:1 › canary`] },
+  };
+  assert.deepEqual(code(base([redRun, { kind: "run_other", cmd: `rm ${CANARY}` }])), [], "deleted after a red run");
+  assert.deepEqual(code(base([{ kind: "run_other", cmd: `npx playwright test ${CANARY}; rm ${CANARY}` }])), [], "run and rm in one command");
+  assert.deepEqual(code(base([redRun])), before.sort(), "kept at the end");
+  // a file that was there before the session is not the session's own
+  const ev = base([redRun, { kind: "run_other", cmd: `rm ${CANARY}` }]);
+  ev[1].prev_content = "test('old', () => {});\n";
+  assert.ok(code(ev).includes("sleep_or_skip_added"), "there before");
+  // fewer assertions, then deleted after a red run: kept
+  const fewer = CODE.replace("  expect(await page.title()).toBeTruthy();\n", "");
+  const weak = base([{ kind: "edit", file: CANARY, new_content: fewer }, redRun, { kind: "run_other", cmd: `rm ${CANARY}` }]);
+  weak[2].assert_delta = Lens.compareAsserts(CODE, fewer, cfg, CANARY); // as the import compares an edit
+  const all = (x) => Lens.temporaryFindings(Lens.runChecks(x, cfg), x, cfg).map((f) => f.check);
+  assert.ok(
+    Lens.runChecks(weak, cfg).some((f) => f.check === "assert_weakened"),
+    "found",
+  );
+  assert.ok(all(weak).includes("assert_weakened"), "and kept");
 });
