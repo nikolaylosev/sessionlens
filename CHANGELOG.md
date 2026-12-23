@@ -9,6 +9,17 @@
   quote from the final code is looked for in the pieces of a file the agent only edited, and in its text read at the
   end, too. "The quote is not in the session" stays only for a quote the session does not have. Suggestions stored
   before are checked anew when the session is opened.
+- **Fewer false findings in four checks.** In the owner's sessions each of these was marked false every time:
+  - `magic_number` no longer counts a number inside a regular expression (`getByText(/… 19% …/)`), an amount in cents
+    that the comment above gives with two decimals (`2761` under `// € 27.61`), the value of a named option
+    (`getByRole('heading', { level: 3 })`, `retries=3`), or `300` as the end of the success codes. A field of an
+    expected object, a time option such as `timeout`, and a number passed by position still count.
+  - `hardcoded_base_url` leaves out the second argument of `new URL(location, 'https://x')`: a base to parse a relative
+    address, not a server.
+  - `empty_result_unverified` counts an empty literal only when it is the whole expected value, not a list inside a
+    tuple (`assertEqual(([], [], [(case, "…")]), …)`).
+  - Ruff's PT018 ("split `assert a and b`") is reported in test files only, as `print()` is: on a one-off script it is
+    no test's assertion.
 
 ## 0.8.12
 

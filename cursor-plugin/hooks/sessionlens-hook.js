@@ -6947,7 +6947,9 @@ var require_lens = __commonJS({
             [
               String.raw`\blen\((?:[^()]|\([^()]*\))*\)\s*==\s*0\b`,
               // Python
-              String.raw`(?:==|assertEqual\([^,]+,)\s*(?:\[\s*\]|\{\s*\}|\(\s*\))`,
+              String.raw`==\s*(?:\[\s*\]|\{\s*\}|\(\s*\))`,
+              // the empty literal as the whole second argument: not an element of a tuple, ([], [], [(…)]) (0.8.13)
+              String.raw`assertEqual\(\s*(?:[^,()\[\]{}]|\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])+,\s*(?:\[\s*\]|\{\s*\}|\(\s*\))\s*[,)]`,
               String.raw`assertEqual\(\s*len\([^)]*\)\s*,\s*0\s*\)`,
               String.raw`\.toHaveLength\(\s*0\s*\)`,
               // JS
@@ -7064,7 +7066,18 @@ var require_lens = __commonJS({
           }
           return out;
         },
+        /* the second argument of new URL(…, 'https://x') is no server's address (0.8.13): a stand-in base, to parse a
+           relative Location header; in the owner's sessions both such findings were on it, marked false */
         hardcoded_base_url(ev) {
+          const urlBase = (line, at) => {
+            const before = line.slice(0, at);
+            const open = before.search(/\bnew\s+URL\s*\((?![\s\S]*\bnew\s+URL\s*\()/);
+            if (open < 0 || !/,\s*["'`]$/.test(before)) return false;
+            let depth = 0;
+            for (const c of before.slice(before.indexOf("(", open)).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'))
+              depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+            return depth === 1;
+          };
           const SKIP = /^(?:localhost|www|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|(?:[\w-]+\.)*(?:example\.(?:com|org|net)|test|invalid|local|localhost)|(?:www\.)?(?:w3\.org|json-schema\.org|swagger\.io|openapis\.org|github\.com|githubusercontent\.com|npmjs\.com|mozilla\.org|wikipedia\.org|apache\.org|postman\.com|getpostman\.com|schemas\.microsoft\.com))$/i;
           const out = [], seen = /* @__PURE__ */ new Set();
           for (const e of ev) {
@@ -7073,7 +7086,7 @@ var require_lens = __commonJS({
               if (/^\s*(?:#|\/\/|\*)|\$schema|xmlns|href\s*=|@see/.test(line)) continue;
               for (const m of line.matchAll(/https?:\/\/((?:[A-Za-z0-9-]|\\{0,2}\.)+|\[[0-9a-f:]+\])(?::\d+)?/gi)) {
                 const host = m[1].replace(/\\/g, "");
-                if (SKIP.test(host)) continue;
+                if (SKIP.test(host) || urlBase(line, m.index)) continue;
                 const k = `${e.file || ""}|${host}`;
                 if (seen.has(k)) continue;
                 seen.add(k);
@@ -7307,10 +7320,36 @@ var require_lens = __commonJS({
            and explains none. Digits inside a string are no number: in the owner's sessions 279 of 738 findings were such
            (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal. */
         magic_number(ev, cfg) {
-          const out = [], OK = /* @__PURE__ */ new Set([0, 1, 2, 100, 200, 201, 204, 301, 302, 400, 401, 403, 404, 405, 409, 422, 423, 429, 500, 502, 503]);
+          const out = [], OK = /* @__PURE__ */ new Set([0, 1, 2, 100, 200, 201, 204, 300, 301, 302, 400, 401, 403, 404, 405, 409, 422, 423, 429, 500, 502, 503]);
           const STRING = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+          const REGEX = /(^|[(,=:[!&|?{};]\s*)\/(?![*/\s])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[dgimsuvy]*/g;
+          const codeOfLine = (ln) => ln.replace(STRING, '""').replace(REGEX, '$1""');
+          const TIME_KEY = /time|delay|wait|sleep|interval|duration|ms$/i;
+          const MATCHER = /^(?:to[A-Z]\w*|assert\w*|expect\w*|equals?|deepEqual|eql|eq|should\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+          const callOf2 = (t, at) => {
+            let depth = 0;
+            for (let i = at - 1; i >= 0; i--) {
+              const c = t[i];
+              if (c === ")" || c === "]" || c === "}") depth++;
+              else if (c === "[" || c === "{") depth = Math.max(0, depth - 1);
+              else if (c === "(") {
+                if (depth) depth--;
+                else return (t.slice(0, i).match(/([\w$]+)\s*$/) || [])[1] || "";
+              }
+            }
+            return "";
+          };
+          const optionValue = (t, at) => {
+            const before = t.slice(0, at);
+            const js = before.match(/[{,]\s*([A-Za-z_$][\w$]*)\s*:\s*$/), py = before.match(/[(,]\s*([A-Za-z_]\w*)\s*=\s*$/);
+            const m = js || py;
+            if (!m || TIME_KEY.test(m[1])) return false;
+            const fn = callOf2(t, at);
+            return !!fn && !MATCHER.test(fn);
+          };
           const commented = (ln) => /\/\/|\/\*|(?:^|\s)#|^\s*\*/.test(ln.replace(STRING, '""'));
-          const names = (text, num2) => [num2, "±" + num2.replace(/^-/, "")].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
+          const cents = (num2) => /^-?\d{3,}$/.test(num2) ? [num2.slice(0, -2) + "." + num2.slice(-2)] : [];
+          const names = (text, num2) => [num2, "±" + num2.replace(/^-/, ""), ...cents(num2)].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
           for (const e of ev) {
             if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
             const blanked = linesOf(e), raw = String(e.new_content).split("\n");
@@ -7328,9 +7367,10 @@ var require_lens = __commonJS({
               };
               lines.forEach((ln, i) => {
                 if (!isAssert(ln)) return;
-                for (const m of ln.replace(STRING, '""').matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)(?![\w.])/g)) {
+                const code = codeOfLine(ln);
+                for (const m of code.matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)(?![\w.])/g)) {
                   const n = +m[1];
-                  if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1])) continue;
+                  if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1]) || optionValue(code, m.index)) continue;
                   nums.add(m[1]);
                 }
               });
@@ -9118,7 +9158,7 @@ var require_lint = __commonJS({
         "php/swallowed-exception": ["swallowed_exception", "high"],
         "php/assert-args-reversed": ["assert_args_reversed", "medium"]
       };
-      const OUTPUT_RULES = /* @__PURE__ */ new Set(["ruff/T201", "ruff/T203"]);
+      const OUTPUT_RULES = /* @__PURE__ */ new Set(["ruff/T201", "ruff/T203", "ruff/PT018"]);
       const PY_TEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
       const PYTHON_RULE_MAP = {
         "python/no-assertion-after-action": ["no_assertion_after_action", "high"],

@@ -218,3 +218,17 @@ test("print() and pprint(): debug_leftover in a test file only; breakpoint() any
   for (const file of ["tests/test_orders.py", "qa/logic/tests/orders_test.py", "tests/conftest.py", "test_cart.py"])
     assert.deepEqual(rules(file), ["ruff/T100", "ruff/T201", "ruff/T203"], file);
 });
+
+/* 0.8.13 (local/0.8.11 plan, item 11): PT018, "split assert a and b", is a pytest rule: in a test file only, as print().
+   In the owner's 68 sessions all 5 such findings were on a one-off script in a temporary folder, marked false. */
+test("PT018: assertion_roulette in a test file only", async () => {
+  await loadEngines();
+  const cfg = Lens.profile("qa-python");
+  const CODE = "def check(rows):\n    assert rows and rows[0] == 'ok'\n\n\ncheck(['ok'])\n";
+  const pt = (file) =>
+    LensLint.run({ events: [{ seq: 1, kind: "write", file, new_content: CODE }] }, cfg, {})
+      .findings.filter((f) => f.rule === "ruff/PT018")
+      .map((f) => f.check);
+  for (const file of ["/private/tmp/probe/check.py", "qa/kirby/logic/compare.py", "tests/helpers.py"]) assert.deepEqual(pt(file), [], file);
+  for (const file of ["tests/test_rows.py", "tests/rows_test.py", "tests/conftest.py"]) assert.deepEqual(pt(file), ["assertion_roulette"], file);
+});

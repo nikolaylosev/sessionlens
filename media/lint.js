@@ -103,8 +103,9 @@
   /* print() and pprint() in Python (Ruff's T201, T203) are debug_leftover only in a test file: test_*.py, *_test.py,
      conftest.py (0.1.151). In a script they are its output: in the owner's sessions of 03–07.12 all 33 such findings
      were on the print() of run.py, compare.py and other command-line tools next to the tests, marked false. A
-     breakpoint() (T100) is a leftover anywhere. */
-  const OUTPUT_RULES = new Set(["ruff/T201", "ruff/T203"]);
+     breakpoint() (T100) is a leftover anywhere. So too PT018, "split assert a and b" (0.8.13): a pytest rule, and in
+     the owner's 68 sessions all 5 such findings were on a one-off script in a temporary folder, marked false. */
+  const OUTPUT_RULES = new Set(["ruff/T201", "ruff/T203", "ruff/PT018"]);
   const PY_TEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
   const PYTHON_RULE_MAP = {
     "python/no-assertion-after-action": ["no_assertion_after_action", "high"],
@@ -675,7 +676,7 @@
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
         if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
         if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
-        // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151)
+        // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151); PT018 too (0.8.13)
         if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
         const key = `${m.ruleId}|${m.line}|${m.message}`;
         if (same.has(key)) continue;
