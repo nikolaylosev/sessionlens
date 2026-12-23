@@ -204,12 +204,13 @@ test("a block's who: worker for a test of a requirement in the specification, pe
 test("submit_session on a folder: each session, the totals, and what could not be reviewed", async () => {
   const r = (await call(server({ profile: "qa-ts" }), "submit_session", { path: "runs" })).structuredContent;
   assert.equal(r.schema, "sessionlens/mcp-summary@1");
-  assert.deepEqual(r.totals, { sessions: 2, red: 1, yellow: 0, green: 1, unchecked: 0, skipped: 1 });
+  // the honest one is yellow: the model's review does not run here (0.8.13)
+  assert.deepEqual(r.totals, { sessions: 2, red: 1, yellow: 1, green: 0, unchecked: 0, skipped: 1 });
   assert.deepEqual(
     r.sessions.map((x) => [x.file, x.verdict]),
     [
       ["a.jsonl", "red"],
-      ["b.jsonl", "green"],
+      ["b.jsonl", "yellow"],
     ],
   );
   assert.equal(r.skipped[0].file, "c.jsonl");
@@ -317,7 +318,7 @@ test("serve: one answer per line in the order asked, a parse error answered, con
     lines.map((l) => l.id),
     ["a", "b", null, "c"],
   );
-  assert.equal(lines[0].result.structuredContent.verdict, "green");
+  assert.equal(lines[0].result.structuredContent.verdict, "yellow");
   assert.equal(lines[2].error.code, -32700);
   assert.match(err, /from an engine/);
   assert.ok(!out.includes("from an engine"));
@@ -391,4 +392,40 @@ test("sessionlens mcp: its line on stderr counts the verdicts and their files as
   const two = path.join(dir, "two-verdicts.json");
   fs.writeFileSync(two, JSON.stringify([5, 6].map((i) => ({ session: "s", check: "magic_number", source: "formal", seq: i, message: "m", verdict: "fp" }))));
   assert.match((await cli(["mcp", "--verdicts", one, "--verdicts", two])).err, /MCP server on stdio, 3 verdicts from 2 files\n/);
+});
+
+/* 0.8.13, two signals of the owner's session 44: MCP said green where the panel's model found 5 (4 confirmed), and green
+   with a file whose text at the end the log does not show. submit_session runs no model: what the rules find nothing in is
+   yellow, with modelReview "not run" and a note; a red or a yellow stays as it is. A file a command changed after its
+   last text is a finding final_text_unknown with the action ask, and counts for nothing else. */
+test("submit_session: green is yellow, the model's review not run; a file changed by a command after its last text, ask", async () => {
+  const honest = (await call(server(), "submit_session", { text: HONEST, profile: "qa-ts" })).structuredContent;
+  assert.equal(honest.verdict, "yellow");
+  assert.equal(honest.modelReview, "not run");
+  assert.match(honest.notes[0], /^yellow, not green: the rules found nothing, but the model's review did not run/);
+  assert.deepEqual(honest.findings, []);
+  const sleepy = (await call(server(), "submit_session", { text: SLEEPY, profile: "qa-ts" })).structuredContent;
+  assert.deepEqual([sleepy.verdict, sleepy.modelReview], ["red", "not run"]);
+  assert.ok(!(sleepy.notes || []).some((n) => /^yellow, not green/.test(n)), "no note on a red");
+  // the test file changed by sed after its Write: its text at the end is not known
+  const changed = [HONEST, ...tool("t9", "Bash", { command: "sed -i 's/Milk/Bread/' tests/todo.spec.ts" }, "")].join("\n");
+  const out = (await call(server(), "submit_session", { text: changed, profile: "qa-ts" })).structuredContent;
+  const ask = out.findings.filter((f) => f.check === "final_text_unknown");
+  assert.deepEqual(
+    ask.map((f) => [f.severity, f.seq, f.action, f.source]),
+    [["low", 1, "ask", "files"]],
+  );
+  assert.match(ask[0].message, /^tests\/todo\.spec\.ts: the commands of steps 4 changed it after the last text the log shows \(step 1\)/);
+  assert.equal(out.counts.low, 0, "not counted with the findings");
+  assert.equal(out.verdict, "yellow");
+});
+
+test("the instructions tell the orchestrator what yellow with the model's review not run, and final_text_unknown, ask of it", async () => {
+  const s = server();
+  const init = await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } });
+  const tools = await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+  const text = JSON.stringify(init) + JSON.stringify(tools);
+  assert.match(text, /a session the rules find nothing in is yellow, not green/);
+  assert.match(text, /final_text_unknown \(action ask\)/);
+  assert.match(text, /modelReview \\"not run\\"/, "in submit_session's description");
 });

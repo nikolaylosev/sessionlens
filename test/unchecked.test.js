@@ -108,7 +108,8 @@ test("the MCP server: unchecked, not green, in submit_session, a folder's totals
   const one = await call("submit_session", { path: "py.jsonl", profile: "qa-ts", toPanel: true });
   assert.equal(one.verdict, "unchecked");
   assert.deepEqual(one.notes.slice(0, 2), [NOTHING("qa-ts"), LOOKS]);
-  assert.equal((await call("submit_session", { path: "py.jsonl", profile: "qa-python" })).verdict, "green");
+  // with the right profile it is checked: yellow, as the rules alone found nothing (0.8.13), no longer unchecked
+  assert.equal((await call("submit_session", { path: "py.jsonl", profile: "qa-python" })).verdict, "yellow");
   const all = await call("submit_session", { path: ".", profile: "qa-ts" });
   assert.deepEqual([all.totals.green + all.totals.red + all.totals.yellow, all.totals.unchecked], [1, 1]);
   // what the panel writes of it

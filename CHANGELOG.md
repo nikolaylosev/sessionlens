@@ -41,6 +41,13 @@
   the model's words are shown apart only when the reason is another one ("no line quoted").
 
 ### Changed
+- **MCP: `submit_session` gives yellow, not green, when the rules find nothing.** It runs no model, so the review of
+  what a test is for, the specification's defects and the cases missing has not happened; the answer says
+  `modelReview: "not run"`, and a note tells the orchestrator to accept the work as checked by the rules only or to hand
+  it to a person with `toPanel`. In one session MCP said green while the panel's model found five problems.
+- **MCP: a file whose text at the end is not known is a question.** A file a command changed after the last text the
+  log shows is a finding `final_text_unknown` with the action `ask`, so the orchestrator asks the agent what it holds now
+  before it acts on a finding about it. It was only a line in `notes`, under a green verdict.
 - **A skip with a condition and a reason is medium.** `test.skip(!panel, 'the stand is not in Panel mode')`,
   `test.fixme(cond, '…')` or `@pytest.mark.skipif(cond, reason="…")` was high; it is medium now, in the regex check and
   in the linter's `no-skipped-test` alike. The same line was right in one session and wrong in another, and the code does
