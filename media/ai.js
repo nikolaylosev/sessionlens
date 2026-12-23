@@ -266,6 +266,40 @@ Reply with a JSON array and nothing else, at most 8 items:
 Allowed check values: ai_purpose, ai_coverage, ai_fragility, ai_missing, ai_questions, ai_fix_justification, ai_spec_defect.
 If you find nothing, reply exactly: []`;
 
+  /* 0.8.13: the session as files the model reads, for the Claude Code CLI (the owner's decision of 24.12). In a prompt
+     the code was cut at 40,000 characters and the steps at 12,000: 9 of the owner's 36 reviews said "truncated". The CLI
+     gets the same parts whole, as files in its empty temporary folder, with tools that only read and only there
+     (cli.js); the prompt names them. → { system, user, files: [{ name, text }], proof, truncated: false } */
+  const FILES = [
+    ["specification.md", "# Specification"],
+    ["requests.md", "# The person's messages"],
+    ["formal-findings.md", "# Formal findings"],
+    ["test-code.md", "# Test code"],
+    ["transcript.md", "# Transcript"],
+  ];
+  const FILES_USER = `The session's materials are files in the current folder, each whole:
+- specification.md: the specification the agent was given
+- requests.md: the person's messages, each after the agent's message it answers
+- formal-findings.md: what SessionLens found already; do not repeat it
+- test-code.md: the files as the session left them
+- transcript.md: the session's steps, compressed
+Read every one of them with the Read tool before you answer; read a long one in parts (offset and limit), and use Grep
+to find a line. Quote evidence from these files as it stands there. Then answer as the system prompt says, with the
+JSON only.`;
+  const filesMode = (settings) => !!(PROVIDERS[(settings && settings.provider) || ""] || {}).files;
+  function buildFiles(session) {
+    const parts = buildPrompt(session, { maxCode: Infinity, maxTranscript: Infinity, maxRequests: Infinity }).parts;
+    // masked, and what no one sees written out, as the prompt is: in callModel, for each file
+    const files = FILES.map(([name, head]) => ({ name, text: parts.find((x) => x.startsWith(head)) || head }));
+    const proof = files
+      .filter((f) => f.name !== "formal-findings.md")
+      .map((f) => f.text)
+      .join("\n\n");
+    return { system: SYSTEM(), user: FILES_USER, files, proof, truncated: false };
+  }
+  // the files of a request, for its text in the panel: each one's name and size
+  const filesNote = (files) => (files && files.length ? `\n\n--- files ---\n${files.map((f) => `${f.name} (${f.text.length} characters)`).join("\n")}` : "");
+
   function buildPrompt(session, opts) {
     const local = !!(opts && opts.local);
     const o = Object.assign({ maxCode: local ? 12000 : 40000, maxTranscript: local ? 4000 : 12000, maxRequests: local ? 3000 : 40000 }, opts || {});
@@ -284,7 +318,13 @@ If you find nothing, reply exactly: []`;
     ];
     // what a finding can be proven with: all but the formal findings, which are SessionLens's words, not the session's (0.8.11)
     const proof = parts.filter((x) => !x.startsWith("# Formal findings")).join("\n\n");
-    return { system: local ? guard(LOCAL_SYSTEM) : SYSTEM(), user: maskSecrets(parts.join("\n\n")), proof: maskSecrets(proof), truncated: code.truncated };
+    return {
+      system: local ? guard(LOCAL_SYSTEM) : SYSTEM(),
+      user: maskSecrets(parts.join("\n\n")),
+      proof: maskSecrets(proof),
+      truncated: code.truncated,
+      parts,
+    };
   }
 
   /* Lenient extraction for JSON the model broke with raw quotes inside strings: split into {...} objects,
@@ -552,11 +592,13 @@ If you find nothing, reply exactly: []`;
      host. Errors come back as {error: {code}} and are worded here, per CLI, in the interface language. */
   const CLI_HOST = { claude: "__slClaudeRun", codex: "__slCodexRun", cursor: "__slCursorRun" };
   const CLI_CMD = { claude: "claude", codex: "codex", cursor: "cursor-agent" };
-  async function callCliProvider(kind, { model, system, user, cliPath, task }, hostImpl) {
+  async function callCliProvider(kind, { model, system, user, cliPath, task, files }, hostImpl) {
     const host = hostImpl || (typeof window !== "undefined" && window[CLI_HOST[kind]]);
     const suf = kind === "claude" ? "" : "_" + kind;
     if (!host) throw new Error(T("cli_no_host" + suf));
-    const r = await host(Object.assign({ model, system, user, cliPath, timeoutMs: 300000 }, task ? { task } : {}));
+    // with the session as files the model reads them first, in several turns: twice the time
+    const withFiles = kind === "claude" && files && files.length ? { files } : {};
+    const r = await host(Object.assign({ model, system, user, cliPath, timeoutMs: withFiles.files ? 600000 : 300000 }, task ? { task } : {}, withFiles));
     if (r && r.error) {
       const e = r.error,
         msg = String(e.message || "").replace(/rate.?limit/gi, "limit"); // keep the generic 429 retry loop out of a plan limit
@@ -581,6 +623,8 @@ If you find nothing, reply exactly: []`;
       noGap: true,
       cli: true,
       cliKind: "claude",
+      // the review and its verification read the session as files (0.8.13, buildFiles)
+      files: true,
       call: (a, f) => callClaudeCli(a, f),
     },
     codexcli: {
@@ -804,8 +848,9 @@ If you find nothing, reply exactly: []`;
               cliPath: (settings.cliPaths || {})[settings.provider] || (settings.provider === "claudecli" ? settings.cliPath : "") || "",
             },
             args,
-            // what a reader does not see, written out (0.8.13, Lens.visible)
+            // what a reader does not see, written out (0.8.13, Lens.visible); the files of the session the same way
             { user: Ls().visible(maskSecrets(args.user)) },
+            args.files ? { files: args.files.map((f) => ({ name: f.name, text: Ls().visible(maskSecrets(f.text)) })) } : {},
           );
           // an injected fetchImpl (tests) always wins; otherwise an HTTP provider goes through the host, never from here
           if (!p.cli && !fetchImpl) {
@@ -1134,10 +1179,11 @@ in full. Update that skill with the rules above instead of writing a new one:
       const miss = missingKey(settings, "verify");
       if (miss) return { kept: findings, dropped: [], raw: "", error: T("verify_failed", { msg: T("err_no_key_for", { p: miss }) }) };
     }
-    const p = buildPrompt(session, { maxCode: settings.maxCode, local: !!(PROVIDERS[settings.provider] || {}).local });
+    const asFiles = filesMode(settings);
+    const p = asFiles ? buildFiles(session) : buildPrompt(session, { maxCode: settings.maxCode, local: !!(PROVIDERS[settings.provider] || {}).local });
     const list = findings.map((f, i) => `${i}. [${f.check}] ${f.message}`).join("\n");
-    // a per-file finding must be checkable against that file, even if the shared prompt was trimmed before it
-    const cited = [...new Set(findings.map((f) => f.file).filter(Boolean))];
+    // a per-file finding must be checkable against that file, even if the shared prompt was trimmed before it (as files, it is whole)
+    const cited = asFiles ? [] : [...new Set(findings.map((f) => f.file).filter(Boolean))];
     const byFile = {};
     for (const e of session.events) if (e.new_content) byFile[e.file || "(code in message)"] = e.new_content;
     const extra = cited
@@ -1146,10 +1192,14 @@ in full. Update that skill with the rules above instead of writing a new one:
       .join("\n\n");
     const files = extra ? `\n\n# Cited files\n${extra}` : "";
     const user = maskSecrets(`# Findings\n${list}\n\n${p.user}${files}`);
-    const reqText = `${T("req_verify", used(settings))}\n--- system ---\n${VERIFY_SYSTEM()}\n\n--- user ---\n${user}`;
+    const reqText = `${T("req_verify", used(settings))}\n--- system ---\n${VERIFY_SYSTEM()}\n\n--- user ---\n${user}${filesNote(p.files)}`;
     let text;
     try {
-      text = await callModel(settings, { system: VERIFY_SYSTEM(), user, maxTokens: 2500, schema: VERIFY_SCHEMA, task: "verify" }, fetchImpl);
+      text = await callModel(
+        settings,
+        Object.assign({ system: VERIFY_SYSTEM(), user, maxTokens: 2500, schema: VERIFY_SCHEMA, task: "verify" }, p.files ? { files: p.files } : {}),
+        fetchImpl,
+      );
     } catch (e) {
       return {
         kept: findings,
@@ -1269,8 +1319,10 @@ in full. Update that skill with the rules above instead of writing a new one:
       const miss = missingKey(settings, "review");
       if (miss) throw new Error(T("err_no_key_for", { p: miss }));
     }
-    const p = buildPrompt(session, { maxCode: settings.maxCode, local: !!(PROVIDERS[settings.provider] || {}).local });
-    const reqText = `${T("req_review", used(settings))}\n--- system ---\n${p.system}\n\n--- user ---\n${p.user}`;
+    const p = filesMode(settings)
+      ? buildFiles(session)
+      : buildPrompt(session, { maxCode: settings.maxCode, local: !!(PROVIDERS[settings.provider] || {}).local });
+    const reqText = `${T("req_review", used(settings))}\n--- system ---\n${p.system}\n\n--- user ---\n${p.user}${filesNote(p.files)}`;
     if ((PROVIDERS[settings.provider] || {}).local) {
       const r = await reviewChunked(session, settings, fetchImpl);
       for (const f of r.findings) f.model = modelLabel(settings);
@@ -1286,7 +1338,11 @@ in full. Update that skill with the rules above instead of writing a new one:
     }
     let text;
     try {
-      text = await callModel(settings, { system: p.system, user: p.user, schema: FINDING_SCHEMA, task: "review" }, fetchImpl);
+      text = await callModel(
+        settings,
+        Object.assign({ system: p.system, user: p.user, schema: FINDING_SCHEMA, task: "review" }, p.files ? { files: p.files } : {}),
+        fetchImpl,
+      );
     } catch (e) {
       e.raw = reqText + "\n\n" + T("resp") + "\n" + T("call_error", { msg: e.message });
       throw e;

@@ -171,6 +171,28 @@ function checkCliRun(p) {
   return checkTask(p.task);
 }
 
+/* claude:run may give the session as files (0.8.13): at most 8, each a plain name of ours (requests.md) with its text,
+   48 MB in all; cli.js writes them into its temp folder and checks them again. The other CLIs take none. */
+const CLI_FILE_RX = /^[a-z][a-z0-9-]{0,40}\.md$/;
+const MAX_CLI_FILES = 48 * MB;
+function checkClaudeRun(p) {
+  const e = checkCliRun(p);
+  if (e || p.files == null) return e;
+  if (!Array.isArray(p.files) || p.files.length > 8) return "files must be an array of at most 8 files";
+  let total = 0;
+  for (const f of p.files) {
+    if (!isObj(f) || typeof f.name !== "string" || !CLI_FILE_RX.test(f.name) || typeof f.text !== "string")
+      return "each file needs a plain .md name and a text";
+    total += bytes(f.text);
+  }
+  if (total > MAX_CLI_FILES) return "files must be up to 48 MB in all";
+  if (new Set(p.files.map((f) => f.name)).size !== p.files.length) return "a file twice";
+  return null;
+}
+function checkOtherCliRun(p) {
+  return p.files != null ? "only Claude Code takes files" : checkCliRun(p);
+}
+
 /* write:project (0.1.155): the files of a preset, by path from the project's folder. Only the paths presetwrite.js knows:
    SessionLens's own files whole, CLAUDE.md and AGENTS.md as a block. → null or an error string */
 const MAX_PRESET_FILE = 1 * MB;
@@ -250,9 +272,9 @@ const VALIDATORS = {
   "open:skill-folder": none,
   "open:transcript": (p) =>
     p.source == null || p.source === "claude" || p.source === "codex" || p.source === "cursor" || p.source === "" ? null : "unknown source",
-  "claude:run": checkCliRun,
-  "codex:run": checkCliRun,
-  "cursor:run": checkCliRun,
+  "claude:run": checkClaudeRun,
+  "codex:run": checkOtherCliRun,
+  "cursor:run": checkOtherCliRun,
   "claude:check": none,
   "codex:check": none,
   "cursor:check": none,

@@ -13,7 +13,13 @@
      removes skills.
    - The working directory is a fresh, empty temp folder, so no project CLAUDE.md, .mcp.json or hooks are found.
    - `--no-session-persistence` keeps the reviewed transcript out of Claude Code's session history.
-   - `--bare` is NOT used: bare mode never reads the subscription login. */
+   - `--bare` is NOT used: bare mode never reads the subscription login.
+
+   Since 0.8.13 a review can give the session as files (files: [{ name, text }], media/ai.js buildFiles): they are
+   written into the temp folder, and the run gets the tools Read, Grep and Glob, which in -p read the working folder
+   only: a read anywhere else asks for a permission nobody can give, and is refused (checked on Claude Code 2.x). The
+   person's settings are not read for such a run (`--setting-sources ""`): an allow rule there, such as Read(~/**),
+   would open the rest of the disk. No tool that writes, runs or fetches. `--max-turns` bounds the reading. */
 
 /* The variables a run adds to the editor's own environment (0.1.149): the Claude Code extension's
    claudeCode.environmentVariables, which the host reads from the user's (or the editor profile's) settings. The owner's
@@ -39,6 +45,24 @@ const PATH_RX = /^[\p{L}\p{N}_\s.:\\/()\-~@+]+$/u; // letters of any script; no 
 const MAX_STDIN = 9.5 * 1024 * 1024; // Claude Code caps piped stdin at 10 MB
 const DEFAULT_TIMEOUT = 300000;
 const SYSTEM_FILE = "system.txt";
+// the session as files (0.8.13): a plain name of ours, and how much in all; the tools that read them, and only them
+const FILE_NAME_RX = /^[a-z][a-z0-9-]{0,40}\.md$/;
+const MAX_FILES = 8;
+const MAX_FILES_BYTES = 48 * 1024 * 1024;
+const FILE_TOOLS = "Read,Grep,Glob";
+const MAX_TURNS = 40;
+/** @param {any} files → the files to write, [] for none, or null when they are not what a review sends */
+function filesOk(files) {
+  if (files == null) return [];
+  if (!Array.isArray(files) || files.length > MAX_FILES) return null;
+  let total = 0;
+  for (const f of files) {
+    if (!f || typeof f.name !== "string" || !FILE_NAME_RX.test(f.name) || typeof f.text !== "string") return null;
+    total += Buffer.byteLength(f.text, "utf8");
+  }
+  if (total > MAX_FILES_BYTES || new Set(files.map((f) => f.name)).size !== files.length) return null;
+  return files;
+}
 
 /* GUI-launched editors often have a shorter PATH than a terminal, so `claude` installed in ~/.local/bin is
    "not found" even though it works in a shell. Try the usual install locations before giving up. */
@@ -215,10 +239,12 @@ function sumUsage(a, b) {
 
 /* One request: prompt in on stdin, answer out. Resolves {text, costUsd, ms, usage} or {error: {code, message}}; never
    throws. */
-/** @param {{ system?: string, user?: string, model?: string, cliPath?: string, timeoutMs?: number, env?: Record<string, string> }} [opts] */
-async function runClaude({ system, user, model, cliPath, timeoutMs, env } = {}) {
+/** @param {{ system?: string, user?: string, model?: string, cliPath?: string, timeoutMs?: number, env?: Record<string, string>, files?: any }} [opts] */
+async function runClaude({ system, user, model, cliPath, timeoutMs, env, files } = {}) {
   const started = Date.now();
   if (model && !MODEL_RX.test(String(model))) return { error: { code: "model", message: String(model).slice(0, 60) } };
+  const given = filesOk(files);
+  if (!given) return { error: { code: "failed", message: "the session's files are not what a review sends" } };
   const bin = resolveCli(cliPath);
   if (!PATH_RX.test(bin)) return { error: { code: "notfound", message: bin.slice(0, 80) } };
   const stdin = String(user || "");
@@ -227,7 +253,20 @@ async function runClaude({ system, user, model, cliPath, timeoutMs, env } = {}) 
   let dir;
   try {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "sessionlens-cli-"));
-    const args = ["-p", "--output-format", "json", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands"];
+    const args = [
+      "-p",
+      "--output-format",
+      "json",
+      "--no-session-persistence",
+      "--tools",
+      given.length ? FILE_TOOLS : "",
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+    ];
+    if (given.length) {
+      for (const f of given) fs.writeFileSync(path.join(dir, f.name), f.text, "utf8");
+      args.push("--setting-sources", "", "--max-turns", String(MAX_TURNS));
+    }
     // A relative name, resolved against cwd (the temp folder): the absolute temp path contains the user name, and on
     // Windows it would have to go through cmd.exe (see launch).
     if (system) {

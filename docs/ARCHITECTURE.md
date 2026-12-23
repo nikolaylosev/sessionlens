@@ -382,7 +382,7 @@ stores.js             host: that store over several folders, a project's session
 validate.js           host: the check every webview message passes first
 secrets.js            host: API keys in SecretStorage, migration out of settings
 providers.js          host: HTTP transport to model providers (node:http/https)
-cli.js                host: runs the user's claude / codex / cursor agent CLI with no tools, in an empty temp folder
+cli.js                host: runs the user's claude / codex / cursor agent CLI with no tools (a review: read-only, its folder), in an empty temp folder
 cursor-db.js          host: the command output of a Cursor Agent chat, read-only from Cursor's own databases
 cursor-hooks.js       host: Record / Stop recording Cursor agent runs: the hook in ~/.cursor/hooks.json and
                       ~/.cursor/sessionlens/ (0.1.130), the person's own hooks kept, logs removed after 30 days;
@@ -1199,7 +1199,9 @@ sequenceDiagram
 - **Model rules** tab: the prompts of each task are editable and exportable.
 - **CLI safety:** `claude -p` runs with no tools, no MCP, no slash commands, in an empty temp folder, without
   session persistence; credentials are never read or forwarded (the header of `cli.js`; Windows specifics in
-  RA §14.4). Cursor's `agent` runs in `ask` mode with every tool denied (`CURSOR_PERMISSIONS`), and since 0.1.127 each
+  RA §14.4). Since 0.8.13 the review and its verification give it the session as files in that folder
+  (`buildFiles` in `ai.js`): then it has Read, Grep and Glob, which in `-p` read the folder only, with
+  `--setting-sources ""` (no allow rule of the person's) and `--max-turns`. Cursor's `agent` runs in `ask` mode with every tool denied (`CURSOR_PERMISSIONS`), and since 0.1.127 each
   of its prompts starts with `CURSOR_NO_TOOLS` (answer from the text only, no tool, skill or rule): its skills reach
   the model as context, and a segmentation request went to "check" one first.
 
@@ -1339,7 +1341,8 @@ flowchart LR
 - The host treats each message as written by an attacker (`validate.js`): unknown types, wrong types and oversize
   payloads are refused; a session id never becomes a path; saved files stay inside the folder the user picked.
 - Program paths and provider addresses never come from a message. Keys never leave the host; errors are redacted.
-- The CLIs run without tools, so a transcript that says "run rm -rf" has nothing to run it with.
+- The CLIs run without tools, so a transcript that says "run rm -rf" has nothing to run it with. The Claude Code review
+  and its verification (0.8.13) have tools that only read, and only their own temp folder.
 - When the user picks a Cursor Agent transcript, the host reads that chat's command output, and from the IDE's
   database each edited file before and after (0.1.127), from Cursor's own databases (`cursor-db.js`): the CLI's
   `store.db` or the IDE's `state.vscdb`. Both are opened read-only and closed

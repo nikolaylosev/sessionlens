@@ -509,6 +509,7 @@ SessionLens signs in to the same Claude as the Claude Code extension in your edi
 
 - Your login is never read, copied or sent anywhere by SessionLens. The `claude` command signs itself in.
 - Every request runs with all tools switched off, with no MCP servers and no skills, in an empty temporary folder. A transcript that contains "now delete the repository" therefore has nothing to act with, and no project `CLAUDE.md`, `.mcp.json` or hooks are picked up.
+- Since 0.8.13 the review and its verification give Claude Code the session as files in that folder: the specification, the person's messages, the formal findings, the test code and the steps, each whole, masked as a prompt is. In a prompt the code was cut at 40,000 characters and the steps at 12,000. For these two requests Claude Code gets only the tools that read (Read, Grep, Glob), which in `claude -p` read nothing outside that folder; your Claude Code settings are not loaded for them, so an allow rule of yours cannot widen that, and the number of turns is bounded. They take longer: the limit is 10 minutes instead of 5. Other providers get the prompt as before.
 - The prompt goes through standard input, not the command line, and nothing is saved to Claude Code's session history.
 
 **What to know**
