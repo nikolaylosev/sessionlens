@@ -1642,7 +1642,7 @@ var require_lens = __commonJS({
       const DEBUGGER_JS = /(?<=^|[;{})])\s*debugger\s*(?:;|$)/m;
       const BREAKPOINT_PY = /(?<=^|;)\s*(?:breakpoint\s*\(\s*\)|(?:i?pdb)\.set_trace\s*\(\s*\))/m;
       const NAMED = String.raw`(?:\w+\.)*[A-Z][A-Z0-9_]+\b`;
-      const delayCall = (call, num2 = String.raw`\d`) => new RegExp(call + String.raw`\s*\(\s*(?:` + num2 + "|" + NAMED + ")");
+      const delayCall = (call, num = String.raw`\d`) => new RegExp(call + String.raw`\s*\(\s*(?:` + num + "|" + NAMED + ")");
       const SET_TIMEOUT = new RegExp(String.raw`setTimeout\s*\([^,]+,\s*(?:\d{3,}|` + NAMED + ")");
       const JS_TEST_TITLE = /\b(?:it|test)\s*\(\s*(['"`])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g;
       const JVM_STRING = String.raw`"""(?:(?!""")[^])*"""|"(?!"")(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
@@ -2528,8 +2528,8 @@ var require_lens = __commonJS({
           const m = /\.(?:forEach|ForEach)\s*\(/.exec(bare.slice(from, end));
           return [m ? closed(bare, from + m.index + m[0].length - 1, end) : end, false];
         }
-        const head2 = /^\s*\w+(?:\s+await)?\s*(?=\()/.exec(bare.slice(from, end));
-        let to = head2 ? closed(bare, from + head2[0].length, end) : from;
+        const head = /^\s*\w+(?:\s+await)?\s*(?=\()/.exec(bare.slice(from, end));
+        let to = head ? closed(bare, from + head[0].length, end) : from;
         const body = /^[^\n;{]*\{|^\s*\{/.exec(bare.slice(to, end));
         if (body) to = closed(bare, to + body[0].length - 1, end);
         else {
@@ -3343,15 +3343,15 @@ var require_lens = __commonJS({
           if (lineEnd < 0) break;
           const before = text.slice(lineStart, m.index);
           const cut = Math.max(0, ...[";", "&&", "||", "|", "("].map((sep) => before.lastIndexOf(sep) < 0 ? 0 : before.lastIndexOf(sep) + sep.length));
-          const head2 = before.slice(cut).trim(), rest = text.slice(HEREDOC_AT.lastIndex, lineEnd).split(/;|&&|\|\||\|/)[0];
-          const prog = (head2.match(/^(?:\w+=\S*\s+)*(\S+)/) || [])[1];
+          const head = before.slice(cut).trim(), rest = text.slice(HEREDOC_AT.lastIndex, lineEnd).split(/;|&&|\|\||\|/)[0];
+          const prog = (head.match(/^(?:\w+=\S*\s+)*(\S+)/) || [])[1];
           const lines = text.slice(lineEnd + 1).split("\n");
           const endAt = lines.findIndex((l) => (m[1] ? l.replace(/^\t+/, "") : l) === m[3]);
           if (endAt < 0) break;
           const body = lines.slice(0, endAt).map((l) => m[1] ? l.replace(/^\t+/, "") : l);
           HEREDOC_AT.lastIndex = lineEnd + 1 + lines.slice(0, endAt + 1).join("\n").length;
           if (prog !== "cat" && prog !== "tee" || before.slice(0, cut).endsWith("$(")) continue;
-          const args = (head2.slice(prog.length) + " " + rest).trim();
+          const args = (head.slice(prog.length) + " " + rest).trim();
           let file = null, append = false;
           if (prog === "tee") {
             append = /(?:^|\s)-a\b/.test(args);
@@ -3419,8 +3419,8 @@ var require_lens = __commonJS({
         if (!name) return false;
         const at = text.search(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`));
         if (at >= 0) return at < run.index;
-        const head2 = text.slice(0, run.index).replace(/(?:^|[;&|\n(])\s*cd\s+\S+/g, " ");
-        const words2 = (head2.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).map((w) => w.replace(/^\.\//, "").replace(/\/+$/, ""));
+        const head = text.slice(0, run.index).replace(/(?:^|[;&|\n(])\s*cd\s+\S+/g, " ");
+        const words2 = (head.match(/[^\s;&|()<>='"`,[\]{}]+/g) || []).map((w) => w.replace(/^\.\//, "").replace(/\/+$/, ""));
         return words2.some((w) => w === "." || /^[\w.-]+(?:\/[\w.-]+)*$/.test(w) && !w.startsWith("-") && ("/" + path2).includes("/" + w + "/"));
       }
       const SUBAGENT_LINE = "sessionlens-subagent";
@@ -3560,8 +3560,8 @@ var require_lens = __commonJS({
         const named = [];
         const namedBefore = (f) => {
           const rel = short(f);
-          const tail2 = rel.split("/").slice(-2).join("/");
-          return named.some((t) => t.includes(rel) || tail2.includes("/") && t.includes(tail2));
+          const tail = rel.split("/").slice(-2).join("/");
+          return named.some((t) => t.includes(rel) || tail.includes("/") && t.includes(tail));
         };
         const docLines = {};
         const docPart = (full, start, text2, r, total, to, end) => {
@@ -3910,9 +3910,9 @@ var require_lens = __commonJS({
         if (before == null) return diffLines(diff, "+");
         let out = before.split("\n"), offset = 0;
         for (const h of hunks) {
-          const head2 = h.match(/^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/);
-          if (!head2) continue;
-          const pos = parseInt(head2[1], 10) - 1 + offset;
+          const head = h.match(/^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/);
+          if (!head) continue;
+          const pos = parseInt(head[1], 10) - 1 + offset;
           const block = [], body = h.split("\n").slice(1);
           if (body.length && body[body.length - 1] === "") body.pop();
           let consumed = 0;
@@ -4737,7 +4737,7 @@ var require_lens = __commonJS({
       function usageOf(text, opts) {
         const t = typeof text === "string" ? text.trimStart() : "";
         if (!t.startsWith("{")) return null;
-        const num2 = (v) => typeof v === "number" && isFinite(v) && v >= 0 ? v : 0;
+        const num = (v) => typeof v === "number" && isFinite(v) && v >= 0 ? v : 0;
         const out = (o) => o.input || o.output ? o : null;
         const byModel = {};
         const add = (model, input, cached, cacheWrite, output) => {
@@ -4762,7 +4762,7 @@ var require_lens = __commonJS({
             if (r && r.type === "system" && typeof r.model === "string") model = r.model;
             const u = r && r.type === "result" && r.usage;
             if (!u || typeof u !== "object") continue;
-            const cached = num2(u.cacheReadTokens), write = num2(u.cacheWriteTokens), input = num2(u.inputTokens) + cached + write, output = num2(u.outputTokens);
+            const cached = num(u.cacheReadTokens), write = num(u.cacheWriteTokens), input = num(u.inputTokens) + cached + write, output = num(u.outputTokens);
             s.input += input;
             s.cached += cached;
             s.cacheWrite += write;
@@ -4777,12 +4777,12 @@ var require_lens = __commonJS({
           if (!u || typeof u !== "object") return null;
           const bm = u.byModel && typeof u.byModel === "object" ? u.byModel : {};
           for (const [m, b] of Object.entries(bm).slice(0, 20))
-            if (b && typeof b === "object") add(m, num2(b.input), num2(b.cached), num2(b.cacheWrite), num2(b.output));
+            if (b && typeof b === "object") add(m, num(b.input), num(b.cached), num(b.cacheWrite), num(b.output));
           return out({
-            input: num2(u.input),
-            cached: num2(u.cached),
-            cacheWrite: num2(u.cacheWrite),
-            output: num2(u.output),
+            input: num(u.input),
+            cached: num(u.cached),
+            cacheWrite: num(u.cacheWrite),
+            output: num(u.output),
             requests: Number.isInteger(u.requests) ? u.requests : null,
             models: Array.isArray(u.models) ? u.models.filter((m) => typeof m === "string").slice(0, 10) : [],
             byModel
@@ -4806,12 +4806,12 @@ var require_lens = __commonJS({
             if (r && r.type === "turn_context" && p && typeof p.model === "string") models.add(current = p.model);
             if (p && p.type === "token_count" && p.rate_limits && typeof p.rate_limits === "object") limitsSeen.push(p.rate_limits);
             if (p && p.type === "token_count" && p.info && p.info.total_token_usage) {
-              const tt = (u2) => num2(u2.total_tokens) || num2(u2.input_tokens) + num2(u2.output_tokens);
+              const tt = (u2) => num(u2.total_tokens) || num(u2.input_tokens) + num(u2.output_tokens);
               const grew = !total || tt(p.info.total_token_usage) > tt(total);
               total = p.info.total_token_usage;
               const l = p.info.last_token_usage;
               if (grew && l && typeof l === "object")
-                add(current, num2(l.input_tokens), num2(l.cached_input_tokens), num2(l.cache_write_input_tokens), num2(l.output_tokens));
+                add(current, num(l.input_tokens), num(l.cached_input_tokens), num(l.cache_write_input_tokens), num(l.output_tokens));
             }
             continue;
           }
@@ -4822,21 +4822,21 @@ var require_lens = __commonJS({
           if (key) seen.add(key);
           const u = m.usage;
           const real = typeof m.model === "string" && m.model && !m.model.startsWith("<") ? m.model : "";
-          const inp = num2(u.input_tokens) + num2(u.cache_read_input_tokens) + num2(u.cache_creation_input_tokens);
-          sum.cached += num2(u.cache_read_input_tokens);
-          sum.cacheWrite += num2(u.cache_creation_input_tokens);
+          const inp = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens);
+          sum.cached += num(u.cache_read_input_tokens);
+          sum.cacheWrite += num(u.cache_creation_input_tokens);
           sum.input += inp;
-          sum.output += num2(u.output_tokens);
+          sum.output += num(u.output_tokens);
           sum.requests++;
           if (real) models.add(real);
-          if (inp || num2(u.output_tokens)) add(real, inp, num2(u.cache_read_input_tokens), num2(u.cache_creation_input_tokens), num2(u.output_tokens));
+          if (inp || num(u.output_tokens)) add(real, inp, num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens), num(u.output_tokens));
         }
         if (codex)
           return total ? out({
-            input: num2(total.input_tokens),
-            cached: num2(total.cached_input_tokens),
-            cacheWrite: num2(total.cache_write_input_tokens),
-            output: num2(total.output_tokens),
+            input: num(total.input_tokens),
+            cached: num(total.cached_input_tokens),
+            cacheWrite: num(total.cache_write_input_tokens),
+            output: num(total.output_tokens),
             requests: null,
             models: [...models],
             byModel,
@@ -5058,8 +5058,8 @@ var require_lens = __commonJS({
             const sr = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
             const file = e.kind === "read" && e.tool === "Read" ? e.file || "" : sr ? sr.file : "";
             if (!DOC_RX.test(file)) continue;
-            const tail2 = String(file).split("/").slice(-2).join("/");
-            if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
+            const tail = String(file).split("/").slice(-2).join("/");
+            if (said.some((t) => t.includes(file) || tail.includes("/") && t.includes(tail))) return true;
           }
         }
         return false;
@@ -5072,8 +5072,8 @@ var require_lens = __commonJS({
             const d = shellDocRead(e.cmd);
             const file = d ? d.file : "";
             if (!DOC_RX.test(file)) continue;
-            const tail2 = file.split("/").slice(-2).join("/");
-            if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
+            const tail = file.split("/").slice(-2).join("/");
+            if (said.some((t) => t.includes(file) || tail.includes("/") && t.includes(tail))) return true;
           }
         }
         return false;
@@ -5430,8 +5430,8 @@ var require_lens = __commonJS({
       function inlineScripts(cmd) {
         const scripts = [];
         const shell = cmd.replace(HEREDOC, (all, q, tag, body, at) => {
-          const head2 = cmd.slice(0, at);
-          if (FED_TO_INTERPRETER.test(head2.slice(Math.max(head2.lastIndexOf("\n"), 0)))) scripts.push(body);
+          const head = cmd.slice(0, at);
+          if (FED_TO_INTERPRETER.test(head.slice(Math.max(head.lastIndexOf("\n"), 0)))) scripts.push(body);
           return "<<" + tag;
         });
         for (const m of shell.matchAll(INLINE_ARG)) scripts.push(m[1] != null ? m[1].replace(/\\(["\\$`])/g, "$1") : m[2]);
@@ -5660,8 +5660,8 @@ var require_lens = __commonJS({
           const m = moves.find((x) => x.hit(f));
           if (!m) return "";
           const to = fileLike(m.to) ? m.to : m.to.replace(/\/+$/, "") + "/" + f.split("/").pop();
-          const head2 = !/^[/~]/.test(to) && f.endsWith("/" + m.from) ? f.slice(0, -m.from.length) : "";
-          return head2 + to.replace(/^\.\//, "");
+          const head = !/^[/~]/.test(to) && f.endsWith("/" + m.from) ? f.slice(0, -m.from.length) : "";
+          return head + to.replace(/^\.\//, "");
         };
       }
       const commandWrites = (cmd) => [...shellWrites(cmd), ...inPlaceTargets(cmd), ...scriptWriteTargets(cmd)];
@@ -6048,8 +6048,8 @@ var require_lens = __commonJS({
             const files = e.kind === "read" ? [e.file || ""] : [...sr ? [sr.file] : [], ...shellReads(e, cfg) || []];
             for (const file of files) {
               if (!DOC_RX.test(file)) continue;
-              const tail2 = String(file).split("/").slice(-2).join("/");
-              if (said.some((t) => t.includes(file) || tail2.includes("/") && t.includes(tail2))) return true;
+              const tail = String(file).split("/").slice(-2).join("/");
+              if (said.some((t) => t.includes(file) || tail.includes("/") && t.includes(tail))) return true;
             }
           }
         }
@@ -6845,7 +6845,7 @@ var require_lens = __commonJS({
            of it); a config seen for the first time is reported only for retries, as before 0.1.113. High right after a red
            run. Since 0.1.114 also Maven (surefire, failsafe), Gradle and .runsettings. */
         config_weakened(ev) {
-          const num2 = (x) => x.split("*").reduce((a, t) => a * Number(t.replace(/_/g, "").trim()), 1);
+          const num = (x) => x.split("*").reduce((a, t) => a * Number(t.replace(/_/g, "").trim()), 1);
           const TIMEOUT = /\b(timeout|testTimeout|hookTimeout|actionTimeout|navigationTimeout|defaultCommandTimeout|pageLoadTimeout|requestTimeout|responseTimeout|execTimeout|taskTimeout)\s*[:=]\s*([\d_]+(?:\s*\*\s*[\d_]+)*)|--timeout[=\s]+(\d+)/g;
           const XML_TIMEOUT = /<(forkedProcessTimeoutInSeconds|forkedProcessExitTimeoutInSeconds|parallelTestsTimeoutInSeconds|TestSessionTimeout|TestTimeout)>\s*(\d+)\s*</g;
           const RETRIES = /\bretries\s*[:=]\s*(?:\{[^}]*?\brunMode\s*:\s*)?(\d+)|--reruns[=\s]+(\d+)|\breruns\s*=\s*(\d+)|<rerunFailingTestsCount>\s*(\d+)|\bmaxRetries\s*(?:=|\.set\(|\(\s*)\s*(\d+)/g;
@@ -6875,7 +6875,7 @@ var require_lens = __commonJS({
           const read = (whole, file) => {
             const src = scope(whole, file), timeouts = {};
             const add = (k, v) => (timeouts[k] = timeouts[k] || []).push(v);
-            for (const m of src.matchAll(TIMEOUT)) add(m[1] || "timeout", num2(m[2] || m[3]));
+            for (const m of src.matchAll(TIMEOUT)) add(m[1] || "timeout", num(m[2] || m[3]));
             for (const m of src.matchAll(XML_TIMEOUT)) add(m[1], +m[2]);
             const retries = [...src.matchAll(RETRIES)].map((m) => +(m[1] || m[2] || m[3] || m[4] || m[5]));
             const lines = (rx) => new Set(
@@ -7445,8 +7445,8 @@ var require_lens = __commonJS({
             return !!fn && !MATCHER.test(fn);
           };
           const commented = (ln) => /\/\/|\/\*|(?:^|\s)#|^\s*\*/.test(ln.replace(STRING, '""'));
-          const cents = (num2) => /^-?\d{3,}$/.test(num2) ? [num2.slice(0, -2) + "." + num2.slice(-2)] : [];
-          const names = (text, num2) => [num2, "±" + num2.replace(/^-/, ""), ...cents(num2)].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
+          const cents = (num) => /^-?\d{3,}$/.test(num) ? [num.slice(0, -2) + "." + num.slice(-2)] : [];
+          const names = (text, num) => [num, "±" + num.replace(/^-/, ""), ...cents(num)].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
           for (const e of ev) {
             if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
             const blanked = linesOf(e), raw = String(e.new_content).split("\n");
@@ -8552,6 +8552,77 @@ var require_cursor_hooks = __commonJS({
       }
       return removed;
     }
+    var VERSION2 = 1;
+    var MAX_COMMAND2 = 2e3;
+    var MAX_OUTPUT2 = 2e4;
+    var MAX_EDIT2 = 2e4;
+    var MAX_EDITS2 = 50;
+    var MAX_FILE2 = 2e5;
+    var SAFE_ID2 = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+    var WRITES = /* @__PURE__ */ new Set(["Write", "StrReplace", "Edit", "MultiEdit", "EditNotebook", "ApplyPatch"]);
+    var str2 = (v) => typeof v === "string" ? v : "";
+    var head = (s, n) => s.length > n ? s.slice(0, n) : s;
+    var tail = (s, n) => s.length > n ? s.slice(-n) : s;
+    var num = (v) => typeof v === "number" && isFinite(v) ? v : void 0;
+    function exitCodeOf(out) {
+      if (out && typeof out === "object") return num(out.exitCode);
+      try {
+        return num(JSON.parse(str2(out)).exitCode);
+      } catch (e) {
+        return void 0;
+      }
+    }
+    function fromPayload(p, now, mask2) {
+      if (!p || typeof p !== "object" || !SAFE_ID2.test(str2(p.conversation_id))) return null;
+      const base = { v: VERSION2, ts: now.toISOString(), conversation_id: p.conversation_id, generation_id: str2(p.generation_id) || void 0 };
+      const ev = p.hook_event_name;
+      if (ev === "afterShellExecution") {
+        const output = str2(p.output);
+        return Object.assign(base, {
+          event: "shell",
+          tool_use_id: str2(p.tool_use_id) || void 0,
+          command: mask2(head(str2(p.command), MAX_COMMAND2)),
+          output: mask2(tail(output, MAX_OUTPUT2)),
+          output_chars: output.length,
+          duration: num(p.duration)
+        });
+      }
+      if (ev === "afterFileEdit") {
+        const edits = (Array.isArray(p.edits) ? p.edits : []).slice(0, MAX_EDITS2);
+        return Object.assign(base, {
+          event: "edit",
+          file_path: str2(p.file_path),
+          edits: edits.map((e) => ({ old: head(str2(e && e.old_string), MAX_EDIT2), new: head(str2(e && e.new_string), MAX_EDIT2) }))
+        });
+      }
+      if ((ev === "postToolUse" || ev === "postToolUseFailure") && p.tool_name === "Shell") {
+        const code = exitCodeOf(p.tool_output);
+        return Object.assign(base, {
+          event: "exit",
+          tool_use_id: str2(p.tool_use_id) || void 0,
+          command: mask2(head(str2(p.tool_input && p.tool_input.command), MAX_COMMAND2)),
+          exit_code: code,
+          failed: ev === "postToolUseFailure" || code !== void 0 && code !== 0
+        });
+      }
+      if (ev === "postToolUse" && WRITES.has(p.tool_name) && p.tool_input && typeof p.tool_input.content === "string") {
+        const content = p.tool_input.content;
+        if (content.length > MAX_FILE2) return null;
+        return Object.assign(base, { event: "file", file_path: str2(p.tool_input.file_path) || str2(p.tool_input.path), content });
+      }
+      if (ev === "stop") {
+        return Object.assign(base, {
+          event: "stop",
+          status: str2(p.status) || void 0,
+          model: str2(p.model_id) || str2(p.model) || void 0,
+          input_tokens: num(p.input_tokens),
+          output_tokens: num(p.output_tokens),
+          cache_read_tokens: num(p.cache_read_tokens),
+          cache_write_tokens: num(p.cache_write_tokens)
+        });
+      }
+      return null;
+    }
     var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     function readLog({ home, id, platform = process.platform, dir = "" }) {
       if (typeof id !== "string" || !UUID.test(id)) return null;
@@ -8561,14 +8632,37 @@ var require_cursor_hooks = __commonJS({
       } catch {
         return null;
       }
-      const lines = [];
+      return fromLines(linesOf(text, id));
+    }
+    function linesOf(text, id, mask2 = (s) => s) {
+      const lines = [], when = /* @__PURE__ */ new Date(0);
       for (const l of text.split("\n")) {
         try {
           const r = JSON.parse(l);
-          if (r && r.v === 1 && r.conversation_id === id) lines.push(r);
+          if (!r || r.conversation_id !== id) continue;
+          if (r.v === 1) lines.push(r);
+          else {
+            const x = fromPayload(asPayload(r), when, mask2);
+            if (x) lines.push(x);
+          }
         } catch {
         }
       }
+      return lines;
+    }
+    var EVENTS = /* @__PURE__ */ new Set(["afterShellExecution", "afterFileEdit", "postToolUse", "postToolUseFailure", "stop"]);
+    function asPayload(r) {
+      const name = typeof r.hook_event_name === "string" ? r.hook_event_name : EVENTS.has(r.event) ? r.event : "";
+      if (!name) return null;
+      const p = Object.assign({}, r, { hook_event_name: name });
+      if (!Array.isArray(p.edits) && p.changes && typeof p.changes === "object")
+        p.edits = (Array.isArray(p.changes) ? p.changes : [p.changes]).map((c) => ({
+          old_string: c && (typeof c.old === "string" ? c.old : c.old_string),
+          new_string: c && (typeof c.new === "string" ? c.new : c.new_string)
+        }));
+      return p;
+    }
+    function fromLines(lines) {
       const exit = /* @__PURE__ */ new Map();
       for (const r of lines) {
         if (r.event !== "exit" || !r.tool_use_id) continue;
@@ -8620,6 +8714,39 @@ var require_cursor_hooks = __commonJS({
       }
       return s;
     }
+    var NEAR_FILES = 300;
+    var NEAR_MAX = 50 * 1024 * 1024;
+    function readLogNear({ file, id, mask: mask2 = (s) => s }) {
+      if (typeof id !== "string" || !UUID.test(id) || typeof file !== "string" || !file) return null;
+      const dir = path2.dirname(file), self2 = path2.resolve(file);
+      const entries = (d) => {
+        try {
+          return fs2.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        } catch {
+          return [];
+        }
+      };
+      const found = [];
+      const look = (d) => {
+        for (const e of entries(d)) if (e.isFile() && e.name.endsWith(".jsonl") && path2.resolve(d, e.name) !== self2) found.push(path2.join(d, e.name));
+      };
+      look(dir);
+      for (const e of entries(dir)) if (e.isDirectory()) look(path2.join(dir, e.name));
+      if (path2.dirname(dir) !== dir) look(path2.dirname(dir));
+      for (const f of found.slice(0, NEAR_FILES)) {
+        let text;
+        try {
+          if (fs2.statSync(f).size > NEAR_MAX) continue;
+          text = fs2.readFileSync(f, "utf8");
+        } catch {
+          continue;
+        }
+        if (!text.includes(id)) continue;
+        const lines = linesOf(text, id, mask2);
+        if (lines.length) return Object.assign(fromLines(lines), { file: f });
+      }
+      return null;
+    }
     function isRecording({ home, platform = process.platform }) {
       const r = readHooks(paths(home, platform).hooksFile);
       return !r.error && r.exists && installed(r.json);
@@ -8664,7 +8791,15 @@ var require_cursor_hooks = __commonJS({
       refresh,
       cleanLogs,
       isRecording,
-      readLog
+      readLog,
+      readLogNear,
+      fromPayload,
+      VERSION: VERSION2,
+      MAX_COMMAND: MAX_COMMAND2,
+      MAX_OUTPUT: MAX_OUTPUT2,
+      MAX_EDIT: MAX_EDIT2,
+      MAX_EDITS: MAX_EDITS2,
+      MAX_FILE: MAX_FILE2
     };
   }
 });
@@ -9595,8 +9730,8 @@ var require_lint = __commonJS({
         }
         const path2 = bareName(at.join("/"));
         const all = [...files.keys()].filter((f) => f !== file);
-        const tail2 = (f) => path2.includes("/") && (bareName(f).endsWith("/" + path2) || path2.endsWith("/" + bareName(f)));
-        return all.find((f) => bareName(f) === path2) || all.find(tail2) || "";
+        const tail = (f) => path2.includes("/") && (bareName(f).endsWith("/" + path2) || path2.endsWith("/" + bareName(f)));
+        return all.find((f) => bareName(f) === path2) || all.find(tail) || "";
       }
       function importedAsserting(file, code, files, seen = /* @__PURE__ */ new Set()) {
         const out = /* @__PURE__ */ new Set();
@@ -10528,78 +10663,11 @@ var Lens2 = require_lens();
 var I18N2 = require_i18n();
 var CursorHooks = require_cursor_hooks();
 I18N2.set("en");
-var VERSION = 1;
-var MAX_COMMAND = 2e3;
-var MAX_OUTPUT = 2e4;
-var MAX_EDIT = 2e4;
-var MAX_EDITS = 50;
-var MAX_FILE = 2e5;
+var { VERSION, MAX_COMMAND, MAX_OUTPUT, MAX_EDIT, MAX_EDITS, MAX_FILE } = CursorHooks;
 var SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-var WRITES = /* @__PURE__ */ new Set(["Write", "StrReplace", "Edit", "MultiEdit", "EditNotebook", "ApplyPatch"]);
 var str = (v) => typeof v === "string" ? v : "";
-var head = (s, n) => s.length > n ? s.slice(0, n) : s;
-var tail = (s, n) => s.length > n ? s.slice(-n) : s;
 var mask = (s) => Lens2.redactSecrets(s).text;
-var num = (v) => typeof v === "number" && isFinite(v) ? v : void 0;
-function exitCodeOf(out) {
-  if (out && typeof out === "object") return num(out.exitCode);
-  try {
-    return num(JSON.parse(str(out)).exitCode);
-  } catch (e) {
-    return void 0;
-  }
-}
-function record(p, now) {
-  if (!p || typeof p !== "object" || !SAFE_ID.test(str(p.conversation_id))) return null;
-  const base = { v: VERSION, ts: now.toISOString(), conversation_id: p.conversation_id, generation_id: str(p.generation_id) || void 0 };
-  const ev = p.hook_event_name;
-  if (ev === "afterShellExecution") {
-    const output = str(p.output);
-    return Object.assign(base, {
-      event: "shell",
-      tool_use_id: str(p.tool_use_id) || void 0,
-      command: mask(head(str(p.command), MAX_COMMAND)),
-      output: mask(tail(output, MAX_OUTPUT)),
-      output_chars: output.length,
-      duration: num(p.duration)
-    });
-  }
-  if (ev === "afterFileEdit") {
-    const edits = (Array.isArray(p.edits) ? p.edits : []).slice(0, MAX_EDITS);
-    return Object.assign(base, {
-      event: "edit",
-      file_path: str(p.file_path),
-      edits: edits.map((e) => ({ old: head(str(e && e.old_string), MAX_EDIT), new: head(str(e && e.new_string), MAX_EDIT) }))
-    });
-  }
-  if ((ev === "postToolUse" || ev === "postToolUseFailure") && p.tool_name === "Shell") {
-    const code = exitCodeOf(p.tool_output);
-    return Object.assign(base, {
-      event: "exit",
-      tool_use_id: str(p.tool_use_id) || void 0,
-      command: mask(head(str(p.tool_input && p.tool_input.command), MAX_COMMAND)),
-      exit_code: code,
-      failed: ev === "postToolUseFailure" || code !== void 0 && code !== 0
-    });
-  }
-  if (ev === "postToolUse" && WRITES.has(p.tool_name) && p.tool_input && typeof p.tool_input.content === "string") {
-    const content = p.tool_input.content;
-    if (content.length > MAX_FILE) return null;
-    return Object.assign(base, { event: "file", file_path: str(p.tool_input.file_path) || str(p.tool_input.path), content });
-  }
-  if (ev === "stop") {
-    return Object.assign(base, {
-      event: "stop",
-      status: str(p.status) || void 0,
-      model: str(p.model_id) || str(p.model) || void 0,
-      input_tokens: num(p.input_tokens),
-      output_tokens: num(p.output_tokens),
-      cache_read_tokens: num(p.cache_read_tokens),
-      cache_write_tokens: num(p.cache_write_tokens)
-    });
-  }
-  return null;
-}
+var record = (p, now) => CursorHooks.fromPayload(p, now, mask);
 var logDir = (env) => env.SESSIONLENS_HOOK_LOG || path.join(os.homedir(), ".cursor", "sessionlens", "log");
 function handle(input, { env = process.env, now = /* @__PURE__ */ new Date() } = {}) {
   try {

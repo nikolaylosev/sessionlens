@@ -254,6 +254,124 @@ test("picked in the panel: the log's results; Import again gets a log written af
   }
 });
 
+/* 0.8.13: the journal of a Cursor chat that another tool wrote (a colleague's hooks), next to its transcript: Cursor's
+   events as they came, one line each. The import reads it as the hook's own log when this machine has none. */
+const TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+function besideTranscript(id, lines, where = "hooks/journal.jsonl") {
+  // a folder of its own above the transcript's, for a journal there
+  const d = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sl-hooknear-")), "chat");
+  fs.mkdirSync(d);
+  const file = path.join(d, id + ".jsonl");
+  fs.writeFileSync(file, TRANSCRIPT);
+  fs.mkdirSync(path.dirname(path.join(d, where)), { recursive: true });
+  fs.writeFileSync(path.join(d, where), lines.join("\n") + "\n");
+  return file;
+}
+const mask = (s) => Lens.redactSecrets(s).text;
+
+test("readLogNear: Cursor's events next to the transcript read as the hook's own log; another chat's lines left out", () => {
+  const h = home(),
+    id = writeLog(h);
+  const own = H.readLog({ home: h, id });
+  const other = crypto.randomUUID();
+  const lines = [...EVENTS.map((e) => e.split(CAPTURED).join(id)), EVENTS[0].split(CAPTURED).join(other)];
+  for (const where of ["hooks/journal.jsonl", "journal.jsonl", "../journal.jsonl"]) {
+    const file = besideTranscript(id, lines, where);
+    const near = H.readLogNear({ file, id, mask });
+    assert.deepEqual(near.outputs, own.outputs, where);
+    assert.deepEqual(near.edits, own.edits, where);
+    assert.deepEqual(near.usage, own.usage, where);
+    assert.equal(path.basename(near.file), "journal.jsonl");
+  }
+  // two journals of the chat: the one nearest the transcript, not both (each command would come twice)
+  const two = besideTranscript(id, lines, "a.jsonl");
+  fs.writeFileSync(path.join(path.dirname(two), "..", "b.jsonl"), lines.join("\n"));
+  const first = H.readLogNear({ file: two, id, mask });
+  assert.deepEqual([path.basename(first.file), first.outputs.length], ["a.jsonl", own.outputs.length]);
+  // the hook's own lines, a colleague's log made with SessionLens, read too
+  const ownLines = fs
+    .readFileSync(path.join(H.paths(h).logDir, id + ".jsonl"), "utf8")
+    .trim()
+    .split("\n");
+  assert.deepEqual(H.readLogNear({ file: besideTranscript(id, ownLines), id }).outputs, own.outputs);
+});
+
+test("readLogNear: commands and outputs masked; an edit given as event and changes; nothing to read is null", () => {
+  const id = crypto.randomUUID();
+  const lines = [
+    JSON.stringify({
+      conversation_id: id,
+      hook_event_name: "afterShellExecution",
+      command: "export GITHUB_TOKEN=" + TOKEN + " && pytest -q",
+      output: "token " + TOKEN + "\n1 passed",
+    }),
+    JSON.stringify({ conversation_id: id, event: "afterFileEdit", file_path: "/p/t.py", changes: { old: "a = 1\n", new: "a = 2\n" } }),
+    JSON.stringify({ conversation_id: id, event: "postToolUse", tool_name: "Write", tool_input: { file_path: "/p/t.py", content: "a = 2\nassert a == 2\n" } }),
+  ];
+  const near = H.readLogNear({ file: besideTranscript(id, lines), id, mask });
+  assert.deepEqual(
+    near.outputs.map((o) => [o.command, o.output]),
+    [["export GITHUB_TOKEN=[REDACTED] && pytest -q", "token [REDACTED]\n1 passed"]],
+  );
+  assert.deepEqual(near.edits, [{ path: "/p/t.py", before: "a = 1\nassert a == 2\n", after: "a = 2\nassert a == 2\n" }]);
+  // no journal of this chat, only the transcript itself, or an id that is no chat's
+  assert.equal(H.readLogNear({ file: besideTranscript(id, [JSON.stringify({ conversation_id: crypto.randomUUID(), event: "stop" })]), id }), null);
+  const lone = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sl-hooknear-")), id + ".jsonl");
+  fs.writeFileSync(lone, TRANSCRIPT);
+  assert.equal(H.readLogNear({ file: lone, id }), null);
+  assert.equal(H.readLogNear({ file: besideTranscript(id, lines), id: "../" + id }), null);
+});
+
+test("picked in the panel with no log here: the journal next to the transcript gives the runs their results", async () => {
+  const h = home();
+  const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = h;
+  process.env.USERPROFILE = h;
+  try {
+    const id = crypto.randomUUID();
+    // the capture's events, and one more command with a token in it
+    const leak = JSON.stringify({ conversation_id: id, hook_event_name: "afterShellExecution", command: "env", output: "GITHUB_TOKEN=" + TOKEN });
+    const file = besideTranscript(id, [...EVENTS.map((e) => e.split(CAPTURED).join(id)), leak]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-hookimp-store-"));
+    const host = bootHost({
+      storageDir: dir,
+      globalState: {
+        storageVersion: 2,
+        settings: { profile: "qa-python", transcriptSource: "cursor", lint: false, rulesTarget: "claude", modelPool: [], defaultModelId: null },
+      },
+      vscode: { openDialogAnswer: [{ scheme: "file", fsPath: file, toString: () => "file://" + file }] },
+    });
+    const sb = await openPage(host);
+    await sb.ready();
+    click(sb, "#file");
+    await until(() => !sb.document.querySelector("#name-row").hidden);
+    sb.document.querySelector("#name-go").click();
+    await until(() => host.calls.output.some((l) => /analysis \(import\)/.test(l)));
+    await sb.idle();
+    const out = host.calls.output.join("\n");
+    assert.match(out, /cursor: the hook journal next to the transcript: journal\.jsonl/);
+    assert.match(out, /cursor: the output of 5 commands from the hook journal next to the transcript/);
+    const st = createStore({ dir: path.join(dir, "sessions") });
+    await st.open();
+    const s = (await st.get(st.list()[0].id)).session;
+    assert.deepEqual(
+      runs(s.events).filter((r) => /pytest -q/.test(r[0])),
+      [
+        [".venv/bin/python -m pytest -q", "1/1", false],
+        [".venv/bin/python -m pytest -q && ls -la tests", "2/0", false],
+      ],
+    );
+    // masked as the hook masks its own lines
+    assert.ok(!JSON.stringify(s).includes(TOKEN));
+    assert.deepEqual(sb.errors, []);
+    sb.close();
+  } finally {
+    for (const [k, v] of Object.entries(env))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+  }
+});
+
 test("cursor:log: the log of a chat by its id; none is an empty answer; an id that is no UUID is refused", async () => {
   const h = home();
   const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };

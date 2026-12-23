@@ -39,85 +39,17 @@ const CursorHooks = require("../../cursor-hooks.js");
 
 I18N.set("en"); // the UI is English only (0.1.110)
 
-const VERSION = 1;
-const MAX_COMMAND = 2000;
-const MAX_OUTPUT = 20000; // as much of a command's output as a stored session keeps (sessions.js keptOutputs)
-const MAX_EDIT = 20000;
-const MAX_EDITS = 50;
-const MAX_FILE = 200000; // as much of a file's earlier version as the import keeps (lens.js prev_content)
+// what a line keeps, and how a Cursor event becomes one: cursor-hooks.js (0.8.13), where the import reads a journal of
+// Cursor's events written by another tool the same way
+const { VERSION, MAX_COMMAND, MAX_OUTPUT, MAX_EDIT, MAX_EDITS, MAX_FILE } = CursorHooks;
 // a conversation id is a file name here: nothing that could leave the log folder
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// Cursor's tools that write a file, as postToolUse names them (an edit too comes as Write, with the whole file)
-const WRITES = new Set(["Write", "StrReplace", "Edit", "MultiEdit", "EditNotebook", "ApplyPatch"]);
 
 const str = (v) => (typeof v === "string" ? v : "");
-const head = (s, n) => (s.length > n ? s.slice(0, n) : s);
-const tail = (s, n) => (s.length > n ? s.slice(-n) : s);
 const mask = (s) => Lens.redactSecrets(s).text;
-const num = (v) => (typeof v === "number" && isFinite(v) ? v : undefined);
-
-/* Cursor's tool_output is a JSON string ({"output":…,"exitCode":0}); a failure may say it some other way */
-function exitCodeOf(out) {
-  if (out && typeof out === "object") return num(out.exitCode);
-  try {
-    return num(JSON.parse(str(out)).exitCode);
-  } catch (e) {
-    return undefined;
-  }
-}
 
 /* the line to append for one event, or null: an event SessionLens does not keep */
-function record(p, now) {
-  if (!p || typeof p !== "object" || !SAFE_ID.test(str(p.conversation_id))) return null;
-  const base = { v: VERSION, ts: now.toISOString(), conversation_id: p.conversation_id, generation_id: str(p.generation_id) || undefined };
-  const ev = p.hook_event_name;
-  if (ev === "afterShellExecution") {
-    const output = str(p.output);
-    return Object.assign(base, {
-      event: "shell",
-      tool_use_id: str(p.tool_use_id) || undefined,
-      command: mask(head(str(p.command), MAX_COMMAND)),
-      output: mask(tail(output, MAX_OUTPUT)),
-      output_chars: output.length,
-      duration: num(p.duration),
-    });
-  }
-  if (ev === "afterFileEdit") {
-    const edits = (Array.isArray(p.edits) ? p.edits : []).slice(0, MAX_EDITS);
-    return Object.assign(base, {
-      event: "edit",
-      file_path: str(p.file_path),
-      edits: edits.map((e) => ({ old: head(str(e && e.old_string), MAX_EDIT), new: head(str(e && e.new_string), MAX_EDIT) })),
-    });
-  }
-  if ((ev === "postToolUse" || ev === "postToolUseFailure") && p.tool_name === "Shell") {
-    const code = exitCodeOf(p.tool_output);
-    return Object.assign(base, {
-      event: "exit",
-      tool_use_id: str(p.tool_use_id) || undefined,
-      command: mask(head(str(p.tool_input && p.tool_input.command), MAX_COMMAND)),
-      exit_code: code,
-      failed: ev === "postToolUseFailure" || (code !== undefined && code !== 0),
-    });
-  }
-  if (ev === "postToolUse" && WRITES.has(p.tool_name) && p.tool_input && typeof p.tool_input.content === "string") {
-    const content = p.tool_input.content;
-    if (content.length > MAX_FILE) return null; // a cut file is no version of it
-    return Object.assign(base, { event: "file", file_path: str(p.tool_input.file_path) || str(p.tool_input.path), content });
-  }
-  if (ev === "stop") {
-    return Object.assign(base, {
-      event: "stop",
-      status: str(p.status) || undefined,
-      model: str(p.model_id) || str(p.model) || undefined,
-      input_tokens: num(p.input_tokens),
-      output_tokens: num(p.output_tokens),
-      cache_read_tokens: num(p.cache_read_tokens),
-      cache_write_tokens: num(p.cache_write_tokens),
-    });
-  }
-  return null;
-}
+const record = (p, now) => CursorHooks.fromPayload(p, now, mask);
 
 const logDir = (env) => env.SESSIONLENS_HOOK_LOG || path.join(os.homedir(), ".cursor", "sessionlens", "log");
 

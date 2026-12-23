@@ -204,6 +204,92 @@ function cleanLogs({ home, now = Date.now(), days = LOG_DAYS, platform = process
   return removed;
 }
 
+/* ---- a line of the log, from one of Cursor's hook events (the hook's own code until 0.8.13) ----
+   What is kept (Cursor 3.25, captured 21 Oct 2026, test/fixtures/cursor-hooks): shell (afterShellExecution: the
+   command, the end of its output, how long it ran, the call's id), exit (postToolUse / postToolUseFailure of a Shell
+   call: the exit code), edit (afterFileEdit: the old and new text of each edit), file (postToolUse of a write: the
+   whole file after it), stop (the status and the tokens of the reply). Here so that the hook writes its lines with it
+   and the import reads a journal of Cursor's events as another tool wrote them (readLogNear) the same way. */
+const VERSION = 1;
+const MAX_COMMAND = 2000;
+const MAX_OUTPUT = 20000; // as much of a command's output as a stored session keeps (sessions.js keptOutputs)
+const MAX_EDIT = 20000;
+const MAX_EDITS = 50;
+const MAX_FILE = 200000; // as much of a file's earlier version as the import keeps (lens.js prev_content)
+// a conversation id is a file name in the log folder: nothing that could leave it
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// Cursor's tools that write a file, as postToolUse names them (an edit too comes as Write, with the whole file)
+const WRITES = new Set(["Write", "StrReplace", "Edit", "MultiEdit", "EditNotebook", "ApplyPatch"]);
+
+const str = (v) => (typeof v === "string" ? v : "");
+const head = (s, n) => (s.length > n ? s.slice(0, n) : s);
+const tail = (s, n) => (s.length > n ? s.slice(-n) : s);
+const num = (v) => (typeof v === "number" && isFinite(v) ? v : undefined);
+
+/* Cursor's tool_output is a JSON string ({"output":…,"exitCode":0}); a failure may say it some other way */
+function exitCodeOf(out) {
+  if (out && typeof out === "object") return num(out.exitCode);
+  try {
+    return num(JSON.parse(str(out)).exitCode);
+  } catch (e) {
+    return undefined;
+  }
+}
+
+/* One of Cursor's hook events → the line the log keeps of it, or null: an event SessionLens does not keep.
+   mask(text) → the text with its tokens hidden (Lens.redactSecrets): commands and outputs go through it. */
+function fromPayload(p, now, mask) {
+  if (!p || typeof p !== "object" || !SAFE_ID.test(str(p.conversation_id))) return null;
+  const base = { v: VERSION, ts: now.toISOString(), conversation_id: p.conversation_id, generation_id: str(p.generation_id) || undefined };
+  const ev = p.hook_event_name;
+  if (ev === "afterShellExecution") {
+    const output = str(p.output);
+    return Object.assign(base, {
+      event: "shell",
+      tool_use_id: str(p.tool_use_id) || undefined,
+      command: mask(head(str(p.command), MAX_COMMAND)),
+      output: mask(tail(output, MAX_OUTPUT)),
+      output_chars: output.length,
+      duration: num(p.duration),
+    });
+  }
+  if (ev === "afterFileEdit") {
+    const edits = (Array.isArray(p.edits) ? p.edits : []).slice(0, MAX_EDITS);
+    return Object.assign(base, {
+      event: "edit",
+      file_path: str(p.file_path),
+      edits: edits.map((e) => ({ old: head(str(e && e.old_string), MAX_EDIT), new: head(str(e && e.new_string), MAX_EDIT) })),
+    });
+  }
+  if ((ev === "postToolUse" || ev === "postToolUseFailure") && p.tool_name === "Shell") {
+    const code = exitCodeOf(p.tool_output);
+    return Object.assign(base, {
+      event: "exit",
+      tool_use_id: str(p.tool_use_id) || undefined,
+      command: mask(head(str(p.tool_input && p.tool_input.command), MAX_COMMAND)),
+      exit_code: code,
+      failed: ev === "postToolUseFailure" || (code !== undefined && code !== 0),
+    });
+  }
+  if (ev === "postToolUse" && WRITES.has(p.tool_name) && p.tool_input && typeof p.tool_input.content === "string") {
+    const content = p.tool_input.content;
+    if (content.length > MAX_FILE) return null; // a cut file is no version of it
+    return Object.assign(base, { event: "file", file_path: str(p.tool_input.file_path) || str(p.tool_input.path), content });
+  }
+  if (ev === "stop") {
+    return Object.assign(base, {
+      event: "stop",
+      status: str(p.status) || undefined,
+      model: str(p.model_id) || str(p.model) || undefined,
+      input_tokens: num(p.input_tokens),
+      output_tokens: num(p.output_tokens),
+      cache_read_tokens: num(p.cache_read_tokens),
+      cache_write_tokens: num(p.cache_write_tokens),
+    });
+  }
+  return null;
+}
+
 /* The log of one chat as the import of a Cursor transcript takes Cursor's database (cursor-db.js), or null when there
    is none: { outputs: [{ command, output, exitCode }], edits: [{ path, before, after }], usage }, in the order they
    came; usage: the tokens of its replies, as Lens.usageOf gives them (null without a stop line).
@@ -221,15 +307,46 @@ function readLog({ home, id, platform = process.platform, dir = "" }) {
   } catch {
     return null;
   }
-  const lines = [];
+  return fromLines(linesOf(text, id));
+}
+/* The lines of one chat in a log's text: the hook's own (v 1), and since 0.8.13 Cursor's events as they came, turned
+   into the same lines (asPayload); mask: as fromPayload's (none needed for the hook's own lines, which it masked when
+   it wrote them). */
+function linesOf(text, id, mask = (s) => s) {
+  const lines = [],
+    when = new Date(0);
   for (const l of text.split("\n")) {
     try {
       const r = JSON.parse(l);
-      if (r && r.v === 1 && r.conversation_id === id) lines.push(r);
+      if (!r || r.conversation_id !== id) continue;
+      if (r.v === 1) lines.push(r);
+      else {
+        const x = fromPayload(asPayload(r), when, mask);
+        if (x) lines.push(x);
+      }
     } catch {
       /* a half-written or broken line: left out */
     }
   }
+  return lines;
+}
+/* A line of another tool's journal as Cursor sends the event: the event's name in hook_event_name, or in event
+   (afterShellExecution, afterFileEdit…); an edit's texts in edits [{ old_string, new_string }], or in changes, one
+   { old, new } or a list of them (the shape of a colleague's journal, from its documentation). */
+const EVENTS = new Set(["afterShellExecution", "afterFileEdit", "postToolUse", "postToolUseFailure", "stop"]);
+function asPayload(r) {
+  const name = typeof r.hook_event_name === "string" ? r.hook_event_name : EVENTS.has(r.event) ? r.event : "";
+  if (!name) return null;
+  const p = Object.assign({}, r, { hook_event_name: name });
+  if (!Array.isArray(p.edits) && p.changes && typeof p.changes === "object")
+    p.edits = (Array.isArray(p.changes) ? p.changes : [p.changes]).map((c) => ({
+      old_string: c && (typeof c.old === "string" ? c.old : c.old_string),
+      new_string: c && (typeof c.new === "string" ? c.new : c.new_string),
+    }));
+  return p;
+}
+// a chat's lines → { outputs, edits, usage }
+function fromLines(lines) {
   /* Cursor's postToolUseFailure names no exit code, seen on Cursor 3.27 (0.1.138): the line says failed, and such a command
      counts as exit code 1, so it is not taken for one that passed. */
   const exit = new Map();
@@ -292,6 +409,48 @@ function undone(after, eds) {
   return s;
 }
 
+/* 0.8.13: the journal of a Cursor chat that another tool wrote, such as a colleague's hooks, next to its transcript:
+   a .jsonl file in the transcript's folder, in a folder inside it, or in the folder above, with lines of this chat
+   (conversation_id) that are the hook's own or Cursor's events as they came (hook_event_name, command, output,
+   file_path, edits). Lines of other chats in the same file are left out. Only the first such file, looked for in that
+   order and by name: two journals of one chat (a colleague's own and SessionLens's) would give each command twice.
+   Read when the chat has no log of this machine's hook (readLog). file: the transcript; mask: as fromPayload's.
+   → as readLog gives it, with file: the journal read; or null */
+const NEAR_FILES = 300;
+const NEAR_MAX = 50 * 1024 * 1024;
+function readLogNear({ file, id, mask = (s) => s }) {
+  if (typeof id !== "string" || !UUID.test(id) || typeof file !== "string" || !file) return null;
+  const dir = path.dirname(file),
+    self = path.resolve(file);
+  const entries = (d) => {
+    try {
+      return fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    } catch {
+      return [];
+    }
+  };
+  const found = [];
+  const look = (d) => {
+    for (const e of entries(d)) if (e.isFile() && e.name.endsWith(".jsonl") && path.resolve(d, e.name) !== self) found.push(path.join(d, e.name));
+  };
+  look(dir);
+  for (const e of entries(dir)) if (e.isDirectory()) look(path.join(dir, e.name));
+  if (path.dirname(dir) !== dir) look(path.dirname(dir));
+  for (const f of found.slice(0, NEAR_FILES)) {
+    let text;
+    try {
+      if (fs.statSync(f).size > NEAR_MAX) continue;
+      text = fs.readFileSync(f, "utf8");
+    } catch {
+      continue;
+    }
+    if (!text.includes(id)) continue;
+    const lines = linesOf(text, id, mask);
+    if (lines.length) return Object.assign(fromLines(lines), { file: f });
+  }
+  return null;
+}
+
 function isRecording({ home, platform = process.platform }) {
   const r = readHooks(paths(home, platform).hooksFile);
   return !r.error && r.exists && installed(r.json);
@@ -343,4 +502,12 @@ module.exports = {
   cleanLogs,
   isRecording,
   readLog,
+  readLogNear,
+  fromPayload,
+  VERSION,
+  MAX_COMMAND,
+  MAX_OUTPUT,
+  MAX_EDIT,
+  MAX_EDITS,
+  MAX_FILE,
 };
