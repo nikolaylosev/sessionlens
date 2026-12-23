@@ -453,8 +453,10 @@ Walk-through:
   and a measurement of the suggestions against the person's verdicts would compare the model with itself. An exported
   `verdicts.json` row keeps `by`; the panel's import keeps it on the verdict and on an external row
   (`calibStatsBySource()` skips it), and the CLI's `--verdicts` skips the row. Editing the note keeps `by`; a verdict
-  button drops it. A variant's quote is checked against the step it names (`quoteFound`); one the session does not
-  have is shown as such. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
+  button drops it. A variant's quote is checked against the step it names (`quoteFound`; for the final code also the
+  pieces of a file known only by its edits and its text at the end). One not there is looked for in the whole session
+  (`quoteAt`, 0.8.13): the card names the nearest step that has it, or the final code, and says "not in the session"
+  only when no step has it. The card looks it up anew for a variant stored as not found, so older suggestions get it. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
   in Statistics, its instructions on the Prompts tab) sends `LensSuggest.materials(s, findings)`: the person's messages
   whole, the specification, one line per step, the files the agent wrote at the findings' steps and their last
   versions, and the findings numbered `F1`, `F2`…, never a verdict or a note; over `MAX_CHARS` the versions of a step

@@ -2704,9 +2704,18 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
   }
   var stepOf = (s, f) => f.seq >= 0 || f.source !== "ai" ? f.seq : LensAI.quoteStep(s.events, f.evidence);
   var sgButtons = () => ({ ok: T("btn_ok"), fp: T("btn_fp"), later: T("btn_later") });
-  function sgWhy(x) {
-    const at = x.seq >= 0 ? `<a href="#e${esc(x.seq)}">seq ${esc(x.seq)}</a>` : esc(T("sg_final"));
-    const quote = x.quote ? ` · «${esc(x.quote)}» · ${at}${x.found ? "" : ` <span class="warn">${esc(T("sg_not_found"))}</span>`}` : "";
+  var sgStep = (seq) => `<a href="#e${esc(seq)}">seq ${esc(seq)}</a>`;
+  function sgMiss(s, x) {
+    if (x.found) return "";
+    const where = LensSuggest.quoteAt(s.events, x.seq, x.quote);
+    const named = x.seq >= 0 ? x.seq : -1;
+    if (where === named) return "";
+    const text = where === null ? esc(T("sg_not_found")) : where < 0 ? esc(T("sg_quote_final", { seq: named })) : esc(T(named < 0 ? "sg_quote_at_final" : "sg_quote_at", { seq: named })).replace("{at}", sgStep(where));
+    return ` <span class="warn">${text}</span>`;
+  }
+  function sgWhy(s, x) {
+    const at = x.seq >= 0 ? sgStep(x.seq) : esc(T("sg_final"));
+    const quote = x.quote ? ` · «${esc(x.quote)}» · ${at}${sgMiss(s, x)}` : "";
     return `<span class="sg-r">${esc(x.reason)}</span>` + quote;
   }
   function sgHtml(s, k, vd) {
@@ -2715,7 +2724,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const b = sgButtons();
     const taken = LensSuggest.variantIndex(sg, vd);
     const variants = sg.variants.map(
-      (x, i) => `<div class="sg-v${i === taken ? " used" : ""}" data-i="${i}"><div class="sg-h"><b class="sg-verdict ${esc(x.v)}">${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v])}</b><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${i === taken ? T("sg_used") : T("sg_use")}</button></div><div class="sg-why">${sgWhy(x)}</div>${x.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(x.note)}</div>` : ""}</div>`
+      (x, i) => `<div class="sg-v${i === taken ? " used" : ""}" data-i="${i}"><div class="sg-h"><b class="sg-verdict ${esc(x.v)}">${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v])}</b><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${i === taken ? T("sg_used") : T("sg_use")}</button></div><div class="sg-why">${sgWhy(s, x)}</div>${x.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(x.note)}</div>` : ""}</div>`
     ).join("");
     return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
   }

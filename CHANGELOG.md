@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.13
+
+### Fixed
+- **A suggested verdict's quote on another step is named so.** A variant whose quote was not on the step it named was
+  marked "the quote is not in the session", even when the quote was on another step. It now says where it is: "the quote
+  is at seq 12, not at seq 9", with a link to that step, or "not in the final code" for a quote from an earlier step. A
+  quote from the final code is looked for in the pieces of a file the agent only edited, and in its text read at the
+  end, too. "The quote is not in the session" stays only for a quote the session does not have. Suggestions stored
+  before are checked anew when the session is opened.
+
 ## 0.8.12
 
 ### Added

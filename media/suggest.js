@@ -13,8 +13,13 @@
      numbered them (ids F1, F2…, idOf). items: { [fkey]: { confidence, variants: [{ v, reason, seq, quote, found, note }] } }
      with v "ok", "fp" or "later" as the verdict buttons have it; missing: the findings the answer gave nothing for.
    quoteFound(events, seq, quote): the quote is in the step it names (its command, thought, text or file as it was
-     after it), or for seq -1 in the last version of a file the agent wrote. A quote the session does not have is shown
-     as such: the measurement found 95–99% of the quotes at their step.
+     after it), or for seq -1 in the final code: the last version of a file the agent wrote, the pieces of one it only
+     edited (fragment_only) or its text read from the disk at the end (text_at_end). The measurement found 95–99% of
+     the quotes at their step.
+   quoteAt(events, seq, quote) → where the quote is: seq when quoteFound, else the step nearest to the one named whose
+     command, thought, text or file version has it (for seq -1 the last such step), -1 for the final code, or null when
+     the session does not have it. The panel names that step: until 0.8.13 a quote on another step was marked as not in
+     the session at all.
    itemFor(s, k): the suggestion for the finding with key k, or null.
    materials(s, findings, { rules }) → { text, truncated }: what the model reads (PR 2): the person's messages in full,
      the specification, one line per step, the files the agent wrote, the files at the steps of the findings and their
@@ -39,21 +44,51 @@
   };
   const idOf = (/** @type {number} */ i) => "F" + (i + 1);
 
-  function quoteFound(events, seq, quote) {
-    const q = norm(quote).replace(/…$/, "");
-    if (!q || !Array.isArray(events)) return false;
-    const has = (/** @type {any} */ t) => norm(t).includes(q);
-    if (Number.isInteger(seq) && seq >= 0) {
-      const e = events.find((x) => x.seq === seq);
-      if (e && [e.cmd, e.thought, e.text, e.new_content].some(has)) return true;
-      // a file as it was at that step: its last version written at or before it
-      const last = new Map();
-      for (const x of events) if (x.seq <= seq && x.file && x.new_content != null) last.set(x.file, x);
-      return [...last.values()].some((x) => has(x.new_content));
-    }
+  // the texts of the final code: per file its last whole version, its last edited pieces and its text at the end
+  function finalTexts(/** @type {any[]} */ events) {
+    const whole = new Map(),
+      any = new Map();
+    for (const x of events)
+      if (x.file && x.new_content != null) {
+        any.set(x.file, x);
+        if (!x.fragment_only) whole.set(x.file, x);
+      }
+    const out = [];
+    for (const m of [whole, any]) for (const x of m.values()) out.push(x.new_content, x.text_at_end);
+    return out;
+  }
+  const needle = (/** @type {any} */ quote) => norm(quote).replace(/…$/, "");
+
+  function atNamed(/** @type {any[]} */ events, /** @type {number} */ seq, /** @type {(t: any) => boolean} */ has) {
+    if (!(Number.isInteger(seq) && seq >= 0)) return finalTexts(events).some(has);
+    const e = events.find((x) => x.seq === seq);
+    if (e && [e.cmd, e.thought, e.text, e.new_content].some(has)) return true;
+    // a file as it was at that step: its last version written at or before it
     const last = new Map();
-    for (const x of events) if (x.file && x.new_content != null && !x.fragment_only) last.set(x.file, x);
+    for (const x of events) if (x.seq <= seq && x.file && x.new_content != null) last.set(x.file, x);
     return [...last.values()].some((x) => has(x.new_content));
+  }
+
+  function quoteAt(events, seq, quote) {
+    const q = needle(quote);
+    if (!q || !Array.isArray(events)) return null;
+    const has = (/** @type {any} */ t) => t != null && norm(t).includes(q);
+    const named = Number.isInteger(seq) && seq >= 0 ? seq : -1;
+    if (atNamed(events, named, has)) return named;
+    // the steps that have it in their own text; the nearest to the one named, or for the final code the last
+    const at = events.filter((x) => Number.isInteger(x.seq) && [x.cmd, x.thought, x.text, x.new_content].some(has)).map((x) => x.seq);
+    if (at.length) {
+      if (named < 0) return Math.max(...at);
+      return at.reduce((a, b) => (Math.abs(b - named) < Math.abs(a - named) || (Math.abs(b - named) === Math.abs(a - named) && b < a) ? b : a));
+    }
+    // only in a file's text read at the end
+    if (named >= 0 && finalTexts(events).some(has)) return -1;
+    return null;
+  }
+
+  function quoteFound(events, seq, quote) {
+    const at = quoteAt(events, seq, quote);
+    return at !== null && at === (Number.isInteger(seq) && seq >= 0 ? seq : -1);
   }
 
   function variantOf(/** @type {any} */ x, /** @type {any[]} */ events) {
@@ -346,6 +381,7 @@ Every finding in the list gets an entry, in the same order.`;
     fromKeys,
     merge,
     quoteFound,
+    quoteAt,
     itemFor,
     idOf,
     materials,
