@@ -12,8 +12,9 @@
      CIP-T123 (Zephyr), US-45. A key needs a mark after it (. : ) or a dash), not only a space: "UTF-8 encoding is used"
      and "ISO-8601 dates" are text, not requirements; in a section headed as requirements a space is enough (KEY_IN_REQ).
      Since 0.1.142 a key may have a part in the middle, of letters first: E2E-auth-01 (the owner's DD-011, "### E2E-auth-01.
-     Вход по паролю и выход", read as 62 lines with no ID), PROJ-API-12. */
-  const KEY = "[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\\d{1,6}";
+     Вход по паролю и выход", read as 62 lines with no ID), PROJ-API-12. Since 0.8.13 one capital before such a part:
+     T-CART-012. The key is Lens.REQ_KEY (lens.js, loaded before this file), so a test's title reads IDs the same way. */
+  const KEY = (typeof Lens !== "undefined" ? Lens : require("./lens.js")).REQ_KEY;
   const ID_RE = new RegExp(
     String.raw`^\s*(?:[-*]\s*|\d+[.)]\s*|#{1,4}\s*)?(?:((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3})[.:)\s]|(` + KEY + String.raw`)(?:[.:)]|\s+[—–-]\s))\s*(.+)$`,
   );
@@ -359,13 +360,17 @@
 
   /* Whether a test's title or comment names a key (0.1.130): NAV-01 as written, or the way a name has to write it,
      nav_01 or NAV01, in any case; not inside a word or a longer number (NAV-010, XNAV-01). A key's middle part the same
-     way (0.1.142): E2E-auth-01, e2e_auth_01, E2EAUTH01. */
+     way (0.1.142): E2E-auth-01, e2e_auth_01, E2EAUTH01.
+     Since 0.8.13: a name in camelCase, as Java and Kotlin write it (testNav01Opens, testTCart012Add); and CART-012 is not
+     named by T-CART-012, which is a key of its own (a model's transition beside a requirement of the same number). */
   const KEY_ID = new RegExp("^" + KEY + "$");
   function namesKey(id, text) {
     const m = /^([A-Z][A-Z0-9]*)(?:-([A-Za-z][A-Za-z0-9]*))?-([A-Z]*)(\d+)$/.exec(id);
     if (!m) return false;
     const mid = m[2] ? m[2] + "[-_ ]?" : "";
-    return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i").test(text || "");
+    const rx = new RegExp(`(?<![A-Za-z0-9])(?<!(?<![A-Za-z0-9])[A-Z]-)${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i");
+    const t = String(text || "");
+    return rx.test(t) || rx.test(t.replace(/([a-z])([A-Z])/g, "$1 $2"));
   }
 
   /* Whether a text names this requirement as a test's title would (exp/mcp): an R ID by its R part, a key as namesKey

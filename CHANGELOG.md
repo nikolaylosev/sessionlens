@@ -9,6 +9,12 @@
   they give of such a line is checked against it. In one session the model's review called a branch unreachable because
   it read `== ""` where the code had `== "\u0080"`. A no-break space and an emoji's variation selector are left as they
   are.
+- **A requirement's ID of one capital and a middle part.** `T-CART-012`, as a model of an entity names its
+  transitions, is a requirement in a specification (`### T-CART-012. Add an item`), the task of a session, and an ID put
+  into a test's title. Until now the specification skipped such a line, the task read `CART-012`, and a test renamed to
+  `[T-CART-012] …` read as rewritten. A lone letter with a number (`T-34`, `F-16`) stays text. A test named
+  `[T-CART-012]` no longer covers a requirement `CART-012`, and a key in a camelCase name is found:
+  `testTCart012Add`, `testNav01Opens` (Java, Kotlin).
 
 ### Fixed
 - **A suggested verdict's quote on another step is named so.** A variant whose quote was not on the step it named was
