@@ -40,6 +40,7 @@
     evidence: f.evidence || null,
     source: f.source || "formal",
     ...modelOf(f),
+    ...(f.stack ? { stack: f.stack } : {}), // a second stack's finding: the profile whose code checks found it (0.8.12)
     verdict: (s.verdicts || {})[L().fkey(f)] || null,
   });
 
@@ -66,6 +67,18 @@
     });
     return I().t("unread_files", { n: groups.reduce((n, g) => n + g.files.length, 0), p: s.profile, list: list.join("; ") });
   }
+  /* "2 code files of another language were checked with … as well …: qa-php for a.php, b.php" (0.8.12), or "": a second
+     stack's files, which its profile's code checks read (Lens.secondStacks) */
+  function stacksLine(s) {
+    const groups = s.stacks || [];
+    if (!groups.length) return "";
+    const list = groups.map(({ profile, files }) => {
+      const names = files.slice(0, UNREAD_SHOWN).join(", ");
+      const more = files.length > UNREAD_SHOWN ? ` ${I().t("outdated_more", { n: files.length - UNREAD_SHOWN })}` : "";
+      return I().t("unread_group", { p: profile, list: names + more });
+    });
+    return I().t("stacks_files", { n: groups.reduce((n, g) => n + g.files.length, 0), p: s.profile, list: list.join("; ") });
+  }
   /* Whether the profile saw a test run or code it reads (Lens.sawWork), or something to report all the same: not a missing
      plan or specification, which says nothing of the work. In the owner's session of 14.12 the tests were Python and the
      profile qa-ts: "green", no findings, and the orchestrator took the work as checked (0.8.9). */
@@ -84,7 +97,7 @@
      checked: false beside it, as --fail-on and the list of sessions go by it */
   const verdictLabel = (r) => I().t("verdict_" + (r.checked === false ? "unchecked" : r.verdict));
   // what the reports say of the session's files: the lines above, those there are
-  const fileNotes = (s) => [uncheckedLine(s), profileLine(s), outdatedLine(s), unreadLine(s)].filter(Boolean);
+  const fileNotes = (s) => [uncheckedLine(s), profileLine(s), outdatedLine(s), unreadLine(s), stacksLine(s)].filter(Boolean);
 
   /* opts.context (the CLI's --ci): check names whose findings describe where the session ran, not how the agent worked.
      They leave findings for a list of their own, "context", and do not count in the verdict. */
@@ -103,6 +116,7 @@
       spec: s.specParsed,
       ...(s.outdated && s.outdated.length ? { outdatedFiles: s.outdated } : {}),
       ...(s.unread && s.unread.length ? { unreadFiles: s.unread } : {}),
+      ...(s.stacks && s.stacks.length ? { stacks: s.stacks } : {}),
       findings: findings.map((f) => row(s, f)),
       ...(context ? { context: s.findings.filter((f) => context.has(f.check)).map((f) => row(s, f)) } : {}),
       hiddenByCalibration: hiddenRows(s),
@@ -110,5 +124,5 @@
     };
   }
 
-  return { json, checked, modelOf, outdatedLine, unreadLine, profileLine, uncheckedLine, verdictLabel, fileNotes };
+  return { json, checked, modelOf, outdatedLine, unreadLine, stacksLine, profileLine, uncheckedLine, verdictLabel, fileNotes };
 });

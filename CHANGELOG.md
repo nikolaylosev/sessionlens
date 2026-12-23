@@ -16,6 +16,12 @@
   and `composer test` as runs. `phpunit.xml` counts as a runner config. The import suggests the profile for a
   session that runs PHPUnit or Pest, writes `*Test.php` files, or has a `composer.json` with either. The specification's
   coverage reads PHP tests in `qa-php` and in `qa-generic`.
+- **A second language in one session is checked too.** When a session's tests are in one language and part of its code
+  in another (Python tests over PHP cases, a Playwright suite with Python data checks), the files of the other language
+  were only named as "not reviewed". They now get the code checks of their own profile and its static analysis:
+  assertions made weaker, skips, delays, weak assertions, tests deleted. The session's profile still makes the process
+  checks and decides the colour. A finding of the other language says so (`stack` in the JSON report), and the report
+  lists those files. Import again reads a session stored before that has such files, since their text was not kept.
 - **Static analysis for PHP.** `qa-php` parses PHP with tree-sitter and has the four checks Java and C# have: a
   method that reads like a test but PHPUnit never runs it (not public, or no `#[Test]` and no `test` at the start of
   its name), a test or a Pest closure that calls code and asserts nothing, an empty `catch`, and `assertEquals` with

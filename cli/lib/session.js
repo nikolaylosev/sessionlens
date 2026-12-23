@@ -83,6 +83,23 @@ function reviewText(raw, o) {
   return { s, subagents: subagents.length, noToolCalls, text };
 }
 
+/* A second stack's lint engine (0.8.12): reviewText analyzes with the engines this process has loaded, the profile's
+   own; a session with code files of another stack (Lens.secondStacks) gets that stack's engine loaded, and is analyzed
+   once more when one came. o: the overrides and calibStats reviewText had. → r, its session analyzed with them */
+async function withStackEngines(r, o = {}) {
+  if (!r || !r.s || !r.s.stacks) return r;
+  const { loadEngine } = require("./engines");
+  const LensLint = require(path.join(MEDIA, "lint.js"));
+  let came = false;
+  for (const st of r.s.stacks) {
+    const lang = Lens.lintLanguage(Lens.profile(st.profile));
+    if (LensLint.available(lang)) continue;
+    if ((await loadEngine(lang)).state === "ready") came = true;
+  }
+  if (came) LensAnalyze.analyze(r.s, { settings: {}, overrides: o.overrides || {}, calibStats: o.calibStats });
+  return r;
+}
+
 /* The manifests of a session's project folder (0.1.159), as the panel's host reads them (extension.js
    projectManifests): only when that folder is the one the CLI runs in or inside it, since its path comes from the log;
    only the names of Lens.MANIFEST_NAMES and up to 5 *.csproj, each up to 256 KB. Anything else: none. */
@@ -123,4 +140,4 @@ function profileHintLine(text, events, profile, cwd) {
   return I18N.t("guess_cli", { p: hint.profile, cur: profile, why });
 }
 
-module.exports = { reviewText, ciContext, profileHintLine, projectManifests };
+module.exports = { reviewText, withStackEngines, ciContext, profileHintLine, projectManifests };

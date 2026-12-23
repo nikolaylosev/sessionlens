@@ -21,7 +21,7 @@ const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
-const { reviewText, ciContext, profileHintLine } = require("./session");
+const { reviewText, withStackEngines, ciContext, profileHintLine } = require("./session");
 const Preset = require("./preset");
 
 const FAIL_ON = { none: [], red: ["red"], yellow: ["red", "yellow"] };
@@ -194,7 +194,7 @@ async function run(argv, io) {
   };
 
   /* One log → { s, opts } with its session analyzed, or { reason } when it cannot be reviewed. */
-  const review = (log) => {
+  const review = async (log) => {
     let raw;
     try {
       raw = read(log);
@@ -212,6 +212,7 @@ async function run(argv, io) {
       warn: (msg) => io.stderr.write(`sessionlens: ${msg}\n`),
     });
     if (r.reason) return r;
+    await withStackEngines(r, { overrides, calibStats: calib ? calib.stats : undefined }); // a second stack's engine (0.8.12)
     const { s, subagents, noToolCalls } = r;
     // the profile given does not fit the session: said, the review goes on with it (0.1.159)
     const hint = profileHintLine(r.text, s.events, cfg.profile, cwd);
@@ -239,7 +240,7 @@ async function run(argv, io) {
       skipped = [];
     for (const full of logs) {
       const rel = path.relative(path.resolve(cwd, file), full);
-      const r = review(full);
+      const r = await review(full);
       if (r.reason) skipped.push({ file: rel, reason: r.reason.split(full).join(rel) });
       else sessions.push({ s: r.s, opts: { ...r.opts, file: rel } });
     }
@@ -253,7 +254,7 @@ async function run(argv, io) {
     return sessions.some(({ s }) => FAIL_ON[failOn].includes(LensReport.json(s, { context: base.context }).verdict)) ? 1 : 0;
   }
 
-  const r = review(file);
+  const r = await review(file);
   if (r.reason) return fail(r.reason);
   const { s, opts } = r;
   if (o.review) {

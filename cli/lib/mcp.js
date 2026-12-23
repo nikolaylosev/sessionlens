@@ -35,7 +35,7 @@ const fs = require("fs");
 const path = require("path");
 const util = require("util");
 const { loadEngine } = require("./engines");
-const { reviewText, ciContext } = require("./session");
+const { reviewText, withStackEngines, ciContext } = require("./session");
 const { sessionFiles } = require("./find-session");
 const { readVerdicts } = require("./verdicts");
 
@@ -311,7 +311,7 @@ function createServer(opts) {
       sessionlens: version,
       calibration: calib ? { verdicts: calib.verdicts, files: calib.files, ...(calib.from ? { from: calib.from } : {}) } : null,
     };
-    const one = (raw, file, label, toPanel) => {
+    const one = async (raw, file, label, toPanel) => {
       const notes = [];
       const r = reviewText(raw, {
         file,
@@ -326,6 +326,7 @@ function createServer(opts) {
         warn: (m) => notes.push(m),
       });
       if (r.reason) return { reason: r.reason };
+      await withStackEngines(r, { overrides, calibStats: stats }); // a second stack's engine (0.8.12)
       const out = outcome(r.s, context, notes);
       if (toPanel)
         try {
@@ -339,7 +340,7 @@ function createServer(opts) {
       return out;
     };
     if (text) {
-      const r = one(text, null, str(a, "name") || "the text", a.toPanel === true);
+      const r = await one(text, null, str(a, "name") || "the text", a.toPanel === true);
       if (r.reason) throw new ToolError(r.reason);
       return { schema: "sessionlens/mcp-review@1", ...head, ...r };
     }
@@ -351,7 +352,7 @@ function createServer(opts) {
       throw new ToolError(`cannot read ${log}: ${e.code === "ENOENT" ? "no such file or folder" : e.message}`);
     }
     if (!st.isDirectory()) {
-      const r = one(readFile(log, "the session"), full, log, a.toPanel === true);
+      const r = await one(readFile(log, "the session"), full, log, a.toPanel === true);
       if (r.reason) throw new ToolError(r.reason);
       return { schema: "sessionlens/mcp-review@1", ...head, ...r };
     }
@@ -370,7 +371,7 @@ function createServer(opts) {
         skipped.push({ file: rel, reason: `cannot read ${rel}: ${e.message}` });
         continue;
       }
-      const r = one(raw, f, rel, false);
+      const r = await one(raw, f, rel, false);
       if (r.reason) skipped.push({ file: rel, reason: r.reason });
       else sessions.push({ file: rel, ...r });
     }

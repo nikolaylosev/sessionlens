@@ -910,6 +910,13 @@ flowchart TD
   `LensReport.fileNotes`). It goes by the files' names, so a stored session shows it without a new import. Since 0.8.9
   `LensReport.checked(s)` says whether the profile saw a test run or code it reads at all (`Lens.sawWork`): if not, the
   reports say "Not checked" and name the profile the session looks like (`profileLine`).
+  **A second stack** (since 0.8.12, IMPORT_GEN 40): the import keeps the text of a code file of another single-stack
+  profile (`otherStackFile`, `READ_BY` ∩ `STACKS`). The session's profile reads the steps without it (`ownEvents`, as
+  before), and `analyze()` runs that profile's code checks (`stackCfg`: no process checks, `tests_never_run`,
+  `snapshot_overwritten` or `config_weakened`) and its lint engine on the steps with its files, every other step, and
+  its runner's commands read as runs (`stackEvents`, which also compares an edit's assertions as that profile reads
+  them). Its findings carry `stack`; `s.stacks` lists the files, `unreadFiles` keeps the rest. The panel asks for that
+  engine and analyzes again when it has come (`lintPending`); the CLI and the MCP server load it (`withStackEngines`).
   Since 0.1.140 a file the command changed before it ran its tests is an `edit` step **before** the run
   (`changedBeforeRun`): its name comes before the first part of the command that runs tests (`f=a.spec.ts && perl -pi
   … $f && npx playwright test`), or the command does not name it and a folder of it comes before the run (`npx

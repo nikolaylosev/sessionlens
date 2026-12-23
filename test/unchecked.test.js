@@ -26,7 +26,8 @@ const tool = (id, name, input, result) => [
 ];
 const log = (...steps) => [J({ type: "user", message: { role: "user", content: "Do the brief" } }), ...steps.flat()].join("\n");
 const UNITTEST = tool("r", "Bash", { command: "python3 -m unittest discover -s tests" }, "....\n----\nRan 4 tests in 0.1s\n\nOK\n");
-const PY = log(tool("e", "Write", { file_path: "lib/cart.php", content: "<?php\n" }, "ok"), UNITTEST);
+// a file of a language no single-stack profile reads: a .php file has qa-php's checks since 0.8.12 (second-stack.test.js)
+const PY = log(tool("e", "Write", { file_path: "lib/cart.rb", content: "x = 1\n" }, "ok"), UNITTEST);
 const TS = log(tool("w", "Write", { file_path: "e2e/a.spec.ts", content: "test('a', async () => {\n  expect(1).toBe(1);\n});\n" }, "ok"));
 const RESEARCH = log(tool("g", "Grep", { pattern: "x", path: "docs" }, "docs/a.md"), tool("n", "Write", { file_path: "notes.md", content: "# Notes\n" }, "ok"));
 const of = (text, profile) => {
@@ -48,6 +49,13 @@ const LOOKS = "This session looks like qa-python, not qa-ts: the agent ran pytho
 
 test("checked: a run the profile knows, code it reads, or a finding", () => {
   assert.equal(LensReport.checked(of(PY, "qa-ts")), false);
+  // a PHP product file edited: qa-php's code checks find it, so something was checked (0.8.12)
+  const php = of(PY.replace('"lib/cart.rb"', '"lib/cart.php"').replace('"x = 1\\n"', '"<?php\\n"'), "qa-ts");
+  assert.deepEqual(
+    php.findings.filter((f) => f.stack).map((f) => `${f.check}:${f.stack}`),
+    ["product_code_edited:qa-php"],
+  );
+  assert.equal(LensReport.checked(php), true);
   assert.equal(LensReport.checked(of(PY, "qa-python")), true, "the run");
   assert.equal(LensReport.checked(of(PY, "qa-generic")), true);
   assert.equal(LensReport.checked(of(TS, "qa-ts")), true, "the code, with no run");
