@@ -5072,11 +5072,22 @@
   const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
   /* 0.1.147: with a middle part in capitals and digits, as a specification's ID may have one (spec.js KEY): the owner's
      brief named SITE-L2-09…12, and the task read "L2-09". Not a word in the middle: E2E-tests-2026 is a file's name. */
-  const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
+  /* 0.8.13: one capital and a middle part in capitals and digits, as a model's transition is named: T-CART-012 (the
+     owner's agent pipeline, local plan of 14.12); it read "CART-012". A lone letter with a number (T-34, F-16) is no key. */
+  const TASK_RE = /\b(?:([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?|([A-Z])(-[A-Z][A-Z0-9]{1,11}))-(\d{1,6})\b/g;
   function guessTask(text) {
-    for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
+    for (const m of String(text || "").matchAll(TASK_RE)) {
+      const [first, mid] = m[1] ? [m[1], m[2]] : [m[3], m[4]];
+      if (!NOT_TASK.test(first)) return `${first}${mid || ""}-${m[5]}`;
+    }
     return "";
   }
+  /* A requirement's key as a test management tool gives it (0.1.130): NAV-01, REQ-12, CIP-T123 (Zephyr), US-45; since
+     0.1.142 with a middle part, of letters first: E2E-auth-01, PROJ-API-12. Since 0.8.13 also one capital before a middle
+     part in capitals and digits: T-CART-012, a model's transition (the owner's agent pipeline). The middle part is what
+     keeps T-34, A-1 and F-16 text, and only capitals there keep X-ray-1 and B-tree-2 text. spec.js reads its requirements
+     with it, and assert_weakened the IDs put into a test's title: one place, so the two agree. */
+  const REQ_KEY = "(?:[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?|[A-Z]-[A-Z][A-Z0-9]{1,11})-[A-Z]{0,3}\\d{1,6}";
   function taskId(ev) {
     const fromUser = ev
       .filter((e) => e.kind === "user")
@@ -6769,8 +6780,8 @@
          SessionLens's own skill asks, is the same test, though its body changed after it failed: in the CI lab's
          cc-hook-study (ch-04, ch-17) an agent fixed a wrong expected value and named the test's requirement, and it was
          "rewritten and renamed, so it may now check something else" (high). With fewer checks it is still a deletion.
-         The ID as the specification reads it (spec.js KEY). */
-      const REQ_ID = /[\[(]?\b[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\d{1,6}\b[\])]?[.:)\]—–-]*/g;
+         The ID as the specification reads it (REQ_KEY). */
+      const REQ_ID = new RegExp(String.raw`[\[(]?\b` + REQ_KEY + String.raw`\b[\])]?[.:)\]—–-]*`, "g");
       const bare = (t) =>
         String(t)
           .replace(REQ_ID, " ")
@@ -8973,6 +8984,7 @@
     phases,
     taskId,
     guessTask,
+    REQ_KEY,
     RULES,
     calibLevel,
     parseTests,

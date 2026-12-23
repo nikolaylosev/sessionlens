@@ -612,6 +612,8 @@ test("a requirement's ID put into a test's title: the same test; with fewer chec
     "TODO-05. the Active filter shows the active todos",
     "the Active filter shows the active todos [TODO-05]",
     "(TODO-05) the Active filter shows the active todos",
+    // 0.8.13: a key of one capital and a middle part, as a model's transition is named
+    "[T-TODO-05] the Active filter shows the active todos",
   ])
     assert.deepEqual(deleted("qa-ts", fixed(name)), [], name);
   // other words with the ID: rewritten and renamed after it failed, as before (0.1.143)

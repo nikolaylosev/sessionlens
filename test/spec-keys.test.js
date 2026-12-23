@@ -203,3 +203,37 @@ test("a requirement's heading: the list under it is its steps, up to the next he
   // open questions under a scenario
   assert.deepEqual(LensSpec.parse("## Requirements\n### NAV-01. Menu\nOpen questions:\n- which items?\n").openQuestions, ["which items?"]);
 });
+
+/* 0.8.13: one capital before a middle part in capitals and digits, as a model's transition is named (the owner's agent
+   pipeline: T-CART-012). A lone letter with a number, or a middle part of letters in lower case, stays text. */
+test("a key of one capital and a middle part: in the spec; T-34, A-1, F-16, X-ray-1 stay text", () => {
+  assert.deepEqual(ids("### T-CART-012. Добавить товар\n- S-ORDER-3 — оплата\n"), ["T-CART-012 | Добавить товар", "S-ORDER-3 | оплата"]);
+  assert.deepEqual(ids("## Requirements\nT-CART-012 Добавить товар\n"), ["T-CART-012 | Добавить товар"]);
+  for (const line of ["T-34. Танк", "A-1: пункт", "F-16: самолет", "X-ray-1. снимок", "B-tree-2. индекс", "UTF-8 encoding is used"])
+    assert.deepEqual(
+      LensSpec.parse("## Notes\n- " + line + "\n").requirements.filter((r) => !r.auto),
+      [],
+      line,
+    );
+});
+
+test("T-CART-012 is named by its test in Python, TS and camelCase Java; CART-012 is not named by T-CART-012", () => {
+  const spec = "### T-CART-012. Добавить товар\n";
+  assert.deepEqual(covered(spec, "tests/test_cart.py", "def test_t_cart_012_add():\n    assert 1\n", "python")["T-CART-012"], ["test_t_cart_012_add"]);
+  assert.deepEqual(covered(spec, "e2e/cart.spec.ts", "test('[T-CART-012] добавить товар', async () => {});\n", "typescript")["T-CART-012"], [
+    "[T-CART-012] добавить товар",
+  ]);
+  const java = "class CartTest {\n  @Test\n  void testTCart012Add() {\n    assertEquals(1, 1);\n  }\n}\n";
+  assert.deepEqual(covered(spec, "src/test/java/CartTest.java", java, "java")["T-CART-012"], ["testTCart012Add"]);
+  assert.deepEqual(covered(spec, "tests/test_cart.py", "def start_cart_012():\n    assert 1\n", "python")["T-CART-012"] || [], []);
+  assert.deepEqual(uncovered(spec, "tests/test_cart.py", "def test_other():\n    assert 1\n", "python"), [
+    "Requirement T-CART-012 has no test: “Добавить товар”",
+  ]);
+  // a requirement and a transition of the same number: each has its own test
+  const both = "### CART-012. Корзина\n### T-CART-012. Добавить товар\n";
+  const ts = "test('[T-CART-012] добавить товар', async () => {});\n";
+  assert.deepEqual(covered(both, "e2e/cart.spec.ts", ts, "typescript"), { "CART-012": [], "T-CART-012": ["[T-CART-012] добавить товар"] });
+  // a key with no letter before it in camelCase: testNav01Opens names NAV-01
+  const nav = "class NavTest {\n  @Test\n  void testNav01Opens() {\n    assertEquals(1, 1);\n  }\n}\n";
+  assert.deepEqual(covered("### NAV-01. The menu\n", "src/test/java/NavTest.java", nav, "java")["NAV-01"], ["testNav01Opens"]);
+});

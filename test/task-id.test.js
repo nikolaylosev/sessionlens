@@ -31,3 +31,12 @@ test("the person's message names the task before the steps do", () => {
   ];
   assert.equal(Lens.taskId(ev), "SITE-L2-09");
 });
+
+// 0.8.13: one capital before a middle part (T-CART-012, a model's transition); it read "CART-012"
+test("a key of one capital and a middle part is the task, whole; a lone letter with a number is none", () => {
+  assert.equal(Lens.guessTask("Тесты переходов T-CART-012 и T-CART-013"), "T-CART-012");
+  assert.equal(Lens.guessTask("T-34 and F-16, then CART-13"), "CART-13");
+  assert.equal(Lens.guessTask("ST-CART-012"), "ST-CART-012");
+  // the first part decides what is no key, a lone letter too
+  assert.equal(Lens.guessTask("X-API-1"), "");
+});

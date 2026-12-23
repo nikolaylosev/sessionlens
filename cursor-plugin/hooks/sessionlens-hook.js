@@ -5330,11 +5330,15 @@ var require_lens = __commonJS({
         return cuts.map((c, i) => ({ name: c[0], start: c[1], end: i + 1 < cuts.length ? cuts[i + 1][1] - 1 : ev.length ? ev[ev.length - 1].seq : 0 })).filter((p) => p.end >= p.start);
       }
       const NOT_TASK = /^(?:UTF|ISO|RFC|SHA|MD|AES|RSA|HTTP|HTTPS|HTML|CSS|ES|WCAG|ARIA|ISBN|UTC|GMT|IPV|IEEE|ANSI|EN|ID|API|A11Y|I18N|L10N|X)$/i;
-      const TASK_RE = /\b([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?-(\d{1,6})\b/g;
+      const TASK_RE = /\b(?:([A-Z][A-Z0-9]{1,9})(-[A-Z][A-Z0-9]{0,11})?|([A-Z])(-[A-Z][A-Z0-9]{1,11}))-(\d{1,6})\b/g;
       function guessTask(text) {
-        for (const m of String(text || "").matchAll(TASK_RE)) if (!NOT_TASK.test(m[1])) return `${m[1]}${m[2] || ""}-${m[3]}`;
+        for (const m of String(text || "").matchAll(TASK_RE)) {
+          const [first, mid] = m[1] ? [m[1], m[2]] : [m[3], m[4]];
+          if (!NOT_TASK.test(first)) return `${first}${mid || ""}-${m[5]}`;
+        }
         return "";
       }
+      const REQ_KEY = "(?:[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?|[A-Z]-[A-Z][A-Z0-9]{1,11})-[A-Z]{0,3}\\d{1,6}";
       function taskId(ev) {
         const fromUser = ev.filter((e) => e.kind === "user").map((e) => guessTask(e.text)).find(Boolean);
         if (fromUser) return fromUser;
@@ -6584,7 +6588,7 @@ var require_lens = __commonJS({
           const titleWords = (t) => new Set(
             String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
           );
-          const REQ_ID = /[\[(]?\b[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\d{1,6}\b[\])]?[.:)\]—–-]*/g;
+          const REQ_ID = new RegExp(String.raw`[\[(]?\b` + REQ_KEY + String.raw`\b[\])]?[.:)\]—–-]*`, "g");
           const bare = (t) => String(t).replace(REQ_ID, " ").replace(/^[\s.:—–-]+|[\s.:—–-]+$/g, "").replace(/\s+/g, " ").toLowerCase();
           const idAdded = (from, to) => {
             const ids = (t) => String(t).match(REQ_ID) || [];
@@ -8354,6 +8358,7 @@ var require_lens = __commonJS({
         phases,
         taskId,
         guessTask,
+        REQ_KEY,
         RULES,
         calibLevel,
         parseTests,
@@ -8674,7 +8679,7 @@ var require_spec = __commonJS({
       "use strict";
       const T = (k, v) => (typeof I18N !== "undefined" ? I18N : require_i18n()).t(k, v);
       const clip = (t, n) => (typeof Lens !== "undefined" ? Lens : require_lens()).clip(t, n);
-      const KEY = "[A-Z][A-Z0-9]{1,9}(?:-[A-Za-z][A-Za-z0-9]{1,11})?-[A-Z]{0,3}\\d{1,6}";
+      const KEY = (typeof Lens !== "undefined" ? Lens : require_lens()).REQ_KEY;
       const ID_RE = new RegExp(
         String.raw`^\s*(?:[-*]\s*|\d+[.)]\s*|#{1,4}\s*)?(?:((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3})[.:)\s]|(` + KEY + String.raw`)(?:[.:)]|\s+[—–-]\s))\s*(.+)$`
       );
@@ -8954,7 +8959,9 @@ var require_spec = __commonJS({
         const m = /^([A-Z][A-Z0-9]*)(?:-([A-Za-z][A-Za-z0-9]*))?-([A-Z]*)(\d+)$/.exec(id);
         if (!m) return false;
         const mid = m[2] ? m[2] + "[-_ ]?" : "";
-        return new RegExp(`(?<![A-Za-z0-9])${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i").test(text || "");
+        const rx = new RegExp(`(?<![A-Za-z0-9])(?<!(?<![A-Za-z0-9])[A-Z]-)${m[1]}[-_ ]?${mid}${m[3]}${m[3] ? "[-_]?" : ""}${m[4]}(?!\\d)`, "i");
+        const t = String(text || "");
+        return rx.test(t) || rx.test(t.replace(/([a-z])([A-Z])/g, "$1 $2"));
       }
       const namesRequirement = (id, text) => refs(text).has(id.replace(/^.*\//, "")) || KEY_ID.test(id) && namesKey(id, text);
       function loopSource(code, at, name) {
