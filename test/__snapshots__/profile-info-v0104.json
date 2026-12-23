@@ -1428,6 +1428,229 @@
    "min": 5
   }
  },
+ "qa-php": {
+  "profile": "qa-php",
+  "language": "php",
+  "codeExt": [
+   ".php"
+  ],
+  "runners": [
+   "phpunit",
+   "pest",
+   "paratest",
+   "php artisan test",
+   "composer test",
+   "composer run test",
+   "composer run-script test"
+  ],
+  "groups": [
+   {
+    "group": "method",
+    "checks": [
+     {
+      "name": "peeked_at_src_before_plan",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "stop_markers_missing",
+      "off": false,
+      "engineOnly": false
+     }
+    ]
+   },
+   {
+    "group": "process",
+    "checks": [
+     {
+      "name": "pass_claim_without_run",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "fix_after_fail_without_triage",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "tests_never_run",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "scope_creep",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "browser_check_not_in_test",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "edit_churn",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "assumption_instead_of_question",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "user_frustration",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "product_code_edited",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "snapshot_overwritten",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "config_weakened",
+      "off": false,
+      "engineOnly": false
+     }
+    ]
+   },
+   {
+    "group": "code",
+    "checks": [
+     {
+      "name": "assert_weakened",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "weak_assert",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "sleep_or_skip_added",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "hardcoded_date",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "fragile_wait",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "expected_failure",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "magic_number",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "assertion_roulette",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "conditional_logic",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "duplicate_assert",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "focused_test",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "debug_leftover",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "test_deleted",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "hardcoded_secret",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "hardcoded_base_url",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "empty_result_unverified",
+      "off": false,
+      "engineOnly": false
+     }
+    ]
+   },
+   {
+    "group": "gherkin",
+    "checks": [
+     {
+      "name": "outline_no_examples",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "scenario_no_then",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "bloated_background",
+      "off": false,
+      "engineOnly": false
+     },
+     {
+      "name": "duplicate_step_text",
+      "off": false,
+      "engineOnly": false
+     }
+    ]
+   }
+  ],
+  "count": 33,
+  "engine": {
+   "kind": "none",
+   "state": "none"
+  },
+  "spec": {
+   "read": [
+    ".php"
+   ],
+   "notRead": [],
+   "anyFile": false
+  },
+  "asserts": true,
+  "gherkin": true,
+  "calibration": {
+   "validated": false,
+   "builtIn": false,
+   "verdicts": 0,
+   "min": 5
+  }
+ },
  "qa-api": {
   "profile": "qa-api",
   "language": "api",
@@ -2243,6 +2466,7 @@
     ".java",
     ".kt",
     ".cs",
+    ".php",
     ".go",
     ".feature",
     ".robot"

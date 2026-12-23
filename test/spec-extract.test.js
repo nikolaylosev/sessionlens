@@ -23,6 +23,8 @@ const CODE = {
   csharp:
     "public class LoginTests {\n  [Fact]\n  public void LogsIn() {\n    // R1\n    Assert.True(ok);\n  }\n  [Fact]\n  public void ShowsError() {\n    // R2\n    Assert.True(err);\n  }\n}\n",
   go: "func TestLogin(t *testing.T) {\n  // R1\n  ok(t)\n}\nfunc TestError(t *testing.T) {\n  // R2\n  err(t)\n}\n",
+  // PHPUnit (0.8.12): a marked test and a test…() method
+  php: "<?php\nclass LoginTest extends TestCase {\n  #[Test]\n  public function logsIn(): void {\n    // R1\n    $this->assertTrue($ok);\n  }\n  public function testShowsError(): void {\n    // R2\n    $this->assertTrue($err);\n  }\n}\n",
   karate: "Feature: login\n\n  Scenario: R1 user logs in\n    Given url base\n\n  Scenario: R2 wrong password\n    Given url base\n",
   robot:
     "*** Settings ***\nLibrary    Browser\n\n*** Test Cases ***\nR1 User Logs In\n    Open Browser    ${URL}\n\nWrong Password Shows Error\n    [Documentation]    R2: the error text is shown\n    [Tags]    smoke\n    Fill Text    id=pw    x\n\n*** Keywords ***\nOpen Login\n    No Operation\n",
@@ -36,6 +38,7 @@ const EXT = {
   ".java": "java",
   ".kt": "kotlin",
   ".cs": "csharp",
+  ".php": "php",
   ".go": "go",
   ".feature": "karate",
   ".robot": "robot",

@@ -59,14 +59,14 @@ const MIXED = [
 test("the files another profile reads, by that profile, most files first", () => {
   assert.deepEqual(unread(MIXED), [
     { profile: "qa-python", files: ["api/test_a.py", "api/test_b.py", "api/test_c.py", "api/test_d.py"] },
-    { profile: "qa-generic", files: ["app/cart.php"] },
+    { profile: "qa-php", files: ["app/cart.php"] },
   ]);
   assert.deepEqual(unread(MIXED, "qa-python"), [
     { profile: "qa-ts", files: ["e2e/cart.spec.ts"] },
-    { profile: "qa-generic", files: ["app/cart.php"] },
+    { profile: "qa-php", files: ["app/cart.php"] },
   ]);
   assert.deepEqual(unread(MIXED, "qa-generic"), [], "qa-generic reads any file");
-  assert.deepEqual(unread(MIXED, "qa-api"), [{ profile: "qa-generic", files: ["app/cart.php"] }]);
+  assert.deepEqual(unread(MIXED, "qa-api"), [{ profile: "qa-php", files: ["app/cart.php"] }]);
 });
 
 test("each profile named reads the files it is named for", () => {
@@ -103,7 +103,7 @@ test("not listed: what is no program, a temporary script, a file deleted; a move
 });
 
 const LINE =
-  "5 code files of this session were not reviewed, as the profile qa-ts does not read them. To cover them, review the same log once more with another profile: qa-python for api/test_a.py, api/test_b.py, api/test_c.py and 1 more; qa-generic for app/cart.php";
+  "5 code files of this session were not reviewed, as the profile qa-ts does not read them. To cover them, review the same log once more with another profile: qa-python for api/test_a.py, api/test_b.py, api/test_c.py and 1 more; qa-php for app/cart.php";
 
 test("the line of the reports and Report .json", () => {
   const s = {
@@ -186,7 +186,7 @@ test("the panel shows it, with a file that a command changed on a line of its ow
   const lines = [...p.document.querySelectorAll("#outdated > div")].map((x) => x.textContent);
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^1 file was changed by a command/);
-  assert.equal(lines[1], LINE.replace(/^5/, "6") + ", lib/<img src=x>.rb", "a file's name stays text");
+  assert.equal(lines[1], LINE.replace(/^5/, "6") + "; qa-generic for lib/<img src=x>.rb", "a file's name stays text");
   assert.equal(p.document.querySelector("#outdated img"), null);
   assert.equal(p.document.querySelector("#outdated").hidden, false);
 

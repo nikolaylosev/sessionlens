@@ -732,6 +732,7 @@
       "profile_desc_qa-python": "Python",
       "profile_desc_qa-java": "Java / Kotlin",
       "profile_desc_qa-c#": "C#",
+      "profile_desc_qa-php": "PHP: PHPUnit, Pest",
       "profile_desc_qa-api": "API tests in any language, Karate, Postman",
       "profile_desc_qa-mobile": "Appium in Python, Java, Kotlin, TS / JS, C#",
       "profile_desc_qa-robot": "Robot Framework",

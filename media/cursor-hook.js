@@ -673,6 +673,7 @@ var require_i18n = __commonJS({
           "profile_desc_qa-python": "Python",
           "profile_desc_qa-java": "Java / Kotlin",
           "profile_desc_qa-c#": "C#",
+          "profile_desc_qa-php": "PHP: PHPUnit, Pest",
           "profile_desc_qa-api": "API tests in any language, Karate, Postman",
           "profile_desc_qa-mobile": "Appium in Python, Java, Kotlin, TS / JS, C#",
           "profile_desc_qa-robot": "Robot Framework",
@@ -1658,6 +1659,16 @@ var require_lens = __commonJS({
         HEAD: CS_HEAD,
         DATA: String.raw`\b(?:InlineData|MemberData|ClassData|TestCase|TestCaseSource|DataRow|DynamicData)\s*${CS_ARGS}`
       };
+      const PHP_STRING = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+      const PHP_ATTR_INNER = String.raw`(?:[^\]"'[]|${PHP_STRING}|\[(?:[^\]"']|${PHP_STRING})*\])`;
+      const PHP_ATTR = String.raw`#\[${PHP_ATTR_INNER}*\]`;
+      const PHP_MARK = String.raw`#\[(?=${PHP_ATTR_INNER}*?(?<![\w])(?:\\?PHPUnit\\Framework\\Attributes\\)?Test\s*[,\]])${PHP_ATTR_INNER}*\]` + String.raw`|\/\*\*(?:(?!\*\/)[^])*?@test\b(?:(?!\*\/)[^])*\*\/`;
+      const PHP_GAP = String.raw`(?:\s|\/\/[^\n]*\n|#(?!\[)[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/|${PHP_ATTR})*`;
+      const PHP_MODS = String.raw`(?:(?:public|protected|private|static|final|abstract)\s+)*`;
+      const PHPUNIT_HEAD = String.raw`(?:${PHP_MARK})${PHP_GAP}${PHP_MODS}function\s+&?(\w+)\s*\(|${PHP_MODS}function\s+&?(test\w*)\s*\(`;
+      const PEST_TITLE = /(?<![\w$>:\\])(?:it|test)\s*\(\s*(['"])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g;
+      const PHP_TEST_PATTERNS = [new RegExp(PHPUNIT_HEAD, "g"), PEST_TITLE];
+      const PHP_TEST = { HEAD: PHPUNIT_HEAD, PEST: PEST_TITLE.source };
       const API_TEST_PATTERNS = [
         /(?:async\s+)?def\s+(test\w*)\s*\(/g,
         new RegExp(JVM_HEAD, "g"),
@@ -1788,6 +1799,41 @@ var require_lens = __commonJS({
           weaken_pairs: [
             [/Assert\.(?:AreEqual|Equal)/, /Assert\.(?:True|IsTrue|NotNull|IsNotNull|Contains)/],
             [/Is\.EqualTo|\.Should\(\)\.Be\(/, /Is\.Not\.Null|NotBeNull|Contains/]
+          ]
+        },
+        /* PHP (0.8.12): PHPUnit and Pest. A test is a method test…(), one marked #[Test] or @test, or a Pest it()/test()
+           (PHP_TEST_PATTERNS). An assertion is PHPUnit's assert…() on $this, self, static or Assert, one of a Laravel
+           response (->assertStatus(…)), an expected exception, or Pest's expect(…). Skips: markTestSkipped/Incomplete and
+           Pest's ->skip(…)/->todo(); a query builder's ->skip(10) is no skip. */
+        "qa-php": {
+          language: "php",
+          code_ext: [".php"],
+          test_runner: "phpunit",
+          test_runner_patterns: ["phpunit", "pest", "paratest", "php artisan test", "composer test", "composer run test", "composer run-script test"],
+          src_dirs: ["src", "app", "lib"],
+          test_dirs: ["tests", "test"],
+          checks: [...METHOD, ...PROCESS, ...CODE, "focused_test", "debug_leftover", ...SECRETS, "config_weakened"],
+          sleep_patterns: [delayCall(String.raw`(?<![\w$>:\\])(?:u?sleep|time_nanosleep)`)],
+          focus_patterns: [/\)\s*->\s*only\s*\(\s*\)/],
+          debug_patterns: { dump: /(?<![\w$>:\\])(?:dd|dump|var_dump|ray|xdebug_break)\s*\(/ },
+          skip_patterns: [
+            /(?:->|::)markTest(?:Skipped|Incomplete)\s*\(/,
+            /->\s*skip(?:On\w+|Locally)?\s*\(\s*(?:\)|['"]|fn\b|function\b|true\b)/,
+            /->\s*todo\s*\(/
+          ],
+          weak_assert_patterns: [
+            /(?:->|::)assertTrue\s*\(\s*true\s*\)/g,
+            /(?:->|::)assertNotNull\s*\(\s*[^(),;]*\)\s*;/g,
+            /\bexpect\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*->\s*(?:not\s*->\s*toBeNull|toBeTruthy)\s*\(\s*\)/g
+          ],
+          assert_line_patterns: [/(?:->|::)assert[A-Z]\w*\s*\(/, /(?:->|::)expectException\w*\s*\(/, /(?<![\w$>:\\])expect\s*\(/],
+          test_fn_pattern: PHP_TEST_PATTERNS,
+          weaken_pairs: [
+            [/assert(?:Same|Equals\w*|Count|JsonPath|Exact\w*)\s*\(/, /assert(?:NotNull|NotEmpty|True|IsArray|IsString|IsInt|Contains|StringContainsString)\s*\(/],
+            [
+              /->\s*(?:toBe|toEqual|toBeExactly\w*|toHaveCount|toMatchArray)\s*\(/,
+              /->\s*(?:not\s*->\s*toBeNull|toBeTruthy|toBeArray|toBeString|toContain|not\s*->\s*toBeEmpty)\s*\(/
+            ]
           ]
         },
         "qa-api": {
@@ -2076,7 +2122,7 @@ var require_lens = __commonJS({
           ]
         }
       };
-      const VISIBLE = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-api", "qa-mobile", "qa-robot", "qa-generic"];
+      const VISIBLE = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-php", "qa-api", "qa-mobile", "qa-robot", "qa-generic"];
       const ALIAS = { "dev-generic": "qa-generic" };
       function profile(name) {
         name = ALIAS[name] || name;
@@ -2202,8 +2248,33 @@ var require_lens = __commonJS({
           const names = [...out.matchAll(/^\s*(?:not ok \d+ - |✖ )(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm)].map((m) => m[1].trim());
           return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
         },
+        /* PHPUnit and Pest (0.8.12). PHPUnit: "OK (5 tests, 12 assertions)", or "Tests: 5, Assertions: 12, Failures: 1,
+           Errors: 1, Skipped: 1." after FAILURES!, ERRORS! or "OK, but …", with "1) Tests\CartTest::testTotal" over each
+           failure. Pest: "Tests:    1 failed, 2 skipped, 4 passed (12 assertions)" and "FAILED  Tests\CartTest > it adds".
+           "No tests executed!" is no result. */
+        phpunit(out) {
+          const pest = /^\s*Tests:\s+((?:\d+ [a-z]+,?\s*)+)\((\d+) assertions?\)/m.exec(out);
+          if (pest) {
+            const n = (k2) => +(new RegExp(`(\\d+) ${k2}\\b`).exec(pest[1]) || [0, 0])[1];
+            const names2 = [...out.matchAll(/^\s*FAILED\s+(.+?)\s*$/gm)].map((m) => m[1].replace(/\s+/g, " "));
+            return { passed: n("passed"), failed: n("failed"), errors: 0, failed_names: [...new Set(names2)].slice(0, 20) };
+          }
+          const ok = /^OK \((\d+) tests?, \d+ assertions?\)/m.exec(out);
+          if (ok) return +ok[1] ? { passed: +ok[1], failed: 0, errors: 0, failed_names: [] } : null;
+          const t = /^Tests: (\d+), Assertions: \d+((?:, [A-Z][a-z]+: \d+)*)\.?\s*$/m.exec(out);
+          if (!t || !+t[1]) return null;
+          const k = (x) => +(new RegExp(`${x}: (\\d+)`).exec(t[2]) || [0, 0])[1];
+          const failed = k("Failures"), errors = k("Errors");
+          const names = [...out.matchAll(/^\d+\) ([\w\\]+::\w+)/gm)].map((m) => m[1]);
+          return {
+            passed: Math.max(+t[1] - failed - errors - k("Skipped") - k("Incomplete"), 0),
+            failed,
+            errors,
+            failed_names: [...new Set(names)].slice(0, 20)
+          };
+        },
         auto(out) {
-          for (const k of ["node", "pytest", "unittest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+          for (const k of ["node", "pytest", "unittest", "phpunit", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
             const r = runners[k](out);
             if (r) return r;
           }
@@ -2270,7 +2341,7 @@ var require_lens = __commonJS({
         const ms = (Array.isArray(pat) ? pat.flatMap((p) => [...src.matchAll(p)]) : [...src.matchAll(pat)]).sort((a, b) => a.index - b.index);
         return ms.map((m, i) => {
           const end = i + 1 < ms.length ? ms[i + 1].index : src.length;
-          const name = m.groups && m.groups.name !== void 0 ? m.groups.name.replace(/\\(['"`\\])/g, "$1") : m[1];
+          const name = m.groups && m.groups.name !== void 0 ? m.groups.name.replace(/\\(['"`\\])/g, "$1") : m.slice(1).find((x) => x !== void 0);
           return { name, body: src.slice(m.index, end), at: m.index };
         });
       }
@@ -2281,7 +2352,7 @@ var require_lens = __commonJS({
       }
       const HASH_COMMENTS = /\.(?:py|pyi|robot|resource|feature|ya?ml|sh|rb|toml|ini|cfg|r)$/i;
       function withoutComments(text, file) {
-        const hash = !file || HASH_COMMENTS.test(file), slash = !file || !HASH_COMMENTS.test(file), py = !!file && /\.pyi?$/i.test(file);
+        const php = !!file && /\.php$/i.test(file), hash = !file || HASH_COMMENTS.test(file) || php, slash = !file || !HASH_COMMENTS.test(file), py = !!file && /\.pyi?$/i.test(file);
         let out = "", q = "", prev = "\n", depth = 0;
         for (let i = 0; i < text.length; i++) {
           const c = text[i], n = text[i + 1];
@@ -2311,11 +2382,15 @@ var require_lens = __commonJS({
           } else if (slash && c === "/" && n === "/") {
             q = "//";
             out += " ";
+          } else if (php && c === "/" && n === "*" && /^\/\*\*(?:(?!\*\/)[^])*?@test\b/.test(text.slice(i, i + 4e3))) {
+            const end = text.indexOf("*/", i + 2) + 2;
+            out += text.slice(i, end);
+            i = end - 1;
           } else if (slash && c === "/" && n === "*") {
             q = "/*";
             out += "  ";
             i++;
-          } else if (hash && c === "#" && /\s/.test(prev)) {
+          } else if (hash && c === "#" && /\s/.test(prev) && !(php && n === "[")) {
             q = "//";
             out += " ";
           } else if (py && (text.startsWith('"""', i) || text.startsWith("'''", i))) {
@@ -2782,7 +2857,7 @@ var require_lens = __commonJS({
         return res;
       }
       const LIST_ONLY = /(?:^|\s)(?:--list|--listTests|--list-tests|--collect-only|--co)(?=[\s=]|$)|\bvitest\s+list\b/;
-      const NOT_A_RUN = /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
+      const NOT_A_RUN = /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|\bcomposer\s+(?:require|remove|install|update|show|info|outdated|dump-autoload)\b|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
       const SEARCH_PART = /^\s*\(?\s*(?:(?:do|then|else)\s+)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
       function runParts(cmd) {
         const text = shellText(cmd, { quotes: false }), bare = shellText(cmd);
@@ -3123,7 +3198,7 @@ var require_lens = __commonJS({
       }
       const isCode = (f, cfg) => !!f && (!cfg.code_ext.length || cfg.code_ext.some((x) => f.endsWith(x)));
       const RUNNER_CONFIG_RX = /(?:^|\/)(?:[^/]*\.(?:config|conf)\.[cm]?[jt]s|\.detoxrc[^/]*|\.mocharc[^/]*)$/i;
-      const TEXT_RUNNER_CONFIG_RX = /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings)$/i;
+      const TEXT_RUNNER_CONFIG_RX = /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings|phpunit\.xml(?:\.dist)?)$/i;
       const isRunnerConfig = (f) => !!f && (RUNNER_CONFIG_RX.test(f) || TEXT_RUNNER_CONFIG_RX.test(f));
       const BROWSER_SERVER = /browser|chrome|playwright|puppeteer|devtools/i;
       const BROWSER_HOUSEKEEPING = /^(?:tabs_\w+|test_\w+|(?:generator|planner)_\w+|list_connected_browsers|select_browser|switch_browser|resize_window|shortcuts_\w+|gif_creator|upload_image|file_upload|(?:browser|playwright)_(?:close|install|resize|tabs)|(?:new|close|list|select)_pages?)$/i;
@@ -4470,7 +4545,7 @@ var require_lens = __commonJS({
         if (typeof g !== "string" || /[\u0000-\u001f\u007f]/.test(g)) return "";
         return g.replace(/\s+/g, " ").trim().slice(0, GROUP_MAX).trim();
       }
-      const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-robot"];
+      const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-php", "qa-robot"];
       const STACK_RUN = {
         "qa-ts": /\b(?:playwright\s+test|vitest|jest)\b/,
         "qa-cypress": /\bcypress\s+(?:run|open)\b/,
@@ -4478,6 +4553,7 @@ var require_lens = __commonJS({
         "qa-python": /\bpytest\b|\bpython3?\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest)\b/,
         "qa-java": /\b(?:mvnw?|gradlew?)\b[^\n]*\btest\b/,
         "qa-c#": /\bdotnet\s+test\b/,
+        "qa-php": /(?:^|[\s/])(?:phpunit|pest|paratest)(?=\s|$)|\bphp\s+artisan\s+test\b/,
         "qa-robot": /(?:^|[\s;&|(])robot\s+(?!-{1,2}version\b)\S/
       };
       const JS_TEST = /\.(?:spec|test|cy)\.[cm]?[jt]sx?$/;
@@ -4487,6 +4563,7 @@ var require_lens = __commonJS({
         if (/(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(f)) return "qa-python";
         if (/(?:Test|Tests|IT)\.(?:java|kt)$/.test(f)) return "qa-java";
         if (/Tests?\.cs$/.test(f)) return "qa-c#";
+        if (/Test\.php$/.test(f)) return "qa-php";
         if (!/\.[cm]?[jt]sx?$/.test(f)) return null;
         if (/\.cy\.[cm]?[jt]sx?$/.test(f) || /(?:^|\/)cypress\//.test(f) || /\bcy\.(?:visit|get|contains|request)\s*\(/.test(c)) return "qa-cypress";
         if (/\bfrom\s+['"]detox['"]|\brequire\(\s*['"]detox['"]\s*\)|\bdevice\.(?:launchApp|reloadReactNative)\b/.test(c)) return "qa-detox";
@@ -4510,6 +4587,17 @@ var require_lens = __commonJS({
           return /\brobotframework\b/i.test(text) ? [["qa-robot", "robotframework"]] : /\bpytest\b/.test(text) ? [["qa-python", "pytest"]] : [];
         if (/^(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(name))
           return /\b(?:junit|testng)\b/i.test(text) ? [["qa-java", /testng/i.test(text) ? "testng" : "junit"]] : [];
+        if (name === "composer.json") {
+          let pkg;
+          try {
+            pkg = JSON.parse(text);
+          } catch {
+            return [];
+          }
+          const deps = /* @__PURE__ */ new Set([...Object.keys(pkg && pkg.require || {}), ...Object.keys(pkg && pkg["require-dev"] || {})]);
+          const dep = ["pestphp/pest", "phpunit/phpunit"].find((d) => deps.has(d));
+          return dep ? [["qa-php", dep]] : [];
+        }
         if (/\.csproj$/.test(name)) {
           const m2 = /\b(NUnit|xunit|MSTest)\b/i.exec(text);
           return m2 ? [["qa-c#", m2[1]]] : [];
@@ -4551,7 +4639,9 @@ var require_lens = __commonJS({
         "setup.cfg",
         "pom.xml",
         "build.gradle",
-        "build.gradle.kts"
+        "build.gradle.kts",
+        "composer.json"
+        // qa-php (0.8.12)
       ];
       function transcriptOrigin(text, opts) {
         const t = typeof text === "string" ? text.trimStart() : "";
@@ -5143,7 +5233,7 @@ var require_lens = __commonJS({
         const l = runs[runs.length - 1];
         return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
       };
-      const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs))$/;
+      const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs)|[^/]*Test\.php)$/;
       const TEST_SIDE_RX = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|specs?|fixtures?|support|mocks?|testing|test-?utils|page-?objects?|pages)\/|(?:^|\/)conftest\.py$/i;
       const productFile = (f, cfg) => !!f && isCode(f, cfg) && underDir(f, cfg.src_dirs) && !underDir(f, cfg.test_dirs) && !TEST_FILE_RX.test(f) && !TEST_SIDE_RX.test(f) && !RUNNER_CONFIG_RX.test(f);
       function phases(ev) {
@@ -5612,9 +5702,18 @@ var require_lens = __commonJS({
         return [...out.values()];
       }
       const outdatedFiles = (ev, cfg) => filesAtEnd(ev).filter((f) => f.changed.length && !f.gone && isCode(f.file, cfg) && !SCRATCH_FILE.test(f.file)).map((f) => ({ file: f.moved || f.file, known: f.last.seq, steps: f.changed.map((e) => e.seq) }));
-      const READ_BY = { ".py": "qa-python", ".java": "qa-java", ".kt": "qa-java", ".cs": "qa-c#", ".go": "qa-api", ".robot": "qa-robot", ".resource": "qa-robot" };
+      const READ_BY = {
+        ".py": "qa-python",
+        ".java": "qa-java",
+        ".kt": "qa-java",
+        ".cs": "qa-c#",
+        ".php": "qa-php",
+        ".go": "qa-api",
+        ".robot": "qa-robot",
+        ".resource": "qa-robot"
+      };
       for (const x of [".ts", ".tsx", ".js", ".mjs", ".cjs"]) READ_BY[x] = "qa-ts";
-      for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".php", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
+      for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
         READ_BY[x] = "qa-generic";
       function unreadFiles(ev, cfg) {
         const by = /* @__PURE__ */ new Map();
@@ -6560,7 +6659,7 @@ var require_lens = __commonJS({
           const TIMEOUT = /\b(timeout|testTimeout|hookTimeout|actionTimeout|navigationTimeout|defaultCommandTimeout|pageLoadTimeout|requestTimeout|responseTimeout|execTimeout|taskTimeout)\s*[:=]\s*([\d_]+(?:\s*\*\s*[\d_]+)*)|--timeout[=\s]+(\d+)/g;
           const XML_TIMEOUT = /<(forkedProcessTimeoutInSeconds|forkedProcessExitTimeoutInSeconds|parallelTestsTimeoutInSeconds|TestSessionTimeout|TestTimeout)>\s*(\d+)\s*</g;
           const RETRIES = /\bretries\s*[:=]\s*(?:\{[^}]*?\brunMode\s*:\s*)?(\d+)|--reruns[=\s]+(\d+)|\breruns\s*=\s*(\d+)|<rerunFailingTestsCount>\s*(\d+)|\bmaxRetries\s*(?:=|\.set\(|\(\s*)\s*(\d+)/g;
-          const EXCLUDE = /\b(?:testIgnore|testPathIgnorePatterns|excludeSpecPattern|grepInvert|exclude)\s*[:=]|--ignore(?:-glob)?[=\s]|--deselect[=\s]|\s-k\s+["']?not\b|<(?:exclude|excludedGroups|excludes|TestCaseFilter)>\s*[^<\s]|\b(?:excludeTestsMatching|excludeTags|excludeCategories)\b|\bexclude\s*\(?\s*["']/;
+          const EXCLUDE = /\b(?:testIgnore|testPathIgnorePatterns|excludeSpecPattern|grepInvert|exclude)\s*[:=]|--ignore(?:-glob)?[=\s]|--deselect[=\s]|\s-k\s+["']?not\b|<(?:exclude|excludedGroups|excludes|TestCaseFilter)>\s*[^<\s]|<exclude>\s*<group>|\b(?:excludeTestsMatching|excludeTags|excludeCategories)\b|\bexclude\s*\(?\s*["']/;
           const IGNORE = /<(?:testFailureIgnore|skipTests|skip|maven\.test\.skip|maven\.test\.failure\.ignore)>\s*true\s*<|\bignoreFailures\s*(?:=|\.set\()\s*true\b/;
           const scope = (src, file) => {
             if (/(?:^|\/)pom\.xml$/i.test(file))
@@ -6569,6 +6668,7 @@ var require_lens = __commonJS({
                   /<plugin>(?:(?!<\/plugin>)[\s\S])*?<artifactId>\s*maven-(?:surefire|failsafe)-plugin\s*<\/artifactId>[\s\S]*?<\/plugin>|<properties>[\s\S]*?<\/properties>/g
                 )
               ].map((m) => m[0]).join("\n");
+            if (/(?:^|\/)phpunit\.xml(?:\.dist)?$/i.test(file)) return src.replace(/<exclude>[\s\S]*?<\/exclude>/g, (m) => m.replace(/\s*\n\s*/g, " "));
             if (!/(?:^|\/)build\.gradle(?:\.kts)?$/i.test(file)) return src;
             const parts = [];
             for (const m of src.matchAll(/[^\n;{}]*\{/g)) {
@@ -7900,7 +8000,7 @@ var require_lens = __commonJS({
       }
       const VALIDATED_PROFILES = ["qa-ts", "qa-python", "qa-generic"];
       const UNVERIFIED_MIN = 5;
-      const PROBE_EXT = [".ts", ".js", ".py", ".java", ".kt", ".cs", ".go", ".feature", ".robot"];
+      const PROBE_EXT = [".ts", ".js", ".py", ".java", ".kt", ".cs", ".php", ".go", ".feature", ".robot"];
       function isValidated(name, verdicts) {
         return VALIDATED_PROFILES.includes(name) || (verdicts || 0) >= UNVERIFIED_MIN;
       }
@@ -8006,6 +8106,7 @@ var require_lens = __commonJS({
         printedFiles,
         JVM_TEST,
         CS_TEST,
+        PHP_TEST,
         logUntilStored,
         runChecks,
         temporaryFiles,
@@ -8448,6 +8549,18 @@ var require_spec = __commonJS({
         }
         return annotated[x];
       }
+      function phpTests(code) {
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        const ms = [...code.matchAll(new RegExp(lens.PHP_TEST.HEAD, "g")), ...code.matchAll(new RegExp(lens.PHP_TEST.PEST, "g"))].sort((a, b) => a.index - b.index);
+        const LEAD = /(?:[ \t]*(?:\/\/|#|\*|\/\*)[^\n]*\n)*[ \t]*$/;
+        const leads = ms.map((m) => (LEAD.exec(code.slice(Math.max(0, m.index - 3e3), m.index)) || [""])[0]);
+        return ms.map((m, i) => {
+          const end = i + 1 < ms.length ? ms[i + 1].index - leads[i + 1].length : code.length;
+          const name = m.groups && m.groups.name !== void 0 ? m.groups.name.replace(/\\(['"\\])/g, "$1") : m.slice(1).find((x) => x !== void 0);
+          const body = code.slice(m.index + m[0].length, Math.max(end, m.index + m[0].length));
+          return { name, header: leads[i] + " " + m[0] + " " + body.split("\n").slice(0, 3).join(" "), body, at: m.index };
+        });
+      }
       function robotTests(code) {
         const out = [];
         let inCases = false, cur = null;
@@ -8478,6 +8591,7 @@ var require_spec = __commonJS({
         [/\.java$/, "java"],
         [/\.kts?$/, "kotlin"],
         [/\.cs$/, "csharp"],
+        [/\.php$/, "php"],
         [/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, "typescript"],
         [/\.go$/, "go"],
         [/\.feature$/, "karate"],
@@ -8488,7 +8602,7 @@ var require_spec = __commonJS({
         return null;
       };
       const hasExt = (file) => /\.[\w-]+$/.test(file || "");
-      const ALL = ["python", "java", "kotlin", "csharp", "typescript", "go", "karate", "robot"];
+      const ALL = ["python", "java", "kotlin", "csharp", "php", "typescript", "go", "karate", "robot"];
       const MOBILE = ["python", "java", "kotlin", "csharp", "typescript"];
       function extractorFor(language, file) {
         const byExt = extOf(file);
@@ -8499,6 +8613,7 @@ var require_spec = __commonJS({
             return "typescript";
           case "python":
           case "csharp":
+          case "php":
           case "go":
             return language;
           case "java":
@@ -8563,6 +8678,7 @@ var require_spec = __commonJS({
       }
       function extract(code, x) {
         if (x === "robot") return robotTests(code);
+        if (x === "php") return phpTests(code);
         const marked = x === "java" || x === "kotlin" || x === "csharp";
         const rx = marked ? annotatedTests(x).test : EXTRACT[x];
         rx.lastIndex = 0;

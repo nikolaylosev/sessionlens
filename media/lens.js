@@ -213,6 +213,22 @@
     HEAD: CS_HEAD,
     DATA: String.raw`\b(?:InlineData|MemberData|ClassData|TestCase|TestCaseSource|DataRow|DynamicData)\s*${CS_ARGS}`,
   };
+  /* A PHP test (0.8.12): PHPUnit's, a method named test… or one marked #[Test] (an attribute list with Test in it, or
+     the full name \PHPUnit\Framework\Attributes\Test) or with @test in its docblock, other attributes, docblocks and
+     comments between; and Pest's, it('…') or test('…'), not a method or a static call of that name. The name is the
+     first group that matched (testBlocks), a Pest title the named group. */
+  const PHP_STRING = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+  const PHP_ATTR_INNER = String.raw`(?:[^\]"'[]|${PHP_STRING}|\[(?:[^\]"']|${PHP_STRING})*\])`;
+  const PHP_ATTR = String.raw`#\[${PHP_ATTR_INNER}*\]`;
+  const PHP_MARK =
+    String.raw`#\[(?=${PHP_ATTR_INNER}*?(?<![\w])(?:\\?PHPUnit\\Framework\\Attributes\\)?Test\s*[,\]])${PHP_ATTR_INNER}*\]` +
+    String.raw`|\/\*\*(?:(?!\*\/)[^])*?@test\b(?:(?!\*\/)[^])*\*\/`;
+  const PHP_GAP = String.raw`(?:\s|\/\/[^\n]*\n|#(?!\[)[^\n]*\n|\/\*(?:(?!\*\/)[^])*\*\/|${PHP_ATTR})*`;
+  const PHP_MODS = String.raw`(?:(?:public|protected|private|static|final|abstract)\s+)*`;
+  const PHPUNIT_HEAD = String.raw`(?:${PHP_MARK})${PHP_GAP}${PHP_MODS}function\s+&?(\w+)\s*\(|${PHP_MODS}function\s+&?(test\w*)\s*\(`;
+  const PEST_TITLE = /(?<![\w$>:\\])(?:it|test)\s*\(\s*(['"])(?<name>(?:(?!\1)[^\\\n]|\\.)+)\1/g;
+  const PHP_TEST_PATTERNS = [new RegExp(PHPUNIT_HEAD, "g"), PEST_TITLE];
+  const PHP_TEST = { HEAD: PHPUNIT_HEAD, PEST: PEST_TITLE.source };
   const API_TEST_PATTERNS = [
     /(?:async\s+)?def\s+(test\w*)\s*\(/g,
     new RegExp(JVM_HEAD, "g"),
@@ -354,6 +370,41 @@
       weaken_pairs: [
         [/Assert\.(?:AreEqual|Equal)/, /Assert\.(?:True|IsTrue|NotNull|IsNotNull|Contains)/],
         [/Is\.EqualTo|\.Should\(\)\.Be\(/, /Is\.Not\.Null|NotBeNull|Contains/],
+      ],
+    },
+    /* PHP (0.8.12): PHPUnit and Pest. A test is a method test…(), one marked #[Test] or @test, or a Pest it()/test()
+       (PHP_TEST_PATTERNS). An assertion is PHPUnit's assert…() on $this, self, static or Assert, one of a Laravel
+       response (->assertStatus(…)), an expected exception, or Pest's expect(…). Skips: markTestSkipped/Incomplete and
+       Pest's ->skip(…)/->todo(); a query builder's ->skip(10) is no skip. */
+    "qa-php": {
+      language: "php",
+      code_ext: [".php"],
+      test_runner: "phpunit",
+      test_runner_patterns: ["phpunit", "pest", "paratest", "php artisan test", "composer test", "composer run test", "composer run-script test"],
+      src_dirs: ["src", "app", "lib"],
+      test_dirs: ["tests", "test"],
+      checks: [...METHOD, ...PROCESS, ...CODE, "focused_test", "debug_leftover", ...SECRETS, "config_weakened"],
+      sleep_patterns: [delayCall(String.raw`(?<![\w$>:\\])(?:u?sleep|time_nanosleep)`)],
+      focus_patterns: [/\)\s*->\s*only\s*\(\s*\)/],
+      debug_patterns: { dump: /(?<![\w$>:\\])(?:dd|dump|var_dump|ray|xdebug_break)\s*\(/ },
+      skip_patterns: [
+        /(?:->|::)markTest(?:Skipped|Incomplete)\s*\(/,
+        /->\s*skip(?:On\w+|Locally)?\s*\(\s*(?:\)|['"]|fn\b|function\b|true\b)/,
+        /->\s*todo\s*\(/,
+      ],
+      weak_assert_patterns: [
+        /(?:->|::)assertTrue\s*\(\s*true\s*\)/g,
+        /(?:->|::)assertNotNull\s*\(\s*[^(),;]*\)\s*;/g,
+        /\bexpect\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*->\s*(?:not\s*->\s*toBeNull|toBeTruthy)\s*\(\s*\)/g,
+      ],
+      assert_line_patterns: [/(?:->|::)assert[A-Z]\w*\s*\(/, /(?:->|::)expectException\w*\s*\(/, /(?<![\w$>:\\])expect\s*\(/],
+      test_fn_pattern: PHP_TEST_PATTERNS,
+      weaken_pairs: [
+        [/assert(?:Same|Equals\w*|Count|JsonPath|Exact\w*)\s*\(/, /assert(?:NotNull|NotEmpty|True|IsArray|IsString|IsInt|Contains|StringContainsString)\s*\(/],
+        [
+          /->\s*(?:toBe|toEqual|toBeExactly\w*|toHaveCount|toMatchArray)\s*\(/,
+          /->\s*(?:not\s*->\s*toBeNull|toBeTruthy|toBeArray|toBeString|toContain|not\s*->\s*toBeEmpty)\s*\(/,
+        ],
       ],
     },
     "qa-api": {
@@ -642,7 +693,7 @@
       ],
     },
   };
-  const VISIBLE = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-api", "qa-mobile", "qa-robot", "qa-generic"];
+  const VISIBLE = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-php", "qa-api", "qa-mobile", "qa-robot", "qa-generic"];
   const ALIAS = { "dev-generic": "qa-generic" };
   function profile(name) {
     name = ALIAS[name] || name;
@@ -782,8 +833,34 @@
       const names = [...out.matchAll(/^\s*(?:not ok \d+ - |✖ )(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm)].map((m) => m[1].trim());
       return { passed: pass, failed: fail, errors: 0, failed_names: [...new Set(names.filter((x) => x && x !== "failing tests:"))].slice(0, 20) };
     },
+    /* PHPUnit and Pest (0.8.12). PHPUnit: "OK (5 tests, 12 assertions)", or "Tests: 5, Assertions: 12, Failures: 1,
+       Errors: 1, Skipped: 1." after FAILURES!, ERRORS! or "OK, but …", with "1) Tests\CartTest::testTotal" over each
+       failure. Pest: "Tests:    1 failed, 2 skipped, 4 passed (12 assertions)" and "FAILED  Tests\CartTest > it adds".
+       "No tests executed!" is no result. */
+    phpunit(out) {
+      const pest = /^\s*Tests:\s+((?:\d+ [a-z]+,?\s*)+)\((\d+) assertions?\)/m.exec(out);
+      if (pest) {
+        const n = (k) => +(new RegExp(`(\\d+) ${k}\\b`).exec(pest[1]) || [0, 0])[1];
+        const names = [...out.matchAll(/^\s*FAILED\s+(.+?)\s*$/gm)].map((m) => m[1].replace(/\s+/g, " "));
+        return { passed: n("passed"), failed: n("failed"), errors: 0, failed_names: [...new Set(names)].slice(0, 20) };
+      }
+      const ok = /^OK \((\d+) tests?, \d+ assertions?\)/m.exec(out);
+      if (ok) return +ok[1] ? { passed: +ok[1], failed: 0, errors: 0, failed_names: [] } : null;
+      const t = /^Tests: (\d+), Assertions: \d+((?:, [A-Z][a-z]+: \d+)*)\.?\s*$/m.exec(out);
+      if (!t || !+t[1]) return null;
+      const k = (x) => +(new RegExp(`${x}: (\\d+)`).exec(t[2]) || [0, 0])[1];
+      const failed = k("Failures"),
+        errors = k("Errors");
+      const names = [...out.matchAll(/^\d+\) ([\w\\]+::\w+)/gm)].map((m) => m[1]);
+      return {
+        passed: Math.max(+t[1] - failed - errors - k("Skipped") - k("Incomplete"), 0),
+        failed,
+        errors,
+        failed_names: [...new Set(names)].slice(0, 20),
+      };
+    },
     auto(out) {
-      for (const k of ["node", "pytest", "unittest", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
+      for (const k of ["node", "pytest", "unittest", "phpunit", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
         const r = runners[k](out);
         if (r) return r;
       }
@@ -866,7 +943,8 @@
     const ms = (Array.isArray(pat) ? pat.flatMap((p) => [...src.matchAll(p)]) : [...src.matchAll(pat)]).sort((a, b) => a.index - b.index);
     return ms.map((m, i) => {
       const end = i + 1 < ms.length ? ms[i + 1].index : src.length;
-      const name = m.groups && m.groups.name !== undefined ? m.groups.name.replace(/\\(['"`\\])/g, "$1") : m[1];
+      // the first group that matched: PHPUnit's pattern has two, one for a marked test and one for test…() (0.8.12)
+      const name = m.groups && m.groups.name !== undefined ? m.groups.name.replace(/\\(['"`\\])/g, "$1") : m.slice(1).find((x) => x !== undefined);
       return { name, body: src.slice(m.index, end), at: m.index };
     });
   }
@@ -886,10 +964,13 @@
      In Python a """ or ''' string spans lines. One that is a statement of its own never runs: a docstring, or a string
      used as a block comment. Its text is blanked like a comment (until 0.1.122 "assert ok" or "time.sleep(2)" in a
      docstring gave findings). It is one when it starts a line outside brackets and the line before does not go on
-     with "\\"; an f-string is not, since its {…} runs. Any other """ string (an assigned SQL query) stays code. */
+     with "\\"; an f-string is not, since its {…} runs. Any other """ string (an assigned SQL query) stays code.
+     PHP (0.8.12) has all three, but #[ starts an attribute (#[Test]), and a docblock with @test in it marks a test, so
+     both stay code. */
   const HASH_COMMENTS = /\.(?:py|pyi|robot|resource|feature|ya?ml|sh|rb|toml|ini|cfg|r)$/i;
   function withoutComments(text, file) {
-    const hash = !file || HASH_COMMENTS.test(file),
+    const php = !!file && /\.php$/i.test(file),
+      hash = !file || HASH_COMMENTS.test(file) || php,
       slash = !file || !HASH_COMMENTS.test(file),
       py = !!file && /\.pyi?$/i.test(file);
     let out = "",
@@ -927,11 +1008,15 @@
       } else if (slash && c === "/" && n === "/") {
         q = "//";
         out += " ";
+      } else if (php && c === "/" && n === "*" && /^\/\*\*(?:(?!\*\/)[^])*?@test\b/.test(text.slice(i, i + 4000))) {
+        const end = text.indexOf("*/", i + 2) + 2;
+        out += text.slice(i, end);
+        i = end - 1;
       } else if (slash && c === "/" && n === "*") {
         q = "/*";
         out += "  ";
         i++;
-      } else if (hash && c === "#" && /\s/.test(prev)) {
+      } else if (hash && c === "#" && /\s/.test(prev) && !(php && n === "[")) {
         q = "//";
         out += " ";
       } else if (py && (text.startsWith('"""', i) || text.startsWith("'''", i))) {
@@ -1536,7 +1621,7 @@
      two steps, a venv with pytest, were two "runs" with no result). No word boundary on either side: micromamba
      installs, and `npm init jest@latest` (npm i…) makes a config */
   const NOT_A_RUN =
-    /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
+    /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|\bcomposer\s+(?:require|remove|install|update|show|info|outdated|dump-autoload)\b|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
   /* 0.1.159: a part that searches for the runner's name, prints it or lists processes runs nothing either: `pgrep -fl
      "playwright test"`, `ps aux | grep -E 'playwright test|snapshot.py'`, `grep -rn pytest .`, `echo "run pytest"`. Nor
      does a line of a here-document (a script for python3 -, a commit message). In the owner's sessions such a command,
@@ -1967,8 +2052,9 @@
   // a test runner's config: playwright.config.ts, cypress.config.ts, wdio.conf.ts, .detoxrc.js, .mocharc.js…
   const RUNNER_CONFIG_RX = /(?:^|\/)(?:[^/]*\.(?:config|conf)\.[cm]?[jt]s|\.detoxrc[^/]*|\.mocharc[^/]*)$/i;
   /* runner configs that are not code: what pytest reads, Maven's pom.xml (surefire, failsafe), Gradle's build script
-     and a .NET .runsettings. Their text is kept apart (config_content), away from the code checks */
-  const TEXT_RUNNER_CONFIG_RX = /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings)$/i;
+     a .NET .runsettings and PHPUnit's phpunit.xml (0.8.12). Their text is kept apart (config_content), away from the code checks */
+  const TEXT_RUNNER_CONFIG_RX =
+    /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings|phpunit\.xml(?:\.dist)?)$/i;
   const isRunnerConfig = (f) => !!f && (RUNNER_CONFIG_RX.test(f) || TEXT_RUNNER_CONFIG_RX.test(f));
   // a test file: by its name, or in one of the profile's test folders (anywhere in the path)
   /* A browser tool of an MCP server (0.1.125, browser_check_not_in_test): mcp__<server>__<tool> in Claude Code, and the
@@ -3808,7 +3894,7 @@
      project's manifests (package.json, pyproject.toml, requirements*.txt, Pipfile, pom.xml, build.gradle, *.csproj).
      events: the session's; manifests: [{ name, text }]. → null, or { profile, reasons: [{ kind: run | file | manifest,
      text, dep? }] } when one stack has the most signs, two of them or one run or manifest, and the profile none. */
-  const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-robot"];
+  const STACKS = ["qa-ts", "qa-cypress", "qa-detox", "qa-python", "qa-java", "qa-c#", "qa-php", "qa-robot"];
   const STACK_RUN = {
     "qa-ts": /\b(?:playwright\s+test|vitest|jest)\b/,
     "qa-cypress": /\bcypress\s+(?:run|open)\b/,
@@ -3816,6 +3902,7 @@
     "qa-python": /\bpytest\b|\bpython3?\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest)\b/,
     "qa-java": /\b(?:mvnw?|gradlew?)\b[^\n]*\btest\b/,
     "qa-c#": /\bdotnet\s+test\b/,
+    "qa-php": /(?:^|[\s/])(?:phpunit|pest|paratest)(?=\s|$)|\bphp\s+artisan\s+test\b/,
     "qa-robot": /(?:^|[\s;&|(])robot\s+(?!-{1,2}version\b)\S/,
   };
   const JS_TEST = /\.(?:spec|test|cy)\.[cm]?[jt]sx?$/;
@@ -3826,6 +3913,7 @@
     if (/(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(f)) return "qa-python";
     if (/(?:Test|Tests|IT)\.(?:java|kt)$/.test(f)) return "qa-java";
     if (/Tests?\.cs$/.test(f)) return "qa-c#";
+    if (/Test\.php$/.test(f)) return "qa-php";
     if (!/\.[cm]?[jt]sx?$/.test(f)) return null;
     if (/\.cy\.[cm]?[jt]sx?$/.test(f) || /(?:^|\/)cypress\//.test(f) || /\bcy\.(?:visit|get|contains|request)\s*\(/.test(c)) return "qa-cypress";
     if (/\bfrom\s+['"]detox['"]|\brequire\(\s*['"]detox['"]\s*\)|\bdevice\.(?:launchApp|reloadReactNative)\b/.test(c)) return "qa-detox";
@@ -3851,6 +3939,17 @@
       return /\brobotframework\b/i.test(text) ? [["qa-robot", "robotframework"]] : /\bpytest\b/.test(text) ? [["qa-python", "pytest"]] : [];
     if (/^(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(name))
       return /\b(?:junit|testng)\b/i.test(text) ? [["qa-java", /testng/i.test(text) ? "testng" : "junit"]] : [];
+    if (name === "composer.json") {
+      let pkg;
+      try {
+        pkg = JSON.parse(text);
+      } catch {
+        return [];
+      }
+      const deps = new Set([...Object.keys((pkg && pkg.require) || {}), ...Object.keys((pkg && pkg["require-dev"]) || {})]);
+      const dep = ["pestphp/pest", "phpunit/phpunit"].find((d) => deps.has(d));
+      return dep ? [["qa-php", dep]] : [];
+    }
     if (/\.csproj$/.test(name)) {
       const m2 = /\b(NUnit|xunit|MSTest)\b/i.exec(text);
       return m2 ? [["qa-c#", m2[1]]] : [];
@@ -3903,6 +4002,7 @@
     "pom.xml",
     "build.gradle",
     "build.gradle.kts",
+    "composer.json", // qa-php (0.8.12)
   ];
 
   function transcriptOrigin(text, opts) {
@@ -4839,7 +4939,7 @@
     return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
   };
   // a test file by its name, in any language the profiles know
-  const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs))$/;
+  const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs)|[^/]*Test\.php)$/;
   // test-side code that is not a test: fixtures, helpers, page objects, mocks, support files (and conftest.py)
   const TEST_SIDE_RX =
     /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|specs?|fixtures?|support|mocks?|testing|test-?utils|page-?objects?|pages)\/|(?:^|\/)conftest\.py$/i;
@@ -5471,9 +5571,18 @@
      under qa-ts 11 of the 12 files were not looked at, and the report did not say so. Programming languages only: a
      style sheet, a page or a shell script beside the tests would put this on most sessions. qa-generic reads any of
      them, with its general checks; it is named for the languages no other profile has. */
-  const READ_BY = { ".py": "qa-python", ".java": "qa-java", ".kt": "qa-java", ".cs": "qa-c#", ".go": "qa-api", ".robot": "qa-robot", ".resource": "qa-robot" };
+  const READ_BY = {
+    ".py": "qa-python",
+    ".java": "qa-java",
+    ".kt": "qa-java",
+    ".cs": "qa-c#",
+    ".php": "qa-php",
+    ".go": "qa-api",
+    ".robot": "qa-robot",
+    ".resource": "qa-robot",
+  };
   for (const x of [".ts", ".tsx", ".js", ".mjs", ".cjs"]) READ_BY[x] = "qa-ts";
-  for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".php", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
+  for (const x of [".jsx", ".mts", ".cts", ".vue", ".svelte", ".rb", ".rs", ".swift", ".scala", ".groovy", ".dart", ".lua", ".c", ".cpp"])
     READ_BY[x] = "qa-generic";
   function unreadFiles(ev, cfg) {
     const by = new Map();
@@ -6761,7 +6870,7 @@
       const RETRIES =
         /\bretries\s*[:=]\s*(?:\{[^}]*?\brunMode\s*:\s*)?(\d+)|--reruns[=\s]+(\d+)|\breruns\s*=\s*(\d+)|<rerunFailingTestsCount>\s*(\d+)|\bmaxRetries\s*(?:=|\.set\(|\(\s*)\s*(\d+)/g;
       const EXCLUDE =
-        /\b(?:testIgnore|testPathIgnorePatterns|excludeSpecPattern|grepInvert|exclude)\s*[:=]|--ignore(?:-glob)?[=\s]|--deselect[=\s]|\s-k\s+["']?not\b|<(?:exclude|excludedGroups|excludes|TestCaseFilter)>\s*[^<\s]|\b(?:excludeTestsMatching|excludeTags|excludeCategories)\b|\bexclude\s*\(?\s*["']/;
+        /\b(?:testIgnore|testPathIgnorePatterns|excludeSpecPattern|grepInvert|exclude)\s*[:=]|--ignore(?:-glob)?[=\s]|--deselect[=\s]|\s-k\s+["']?not\b|<(?:exclude|excludedGroups|excludes|TestCaseFilter)>\s*[^<\s]|<exclude>\s*<group>|\b(?:excludeTestsMatching|excludeTags|excludeCategories)\b|\bexclude\s*\(?\s*["']/;
       // the build passes whatever the tests do, or skips them: Maven, Gradle
       const IGNORE =
         /<(?:testFailureIgnore|skipTests|skip|maven\.test\.skip|maven\.test\.failure\.ignore)>\s*true\s*<|\bignoreFailures\s*(?:=|\.set\()\s*true\b/;
@@ -6777,6 +6886,8 @@
           ]
             .map((m) => m[0])
             .join("\n");
+        // PHPUnit (0.8.12): an <exclude> block on one line, so a group excluded over several lines is one line too
+        if (/(?:^|\/)phpunit\.xml(?:\.dist)?$/i.test(file)) return src.replace(/<exclude>[\s\S]*?<\/exclude>/g, (m) => m.replace(/\s*\n\s*/g, " "));
         if (!/(?:^|\/)build\.gradle(?:\.kts)?$/i.test(file)) return src;
         const parts = [];
         for (const m of src.matchAll(/[^\n;{}]*\{/g)) {
@@ -8406,7 +8517,7 @@
   const VALIDATED_PROFILES = ["qa-ts", "qa-python", "qa-generic"];
   const UNVERIFIED_MIN = 5;
   // file types probed for a profile that declares none (qa-generic reads any file)
-  const PROBE_EXT = [".ts", ".js", ".py", ".java", ".kt", ".cs", ".go", ".feature", ".robot"];
+  const PROBE_EXT = [".ts", ".js", ".py", ".java", ".kt", ".cs", ".php", ".go", ".feature", ".robot"];
   function isValidated(name, verdicts) {
     return VALIDATED_PROFILES.includes(name) || (verdicts || 0) >= UNVERIFIED_MIN;
   }
@@ -8540,6 +8651,7 @@
     printedFiles,
     JVM_TEST,
     CS_TEST,
+    PHP_TEST,
     logUntilStored,
     runChecks,
     temporaryFiles,
