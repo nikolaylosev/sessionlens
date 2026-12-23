@@ -296,6 +296,9 @@ var require_i18n = __commonJS({
           sg_use_hint: "Take this verdict, and its note when you have written none. You can edit the note afterwards. A verdict taken from a suggestion is yours for the review, the rules and an orchestrator, but does not calibrate the checks.",
           sg_final: "final code",
           sg_not_found: "the quote is not in the session",
+          sg_quote_at: "the quote is at {at}, not at seq {seq}",
+          sg_quote_at_final: "the quote is at {at}, not in the final code",
+          sg_quote_final: "the quote is in the final code, not at seq {seq}",
           sg_run: "Suggest verdicts (model)",
           sg_wait: "asking the model for verdicts…",
           sg_status: "Suggestions for {n} of {total} {total|finding|findings} · {m} · {at}{cut}",
@@ -7912,7 +7915,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.12";
+      const ANALYSIS_VERSION = "0.8.13";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

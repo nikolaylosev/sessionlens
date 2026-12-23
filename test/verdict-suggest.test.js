@@ -44,6 +44,39 @@ test("quoteFound: in the step named, in a file as it was then, or for -1 in a fi
   assert.equal(LensSuggest.quoteFound(EVENTS, 3, ""), false);
 });
 
+test("quoteAt: a quote not on the step named is looked for in the whole session, and in the final code's pieces", () => {
+  assert.equal(LensSuggest.quoteAt(EVENTS, 3, "the test expects the wrong total"), 3, "on the step named");
+  assert.equal(LensSuggest.quoteAt(EVENTS, 0, "the test expects the wrong total"), 3, "on another step");
+  assert.equal(LensSuggest.quoteAt(EVENTS, 2, "two items in the fixture"), 3, "written only at step 3");
+  assert.equal(LensSuggest.quoteAt(EVENTS, -1, "received 2"), 2, "named as final code, in a run's output");
+  // on two steps: the nearest to the one named, the earlier of two as near; for the final code the last
+  const twice = [...EVENTS, { seq: 4, kind: "message", text: "Done: expect(total).toBe(3); was wrong" }];
+  assert.equal(LensSuggest.quoteAt(twice, 0, "expect(total).toBe(3);"), 1);
+  assert.equal(LensSuggest.quoteAt(twice, 3, "expect(total).toBe(3);"), 4, "the file has it no longer at step 3");
+  assert.equal(LensSuggest.quoteAt(twice, -1, "expect(total).toBe(3);"), 4);
+  assert.equal(LensSuggest.quoteAt(EVENTS, 1, "not anywhere"), null);
+  assert.equal(LensSuggest.quoteAt(EVENTS, 1, ""), null);
+  // a file the agent only edited: its pieces are its final code
+  const pieces = [
+    { seq: 0, kind: "user", text: "Fix the login test." },
+    { seq: 1, kind: "edit", file: "tests/login.spec.ts", part: true, fragment_only: true, new_content: "await page.getByRole('button').click();" },
+    {
+      seq: 2,
+      kind: "edit",
+      file: "tests/login.spec.ts",
+      part: true,
+      fragment_only: true,
+      new_content: "await page.getByRole('button').click();\nexpect(page).toHaveURL('/home');",
+    },
+  ];
+  assert.equal(LensSuggest.quoteFound(pieces, -1, "toHaveURL('/home')"), true, "in the last pieces");
+  assert.equal(LensSuggest.quoteAt(pieces, -1, "toHaveURL('/home')"), -1);
+  // a file's text read from the disk at the end
+  const disk = [EVENTS[0], { seq: 1, kind: "edit", file: "a.ts", part: true, fragment_only: true, new_content: "x = 1", text_at_end: "x = 1\ny = 2" }];
+  assert.equal(LensSuggest.quoteFound(disk, -1, "y = 2"), true);
+  assert.equal(LensSuggest.quoteAt(disk, 1, "y = 2"), -1, "named a step, only in the final code");
+});
+
 test("fromAnswer: variants per finding by its number, verdicts as the buttons name them, at most three", () => {
   const answer = {
     findings: [
@@ -126,7 +159,7 @@ test("the CLI's --verdicts: a row taken from a suggestion is not counted", () =>
   assert.equal(r.verdicts, 1);
 });
 
-async function sessionWithSuggestions() {
+async function sessionWithSuggestions(answer, edit) {
   const { createStore } = require("../store.js");
   const at = new Date(2026, 11, 1, 12).toISOString();
   const s = {
@@ -141,7 +174,7 @@ async function sessionWithSuggestions() {
     spec: "",
   };
   s.suggest = LensSuggest.fromAnswer(
-    {
+    answer || {
       findings: [
         {
           id: "F1",
@@ -166,6 +199,7 @@ async function sessionWithSuggestions() {
     s.events,
     { model: "sonnet", at },
   );
+  if (edit) edit(s);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-suggest-panel-"));
   // what the host saved, read by a store of its own
   const saved = async () => {
@@ -256,6 +290,36 @@ test("in the panel: each variant with its whole reason, quote and note, and Use 
   assert.deepEqual([...p.errors, ...again.errors], []);
   p.close();
   again.close();
+});
+
+test("in the panel: a quote on another step names that step; one stored as not found before is looked up anew", async () => {
+  const quote = (seq, q) => ({ verdict: "confirm", reason: "r", evidence: { seq, quote: q }, note: "" });
+  const [k, k2] = FINDINGS.map((f) => Lens.fkey(f));
+  const { h, s } = await sessionWithSuggestions(
+    {
+      findings: [
+        { id: "F1", variants: [quote(0, "the test expects the wrong total"), quote(-1, "received 2"), quote(3, "no such text")] },
+        { id: "F2", variants: [quote(3, "the test expects the wrong total")] },
+      ],
+    },
+    // a suggestion stored before 0.8.13 by a check that missed it, though the quote is on its step
+    (x) => (x.suggest.items[k2].variants[0].found = false),
+  );
+  const p = await openPage(h, { sessionId: s.id });
+  await p.ready();
+  const warns = (key) =>
+    [...p.document.querySelector(`#findings .f[data-k="${key.replace(/["\\]/g, "\\$&")}"]`).querySelectorAll(".sg-v")].map((v) => {
+      const w = v.querySelector(".sg-why .warn");
+      return w ? [w.textContent, [...w.querySelectorAll("a")].map((a) => a.getAttribute("href"))] : null;
+    });
+  assert.deepEqual(warns(k), [
+    ["the quote is at seq 3, not at seq 0", ["#e3"]],
+    ["the quote is at seq 2, not in the final code", ["#e2"]],
+    ["the quote is not in the session", []],
+  ]);
+  assert.deepEqual(warns(k2), [null]);
+  assert.deepEqual(p.errors, []);
+  p.close();
 });
 
 test("in the panel: the note is a field of many lines; Enter saves it, Shift+Enter breaks the line", async () => {
