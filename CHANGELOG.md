@@ -27,6 +27,12 @@
   shown at all.
 - **An edit in the system's temporary folder after a red run needs no triage.** The agent's own scripts in `/tmp`,
   `/private/tmp` or `/var/folders` are not the project's code; an edit of a project file after them is still checked.
+- **"Passes" about data is no claim about the tests.** A sentence such as "`price` проходит `normalize` без
+  преобразования" says that a value goes through a function; with a code name in backticks right after the word, it
+  is no longer read as "the tests pass". A sentence that names the tests still is.
+- **Code broken on purpose through the command's own variables.** `C=lib/cart.py; cp $C /tmp/c; sed -i … $C; pytest;
+  cp /tmp/c $C` breaks a file, runs the tests and puts it back: its red run was a failure to triage, since `$C` was no
+  file. The variables a command sets are now read as their values.
 
 ### Changed
 - **A skip with a condition and a reason is medium.** `test.skip(!panel, 'the stand is not in Panel mode')`,

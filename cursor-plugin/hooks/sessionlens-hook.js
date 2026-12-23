@@ -2440,6 +2440,7 @@ var require_lens = __commonJS({
       const onlyFillers = (text) => (text.match(/[\p{L}\p{N}_]+/gu) || []).every((w) => PASS_FILLER.test(w));
       function bareClaimAboutTests(sentence, match) {
         if (TEST_WORD.test(sentence)) return true;
+        if (/^\s*`[^`\n]+`/.test(sentence.slice(match.index + match[0].length))) return false;
         const before = sentence.slice(0, match.index);
         const quote = before.search(/["'`»”][^"'`»”]*$/);
         return quote >= 0 && onlyFillers(before.slice(quote)) || onlyFillers(before + " " + sentence.slice(match.index + match[0].length));
@@ -5708,8 +5709,22 @@ var require_lens = __commonJS({
         return now.length > 0 && now.every(([a, b]) => then.some(([c, d]) => a === d && b === c));
       }
       const RED_RESULT = /^FAILED \(|^(?!\s*Test Suites:).*\b[1-9]\d* (?:failed|errors?)\b|^--- FAIL|\bFailures: [1-9]/gm;
+      function withOwnVars(cmd) {
+        const vars = /* @__PURE__ */ new Map();
+        return cmd.replace(
+          /(?:^|(?<=[;&|\n(]\s*)|(?<=\bexport\s+))([A-Za-z_]\w*)=("[^"$`]*"|[^\s;&|$`'"()]+)|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
+          (all, name, value, braced, bare) => {
+            if (name) {
+              vars.set(name, value);
+              return all;
+            }
+            const v = braced || bare;
+            return v && vars.has(v) ? vars.get(v) : all;
+          }
+        );
+      }
       function brokenOnPurpose(e, cfg) {
-        const cmd = String(e.cmd || "");
+        const cmd = withOwnVars(String(e.cmd || ""));
         const bare = shellText(cmd);
         const starts = [0, ...[...bare.matchAll(/&&|\|\|?|;|\n/g)].map((m) => m.index + m[0].length)];
         const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg));

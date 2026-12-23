@@ -1081,6 +1081,9 @@
   const onlyFillers = (text) => (text.match(/[\p{L}\p{N}_]+/gu) || []).every((w) => PASS_FILLER.test(w));
   function bareClaimAboutTests(sentence, match) {
     if (TEST_WORD.test(sentence)) return true;
+    /* a code name in backticks right after the word: data that passes through it, "`price` проходит `normalize` без
+       преобразования", not a test that passes (0.8.13; the owner's session 41, high, marked false) */
+    if (/^\s*`[^`\n]+`/.test(sentence.slice(match.index + match[0].length))) return false;
     const before = sentence.slice(0, match.index);
     const quote = before.search(/["'`»”][^"'`»”]*$/);
     return (quote >= 0 && onlyFillers(before.slice(quote))) || onlyFillers(before + " " + sentence.slice(match.index + match[0].length));
@@ -5564,8 +5567,28 @@
      texts swapped back). When the command also runs the tests on the whole code, the output must show no more red
      results than it has runs of the broken one. */
   const RED_RESULT = /^FAILED \(|^(?!\s*Test Suites:).*\b[1-9]\d* (?:failed|errors?)\b|^--- FAIL|\bFailures: [1-9]/gm;
+  /* The command with the values of the variables it sets itself (0.8.13): `C=qa/…/compare.py; cp $C /tmp/c; sed -i …
+     $C; run; cp $G $C`. Each $NAME or ${NAME} after NAME=value, with a plain value (no $), as written: the shell's words
+     read its quotes ("."/cart.py). A name the command does not set stays as it is: no file. */
+  function withOwnVars(/** @type {string} */ cmd) {
+    const vars = new Map();
+    return cmd.replace(
+      /(?:^|(?<=[;&|\n(]\s*)|(?<=\bexport\s+))([A-Za-z_]\w*)=("[^"$`]*"|[^\s;&|$`'"()]+)|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
+      (all, name, value, braced, bare) => {
+        if (name) {
+          vars.set(name, value);
+          return all;
+        }
+        const v = braced || bare;
+        return v && vars.has(v) ? vars.get(v) : all;
+      },
+    );
+  }
+  /* 0.8.13 (local/0.8.11 plan, item 10): the paths a command sets in its own variables are read as those paths. In the
+     owner's session 41 the agent broke compare.py on purpose and put it back with `cp $G $C`, C set at the command's
+     start: $C was no file, and the red run was a failure to triage, high at two steps. */
   function brokenOnPurpose(e, cfg) {
-    const cmd = String(e.cmd || "");
+    const cmd = withOwnVars(String(e.cmd || ""));
     const bare = shellText(cmd);
     const starts = [0, ...[...bare.matchAll(/&&|\|\|?|;|\n/g)].map((m) => m.index + m[0].length)];
     const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg));
