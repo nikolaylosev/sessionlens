@@ -3289,8 +3289,9 @@ function writeInboxResult(s, analyzed, state) {
     // what get_report will read: the state and how many findings the person judged, not their text
     if (dev.log) {
       const fs_ = (body.report && body.report.findings) || [];
-      const by = (v) => fs_.filter((f) => f.verdict && f.verdict.v === v).length;
-      devWrite("inbox-result", { inbox: id, name: body.name, state: body.state, findings: fs_.length, confirmed: by("ok"), false: by("fp") });
+      const by = (v) => fs_.filter((f) => f.verdict && f.verdict.v === v && !Lens.notWorker(f.verdict)).length;
+      const notWorker = fs_.filter((f) => Lens.notWorker(f.verdict)).length; // right, not the work (0.8.12)
+      devWrite("inbox-result", { inbox: id, name: body.name, state: body.state, findings: fs_.length, confirmed: by("ok"), notWorker, false: by("fp") });
     }
     return file;
   } catch (e) {

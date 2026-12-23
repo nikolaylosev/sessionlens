@@ -16,7 +16,8 @@
    --verdicts, the counts the editors write to ~/.sessionlens/verdicts/ calibrate the checks, read again at each call.
    - get_report { id } (PR 3): what became of a session handed to the panel, by the id toPanel gave: waiting for an
      editor, imported, open, reviewed or deleted, from the file the editor writes (inbox/results/<id>.json), with the
-     person's verdicts. A finding the person confirmed is a block for the worker; one they called false, a note.
+     person's verdicts. A finding the person confirmed is a block for the worker; one they called false, or right but
+     not the work's (person.notWorker, 0.8.12), a note.
 
    Each finding carries an action (decided 29.11): block (do not accept the work as it is), ask (put it to the agent as
    a question or show it to a person) or note (no action). A block also says who (decided 30.11, after the lab's
@@ -85,7 +86,7 @@ const INSTRUCTIONS = `SessionLens reviews the finished session of an AI coding a
 Each finding has an action. block: do not accept the work as it is; its who says what to do. who "worker": the test is one of a requirement of the specification you gave (requirement names it), so return the work to the agent. who "person": nothing says whether the test was needed, so hand the question to a person. ask: put it to the agent as a question, or show it to a person, before you act; the check can be wrong. note: no action.
 A verdict "unchecked" is no approval: nothing in the session could be reviewed with that profile. The notes say which profile the session looks like; submit the same log once more with it, and tell the person when there is none.
 When you return work to the agent, say what is wrong in your own words; do not pass on the finding's text or the name of the check.
-When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note.
+When you hand a question to a person, submit the session with toPanel: the answer's panel.inbox is an id. get_report with it says whether the person has looked: state "reviewed" when they marked it so. Then their verdicts decide: a finding they confirmed is a block with who "worker" (return the work; their note says why), one they called false is a note, and one they marked right but not the work's fault (person.notWorker: the brief, the task or the plan was wrong, or it is fixed already) is a note too: do not return the work for it.
 You can tell the person what you make of the findings with suggest_verdicts: per finding (its key), a verdict you suggest and why, with a quote from the session. You know the task and what you told the agent; the person sees your suggestions under the findings and decides. Call it right after submit_session, with the keys of its answer, before you wait for the person: the panel keeps your suggestions until it has analyzed the session, and a person who marks it reviewed before they come decides without them.`;
 
 const TOOLS = [
@@ -123,7 +124,7 @@ const TOOLS = [
     name: "get_report",
     title: "The person's review of a session handed to the panel",
     description:
-      "What became of a session submitted with toPanel, by the id in its answer's panel.inbox: state waiting (no editor has taken it yet), imported (not analyzed yet), open (the person has not marked it reviewed), reviewed or deleted, with the findings and the person's verdict on each. Once reviewed, a finding the person confirmed is a block for the worker, one they called false a note.",
+      "What became of a session submitted with toPanel, by the id in its answer's panel.inbox: state waiting (no editor has taken it yet), imported (not analyzed yet), open (the person has not marked it reviewed), reviewed or deleted, with the findings and the person's verdict on each. Once reviewed, a finding the person confirmed is a block for the worker, one they called false a note, and one they marked right but not the work's fault (person.notWorker) a note too.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string", description: "The id from submit_session's panel.inbox" } },
@@ -462,21 +463,31 @@ function createServer(opts) {
     /* from (0.1.148): the suggestion the person took the verdict from with Use, the orchestrator's or a model's, or null
        when they decided alone (or changed it after); so the orchestrator can see whether its suggestions held */
     const fromOf = (vd) => (vd.by === "suggestion" ? (vd.model === "orchestrator" ? "orchestrator" : "model") : null);
+    /* notWorker (0.8.12): confirmed, "right, not the work" (Lens.notWorker): the finding is right, but the work is not
+       at fault (the brief, the task, the plan, or a later change fixed it), so it is not returned */
     const personOf = (f) =>
       f.verdict && (f.verdict.v === "ok" || f.verdict.v === "fp")
-        ? { verdict: f.verdict.v, note: String(f.verdict.note || ""), from: fromOf(f.verdict) }
+        ? {
+            verdict: f.verdict.v,
+            ...(Lens.notWorker(f.verdict) ? { notWorker: true } : {}),
+            note: String(f.verdict.note || ""),
+            from: fromOf(f.verdict),
+          }
         : null;
     const judged = (f) => {
       const r = row(f, reqs),
         person = personOf(f);
       if (!person) return { ...r, person: null };
-      // the person looked: confirmed, the worker acts on it (with the requirement, if the finding names one); false, nothing to do
+      // the person looked: confirmed, the worker acts on it (with the requirement, if the finding names one); false, or
+      // right but not the work's, nothing to do
       const { who: _w, requirement: _q, ...rest } = r;
-      if (person.verdict === "fp") return { ...rest, action: "note", person };
+      if (person.verdict === "fp" || person.notWorker) return { ...rest, action: "note", person };
       return { ...rest, action: "block", who: "worker", ...(r.requirement ? { requirement: r.requirement } : {}), person };
     };
     const findings = SEVERITIES.flatMap((sev) => own.filter((f) => f.severity === sev)).map(judged);
-    const by = (v) => findings.filter((f) => f.person && f.person.verdict === v).length;
+    const by = (v) => findings.filter((f) => f.person && f.person.verdict === v && !f.person.notWorker).length;
+    // what the person left standing: not false, not "right, not the work"
+    const stands = (f) => !(f.verdict && (f.verdict.v === "fp" || Lens.notWorker(f.verdict)));
     return {
       ...head,
       reviewed: !!res.reviewed,
@@ -484,8 +495,14 @@ function createServer(opts) {
       ...(rep.task ? { task: rep.task } : {}),
       profile: rep.profile,
       verdict: colourOf(rep, Lens.verdict(own)),
-      afterReview: colourOf(rep, Lens.verdict(own.filter((f) => !(f.verdict && f.verdict.v === "fp")))),
-      counts: { findings: findings.length, confirmed: by("ok"), false: by("fp"), open: findings.filter((f) => !f.person).length },
+      afterReview: colourOf(rep, Lens.verdict(own.filter(stands))),
+      counts: {
+        findings: findings.length,
+        confirmed: by("ok"),
+        notWorker: findings.filter((f) => f.person && f.person.notWorker).length,
+        false: by("fp"),
+        open: findings.filter((f) => !f.person).length,
+      },
       findings,
       context: rep.findings.filter((f) => context.has(f.check)).map(aside),
       hidden: (rep.hiddenByCalibration || []).map((f) => ({ ...aside(f), precision: f.precision, verdicts: f.verdicts })),

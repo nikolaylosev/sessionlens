@@ -337,10 +337,14 @@
         ...LensReport.fileNotes(s),
         ``,
         T("md_confirmed"),
-        ...r.findings.filter((f) => f.verdict && f.verdict.v === "ok").map(
+        ...r.findings.filter((f) => f.verdict && f.verdict.v === "ok" && !Lens.notWorker(f.verdict)).map(
           (f) => `- ${sev[f.severity]} **${SEV[f.severity]}** ${f.message}${f.seq >= 0 ? ` _(seq ${f.seq})_` : ""}${f.verdict.note ? ` — ${f.verdict.note}` : ""}`
         ),
         ``,
+        // right, but the work is not at fault (0.8.12): a list of its own, only when there is one
+        ...((l) => l.length ? [T("md_not_worker"), ...l, ``] : [])(
+          r.findings.filter((f) => Lens.notWorker(f.verdict)).map((f) => `- ${sev[f.severity]} ${f.message}${f.seq >= 0 ? ` _(seq ${f.seq})_` : ""}${f.verdict.note ? ` — ${f.verdict.note}` : ""}`)
+        ),
         T("md_false"),
         ...r.findings.filter((f) => f.verdict && f.verdict.v === "fp").map((f) => `- ~~${f.message}~~${f.verdict.note ? ` — ${f.verdict.note}` : ""}`),
         ``,
@@ -957,7 +961,7 @@ ${en.raw}`).join("\n\n\n");
       if (!s) continue;
       for (const f of s.findings) {
         const vd = s.verdicts[fkey(f)];
-        if (f.check === k && vd && vd.v === "ok") out.push({ s, f });
+        if (f.check === k && vd && vd.v === "ok" && !Lens.notWorker(vd)) out.push({ s, f });
       }
     }
     return out;
@@ -1082,6 +1086,8 @@ ${en.raw}`).join("\n\n\n");
               source: f.source || "formal",
               ...modelOf(f),
               verdict: vd.v,
+              ...Lens.notWorker(vd) ? { notWorker: true } : {},
+              // right, not the work (0.8.12): "ok" for calibration
               note: vd.note,
               at: vd.at,
               // taken from a model's suggestion (exp/verdict-suggest): the CLI's --verdicts does not calibrate with it either
@@ -1127,6 +1133,8 @@ ${en.raw}`).join("\n\n\n");
             note: r.note || r.verdict && r.verdict.note || "",
             at: r.at || (/* @__PURE__ */ new Date()).toISOString(),
             imported: true,
+            ...r.notWorker === true ? { notWorker: true } : {},
+            // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
             ...r.by === "suggestion" ? { by: "suggestion" } : {}
           };
           (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
@@ -2559,11 +2567,12 @@ ${en.raw}`).join("\n\n\n");
       const k = fkey(f), vd = s.verdicts[k] || {};
       const ai = f.source === "ai", sp = f.source === "spec", src = f.source || "formal", at = stepOf(s, f);
       return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, k, vd)}
-        <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
+        <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
     }).join("") : `<div class="empty">${s.findings.length ? T("empty_filter") : T("empty_findings")}</div>`;
     fl.querySelectorAll(".f").forEach((d) => {
       const k = d.dataset.k;
       d.querySelector(".v-ok").addEventListener("click", () => setVerdict(k, "ok", d.querySelector(".note").value));
+      d.querySelector(".v-nw").addEventListener("click", () => setVerdict(k, "nw", d.querySelector(".note").value));
       d.querySelector(".v-fp").addEventListener("click", () => setVerdict(k, "fp", d.querySelector(".note").value));
       d.querySelector(".v-later").addEventListener("click", () => setVerdict(k, "later", d.querySelector(".note").value));
       const note = (
@@ -2571,7 +2580,7 @@ ${en.raw}`).join("\n\n\n");
         d.querySelector(".note")
       );
       note.addEventListener("change", () => {
-        if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, note.value, fromOf(s.verdicts[k]));
+        if (s.verdicts[k]) setVerdict(k, kindOf(s.verdicts[k]), note.value, fromOf(s.verdicts[k]));
       });
       note.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -2710,10 +2719,12 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     ).join("");
     return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
   }
+  var kindOf = (vd) => Lens.notWorker(vd) ? "nw" : vd.v;
   var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null;
   async function setVerdict(k, v, note, from) {
     const vd = Object.assign(
-      { v, note: note || "", at: (/* @__PURE__ */ new Date()).toISOString() },
+      v === "nw" ? { v: "ok", notWorker: true } : { v },
+      { note: note || "", at: (/* @__PURE__ */ new Date()).toISOString() },
       from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {}
     );
     let before = null, f = null;

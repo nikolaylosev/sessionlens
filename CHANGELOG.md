@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.12
+
+### Added
+- **A verdict for a finding that is right while the work is not at fault.** A finding about the brief, the task or the
+  plan, or about something a later change already fixed, can be right, and the agent still did nothing wrong. Confirm
+  sent the work back to the agent through the orchestrator, False told calibration that the check was wrong, and Later
+  left the finding open and the report red. The new button **Not the work** counts as confirmed for calibration and
+  the precision table. No proposed rule, skill or skill example is made from it, and in `get_report` it is a note
+  (`person.notWorker`) that does not keep the report red, so the work is not sent back for it.
+
 ## 0.8.11
 
 ### Added

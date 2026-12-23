@@ -620,7 +620,8 @@ from there.
    sessions of three reviewed by the time the suggestions came. Once `open`, `get_report` also has the model's
    findings (`ai_*`), and a second call with them replaces the first.
 5. **After a person's review**, `get_report` with the `panel.inbox` id tells what they decided. With `state:
-   "reviewed"`, their verdicts decide: a finding they confirmed goes back to the worker.
+   "reviewed"`, their verdicts decide: a finding they confirmed goes back to the worker; one they marked right but
+   not the work's (0.8.12) does not.
 
 Where the worker's log is:
 
@@ -734,12 +735,16 @@ analysis, a verdict, **Mark reviewed**) and when it is deleted. The answer's `st
 | `deleted` | the person deleted it from the panel (or cleared all sessions) |
 
 From `open` on, the answer has the findings as `submit_session` gives them, read with the calibration of now, and
-each has `person`: the person's verdict (`ok` or `fp`) and note, or `null`. Since 0.1.148 `person.from` says whether
+each has `person`: the person's verdict (`ok` or `fp`) and note, or `null`; since 0.8.12 `person.notWorker` is `true`
+when they confirmed it as right but not the work's fault (the panel's **Not the work**: the brief, the task or the
+plan was wrong, or a later change fixed it). Since 0.1.148 `person.from` says whether
 they took it with **Use** from a suggestion, `orchestrator` (yours, `suggest_verdicts`) or `model`, or decided alone
 (`null`). The person's verdict decides the action:
 a finding they confirmed is a `block` with `who: "worker"`, so the work goes back to the agent, with their note as
-the reason; one they marked false is a `note`. `verdict` is the analysis's, `afterReview` the verdict without the
-findings marked false, and `counts` says how many findings were confirmed, marked false or not judged yet. An id
+the reason; one they marked false is a `note`, and so is one with `person.notWorker`: do not return the work for it.
+`verdict` is the analysis's, `afterReview` the verdict without the findings marked false or right but not the work's,
+and `counts` says how many findings were confirmed (for the worker), right but not the work's (`notWorker`), marked
+false or not judged yet. An id
 the inbox never had, or a session the editor could not import, is an error.
 
 ### `suggest_verdicts`

@@ -276,6 +276,8 @@ var require_i18n = __commonJS({
           trial_hint: "A new check: its findings are shown as low until it has 10 verdicts. Mark them True or False: with 10, it gets its own severity, or calibration demotes it or switches it off.",
           btn_ok: "Confirm",
           btn_fp: "False",
+          btn_nw: "Not the work",
+          btn_nw_hint: "Right, but the work is not at fault: the brief, the task or the plan was wrong, or a later change fixed it. It counts as confirmed for calibration; the work is not sent back to the agent, and no rule or skill is made from it.",
           btn_later: "Later",
           btn_later_hint: 'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
           ph_note: "comment",
@@ -355,6 +357,7 @@ var require_i18n = __commonJS({
           md_good: "**Like this:**",
           md_confirmed: "### Confirmed findings",
           md_false: "### Rejected as false",
+          md_not_worker: "### Right, not the work",
           md_undecided: "### No verdict (medium/low)",
           md_later: "to review later",
           md_hidden: "### Hidden by calibration (low precision)",
@@ -832,6 +835,7 @@ var require_i18n = __commonJS({
           sh_confirmed: "Confirmed ({n}):",
           sh_false: "Rejected as false ({n}):",
           sh_later: "To review later ({n}):",
+          sh_not_worker: "Right, not the work ({n}):",
           sh_readme_title: "# History of the skill {name}",
           sh_readme_body: "The skill itself is skills/{name}/ and keeps no history. What it was made from is here, in {dir}, made by SessionLens on {at}. Leave this folder out of the skill's check script.",
           sh_readme_reviews: "the findings each rule came from: confirmed, rejected as false and left for later, with the session, the step and your notes.",
@@ -7718,7 +7722,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.11";
+      const ANALYSIS_VERSION = "0.8.12";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -7827,6 +7831,7 @@ var require_lens = __commonJS({
       }
       const decided = (vd) => !!vd && (vd.v === "ok" || vd.v === "fp");
       const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
+      const notWorker = (vd) => !!vd && vd.v === "ok" && vd.notWorker === true;
       function sessionSummary(s) {
         const findings = Array.isArray(s.findings) ? s.findings : [], verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
         const checkStats = {}, sourceStats = {}, confirmed = [];
@@ -7842,7 +7847,7 @@ var require_lens = __commonJS({
           const k = fkey(f), vd = verdicts[k];
           count(f, vd);
           if (!decided(vd)) open++;
-          if (vd && vd.v === "ok")
+          if (vd && vd.v === "ok" && !notWorker(vd))
             confirmed.push({ key: k, check: f.check, seq: f.seq, message: clip(f.message, 90), snippet: snippet(f), note: String(vd.note || "") });
         }
         for (const f of Array.isArray(s.calibHidden) ? s.calibHidden : []) count(f, verdicts[fkey(f)]);
@@ -8036,6 +8041,7 @@ var require_lens = __commonJS({
         sessionSummary,
         decided,
         calibrates,
+        notWorker,
         profileInfo,
         isValidated,
         VALIDATED_PROFILES,
@@ -9670,12 +9676,14 @@ ${good}
         for (const k of keys) {
           const all = reviewedOf(k);
           reviews.push(`## ${k}`, "");
+          const kind = (vd) => L().notWorker(vd) ? "nw" : vd.v;
           for (const [v, title] of [
             ["ok", "sh_confirmed"],
+            ["nw", "sh_not_worker"],
             ["fp", "sh_false"],
             ["later", "sh_later"]
           ]) {
-            const l = all.filter((x) => x.vd && x.vd.v === v);
+            const l = all.filter((x) => x.vd && kind(x.vd) === v);
             if (l.length) reviews.push(T(title, { n: l.length }), ...l.map(line), "");
           }
         }

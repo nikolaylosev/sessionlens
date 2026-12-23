@@ -436,6 +436,14 @@ Walk-through:
   verdict, and the PR report lists it under "No verdict" with its note. An exported `verdicts.json` keeps it; an
   import and the CLI's `--verdicts` read it as no verdict. A rule's evidence names a finding's step, or quotes a
   finding that has none (the model's, `seq -1`: `LensRules.where`).
+- **Right, not the work** (`Lens.notWorker`, since 0.8.12): Confirm with `notWorker: true` (`v: "ok"`), the panel's
+  **Not the work**, for a finding that is right while the work is not at fault: the brief or the task was wrong and the
+  agent found it itself, the plan was the person's, or a later change fixed it (one of the owner's sessions: a right
+  `ai_spec_defect`, confirmed, sent the work back to the agent for nothing). It decides the finding and calibrates as
+  confirmed, since the check was right. It is no confirmed finding (`sessionSummary`'s `confirmed`), so no proposed
+  rule, Starter count or skill example comes from it (`confirmedFor`); a skill's `reviews.md` and the review's .md list
+  it apart. `verdicts.json` keeps the mark both ways, and the CLI's `--verdicts` counts it as `ok`. In `get_report` it is
+  a `note` with `person.notWorker`, `afterReview` leaves it out like a false one, and `counts.notWorker` says how many.
 - **A verdict taken from a suggestion does not calibrate** (`Lens.calibrates`, exp/verdict-suggest). A model's variants
   of a verdict for a finding are kept on the session as `s.suggest` (`media/suggest.js`: `fromAnswer`, `itemFor`); the
   finding's card shows each in a block of its own (reason, quote, note; a drop-down until 0.1.150), and its **Use** saves it as the person's verdict with `by: "suggestion"`, the
