@@ -8126,7 +8126,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.11";
+  const ANALYSIS_VERSION = "0.8.12";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -8277,9 +8277,10 @@
      checkStats is calibStats() of this one session, over the findings shown and the ones an "off" check hides
      (calibHidden); sourceStats is the same split by the finding's source ("formal" when it has none: a regex
      finding of a session analyzed before 0.1.112), so an engine's bad record never counts against a regex check of
-     the same name (phase 8); confirmed are the findings shown with an "ok" verdict, in finding order; started is
-     sessionStarted() (0.1.116), what a rule's effect compares with the day the rule was moved; hiddenCount is how
-     many findings calibration hides (calibHidden, 0.1.116), so the Sessions tree can say a green session has some.
+     the same name (phase 8); confirmed are the findings shown with an "ok" verdict, in finding order, but not those
+     "right, not the work" (notWorker, 0.8.12); started is sessionStarted() (0.1.116), what a rule's effect compares
+     with the day the rule was moved; hiddenCount is how many findings calibration hides (calibHidden, 0.1.116), so
+     the Sessions tree can say a green session has some.
      Schema 4 (0.1.124) adds agent and project (transcriptOrigin(): stored on the session at import; a session imported
      before has neither and gets them from its kept text, or "" without one) and openCount, the findings shown that
      have no verdict yet. verdictsCount is no use for that: it also counts verdicts on findings that are gone. It also
@@ -8311,6 +8312,12 @@
      but not for calibration: otherwise the checks would be calibrated by the model's answers, and a later measurement
      of the suggestions against the person's verdicts would compare the model with itself. */
   const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
+  /* A verdict "right, not the work" (0.8.12): Confirm with notWorker, for a finding that is right while the work is not at
+     fault: the brief or the task was wrong and the agent found it itself, the plan was the person's, or a later commit
+     fixed it already (one of the owner's sessions: a right ai_spec_defect, confirmed, sent the work back to the agent
+     for nothing). It is a decision and calibrates as confirmed, since the check was right; it is no confirmed finding
+     for the rules, a skill or its examples, which tell the worker what to do, and in get_report it is a note, not red. */
+  const notWorker = (vd) => !!vd && vd.v === "ok" && vd.notWorker === true;
   function sessionSummary(s) {
     const findings = Array.isArray(s.findings) ? s.findings : [],
       verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
@@ -8331,7 +8338,7 @@
         vd = verdicts[k];
       count(f, vd);
       if (!decided(vd)) open++;
-      if (vd && vd.v === "ok")
+      if (vd && vd.v === "ok" && !notWorker(vd))
         confirmed.push({ key: k, check: f.check, seq: f.seq, message: clip(f.message, 90), snippet: snippet(f), note: String(vd.note || "") });
     }
     for (const f of Array.isArray(s.calibHidden) ? s.calibHidden : []) count(f, verdicts[fkey(f)]);
@@ -8568,6 +8575,7 @@
     sessionSummary,
     decided,
     calibrates,
+    notWorker,
     profileInfo,
     isValidated,
     VALIDATED_PROFILES,

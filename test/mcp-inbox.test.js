@@ -342,6 +342,8 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
       f("test_deleted", "high", "tests/old.spec.ts: 1 test deleted: draft", { v: "fp", note: "a draft of its own" }),
       f("stop_markers_missing", "medium", "no plan approved", null),
       f("magic_number", "low", "a number of its own", null),
+      // right, not the work (0.8.12): the brief was wrong, and the agent said so itself
+      f("pass_claim_without_run", "medium", "the brief's premise", { v: "ok", notWorker: true, note: "the brief is wrong" }),
     ],
     hiddenByCalibration: [],
   };
@@ -349,7 +351,7 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
   const open = (await report(s, "abcd-2")).structuredContent;
   assert.equal(open.schema, "sessionlens/mcp-report@1");
   assert.deepEqual([open.state, open.reviewed, open.verdict, open.afterReview], ["open", false, "red", "red"]);
-  assert.deepEqual(open.counts, { findings: 4, confirmed: 1, false: 1, open: 2 });
+  assert.deepEqual(open.counts, { findings: 5, confirmed: 1, notWorker: 1, false: 1, open: 2 });
   const by = (m) => open.findings.find((x) => x.message.includes(m));
   // no verdict: the action of the analysis, with who
   assert.deepEqual([by("R2").action, by("R2").who, by("R2").requirement, by("R2").person], ["block", "worker", "R2", null]);
@@ -360,13 +362,18 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
   );
   // called false: a note, and no who
   assert.deepEqual([by("draft").action, by("draft").who], ["note", undefined]);
+  // right, not the work: a note too, the work is not returned, and the person's verdict says why
+  assert.deepEqual(
+    [by("premise").action, by("premise").who, by("premise").person],
+    ["note", undefined, { verdict: "ok", notWorker: true, note: "the brief is wrong", from: null }],
+  );
   assert.deepEqual(
     open.context.map((x) => x.check),
     ["stop_markers_missing"],
     "nobody approved a plan: context, as in submit_session",
   );
 
-  // reviewed, everything high called false: green after the review
+  // reviewed, everything high called false: green after the review, the medium "not the work" left as it is
   rep.findings = rep.findings.map((x) => (x.severity === "high" ? { ...x, verdict: { v: "fp", note: "" } } : x));
   rep.findings[1] = f("weak_assert", "medium", "a weak check", { v: "fp", note: "" });
   Inbox.writeResult(home, "abcd-2", { state: "reviewed", editor: "vscode", spec: SPEC, reviewed: true, report: rep });

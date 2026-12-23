@@ -71,12 +71,18 @@ export function initCalibration() {
       ``,
       T("md_confirmed"),
       ...r.findings
-        .filter((f) => f.verdict && f.verdict.v === "ok")
+        .filter((f) => f.verdict && f.verdict.v === "ok" && !Lens.notWorker(f.verdict))
         .map(
           (f) =>
             `- ${sev[f.severity]} **${SEV[f.severity]}** ${f.message}${f.seq >= 0 ? ` _(seq ${f.seq})_` : ""}${f.verdict.note ? ` — ${f.verdict.note}` : ""}`,
         ),
       ``,
+      // right, but the work is not at fault (0.8.12): a list of its own, only when there is one
+      ...((l) => (l.length ? [T("md_not_worker"), ...l, ``] : []))(
+        r.findings
+          .filter((f) => Lens.notWorker(f.verdict))
+          .map((f) => `- ${sev[f.severity]} ${f.message}${f.seq >= 0 ? ` _(seq ${f.seq})_` : ""}${f.verdict.note ? ` — ${f.verdict.note}` : ""}`),
+      ),
       T("md_false"),
       ...r.findings.filter((f) => f.verdict && f.verdict.v === "fp").map((f) => `- ~~${f.message}~~${f.verdict.note ? ` — ${f.verdict.note}` : ""}`),
       ``,
@@ -842,7 +848,8 @@ export function confirmedFor(k, full) {
     if (!s) continue;
     for (const f of s.findings) {
       const vd = s.verdicts[fkey(f)];
-      if (f.check === k && vd && vd.v === "ok") out.push({ s, f });
+      // not "right, not the work" (0.8.12): the agent did nothing wrong there, so its file is no example of what not to do
+      if (f.check === k && vd && vd.v === "ok" && !Lens.notWorker(vd)) out.push({ s, f });
     }
   }
   return out;
@@ -984,6 +991,7 @@ export async function exportVerdicts() {
             source: f.source || "formal",
             ...modelOf(f),
             verdict: vd.v,
+            ...(Lens.notWorker(vd) ? { notWorker: true } : {}), // right, not the work (0.8.12): "ok" for calibration
             note: vd.note,
             at: vd.at,
             // taken from a model's suggestion (exp/verdict-suggest): the CLI's --verdicts does not calibrate with it either
@@ -1037,6 +1045,7 @@ export async function importVerdicts(text) {
           note: r.note || (r.verdict && r.verdict.note) || "",
           at: r.at || new Date().toISOString(),
           imported: true,
+          ...(r.notWorker === true ? { notWorker: true } : {}), // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
           ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
         };
         (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);

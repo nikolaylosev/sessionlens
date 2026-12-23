@@ -417,7 +417,7 @@
      steps and whole files of the sessions do not go into the skill, an agent reads none of them). The app saves the
      files under skill-history/ in the project's .sessionlens/skill-history/<skill>/, and SKILL.md gets one line naming
      that folder. skill-history/README.md says what is where; reviews.md lists, for each picked rule, its findings
-     confirmed, rejected as false and left for later, with the session, the step and the reviewer's note;
+     confirmed, right but not the work's (0.8.12), rejected as false and left for later, with the session, the step and the reviewer's note;
      bad/ holds the files of the sessions at a confirmed finding's step (skillExamples). reviewedOf(check) →
      [{ s, f, vd }] for every finding of that check with a verdict. */
   const HISTORY_DIR = "skill-history/",
@@ -434,12 +434,15 @@
     for (const k of keys) {
       const all = reviewedOf(k);
       reviews.push(`## ${k}`, "");
+      // "right, not the work" (0.8.12) in a list of its own: the check was right, the work is not to blame
+      const kind = (/** @type {any} */ vd) => (L().notWorker(vd) ? "nw" : vd.v);
       for (const [v, title] of [
         ["ok", "sh_confirmed"],
+        ["nw", "sh_not_worker"],
         ["fp", "sh_false"],
         ["later", "sh_later"],
       ]) {
-        const l = all.filter((x) => x.vd && x.vd.v === v);
+        const l = all.filter((x) => x.vd && kind(x.vd) === v);
         if (l.length) reviews.push(T(title, { n: l.length }), ...l.map(line), "");
       }
     }

@@ -299,6 +299,9 @@
         "A new check: its findings are shown as low until it has 10 verdicts. Mark them True or False: with 10, it gets its own severity, or calibration demotes it or switches it off.",
       btn_ok: "Confirm",
       btn_fp: "False",
+      btn_nw: "Not the work",
+      btn_nw_hint:
+        "Right, but the work is not at fault: the brief, the task or the plan was wrong, or a later change fixed it. It counts as confirmed for calibration; the work is not sent back to the agent, and no rule or skill is made from it.",
       btn_later: "Later",
       btn_later_hint:
         'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
@@ -386,6 +389,7 @@
       md_good: "**Like this:**",
       md_confirmed: "### Confirmed findings",
       md_false: "### Rejected as false",
+      md_not_worker: "### Right, not the work",
       md_undecided: "### No verdict (medium/low)",
       md_later: "to review later",
       md_hidden: "### Hidden by calibration (low precision)",
@@ -923,6 +927,7 @@
       sh_confirmed: "Confirmed ({n}):",
       sh_false: "Rejected as false ({n}):",
       sh_later: "To review later ({n}):",
+      sh_not_worker: "Right, not the work ({n}):",
       sh_readme_title: "# History of the skill {name}",
       sh_readme_body:
         "The skill itself is skills/{name}/ and keeps no history. What it was made from is here, in {dir}, made by SessionLens on {at}. Leave this folder out of the skill's check script.",

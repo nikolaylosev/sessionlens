@@ -565,14 +565,18 @@ test("Mark reviewed and taking it back, a deletion, Clear all and what get_repor
     const got = await h.wv.send("session:get", { id: session.id });
     return h.wv.send("session:put", { session: Object.assign(got.session, session), baseRev: got.rev, analyzedGen: gen });
   };
-  // analyzed, one finding confirmed and one called false, then reviewed, then not
+  // analyzed, one finding confirmed, one called false and one right but not the work's (0.8.12), then reviewed, then not
   const fk = (f) => `${f.check}@${f.seq}@${f.message}`;
   assert.equal(
     (
       await put(
         {
           id: s.id,
-          verdicts: { [fk(s.findings[0])]: { v: "ok", note: "" }, [fk(s.findings[1])]: { v: "fp", note: "" }, [fk(s.findings[2])]: { v: "ok", note: "" } },
+          verdicts: {
+            [fk(s.findings[0])]: { v: "ok", note: "" },
+            [fk(s.findings[1])]: { v: "fp", note: "" },
+            [fk(s.findings[2])]: { v: "ok", notWorker: true, note: "" },
+          },
         },
         "a1b2c3d4",
       )
@@ -596,7 +600,7 @@ test("Mark reviewed and taking it back, a deletion, Clear all and what get_repor
     results.map((l) => l.state),
     ["open", "reviewed", "open", "open"],
   );
-  assert.deepEqual([results[1].inbox, results[1].findings, results[1].confirmed, results[1].false], ["abcd-1", 3, 2, 1]);
+  assert.deepEqual([results[1].inbox, results[1].findings, results[1].confirmed, results[1].notWorker, results[1].false], ["abcd-1", 3, 1, 1, 1]);
   /* upper case: the line's window id (Math.random().toString(36), extension.js DEV_WIN) is lower case and digits, and
      it held "m1", "m2" or "m3" in about one run in a hundred (Windows CI of #370, 07.12) */
   assert.ok(!got.some((l) => l.kind === "inbox-result" && /FINDING-TEXT/.test(JSON.stringify(l))), "no finding's text");

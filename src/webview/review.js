@@ -644,18 +644,19 @@ export function renderReview() {
             src = f.source || "formal",
             at = stepOf(s, f);
           return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${esc(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${esc(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, k, vd)}
-        <div class="vb"><button class="btn tiny ghost v-ok ${vd.v === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
+        <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
         })
         .join("")
     : `<div class="empty">${s.findings.length ? T("empty_filter") : T("empty_findings")}</div>`;
   fl.querySelectorAll(".f").forEach((d) => {
     const k = d.dataset.k;
     d.querySelector(".v-ok").addEventListener("click", () => setVerdict(k, "ok", d.querySelector(".note").value));
+    d.querySelector(".v-nw").addEventListener("click", () => setVerdict(k, "nw", d.querySelector(".note").value));
     d.querySelector(".v-fp").addEventListener("click", () => setVerdict(k, "fp", d.querySelector(".note").value));
     d.querySelector(".v-later").addEventListener("click", () => setVerdict(k, "later", d.querySelector(".note").value));
     const note = /** @type {HTMLTextAreaElement} */ (d.querySelector(".note"));
     note.addEventListener("change", () => {
-      if (s.verdicts[k]) setVerdict(k, s.verdicts[k].v, note.value, fromOf(s.verdicts[k]));
+      if (s.verdicts[k]) setVerdict(k, kindOf(s.verdicts[k]), note.value, fromOf(s.verdicts[k]));
     });
     // the note wraps and grows with its text (0.1.150); Enter still saves it, as it did in one line; Shift+Enter breaks it
     note.addEventListener("keydown", (e) => {
@@ -857,14 +858,19 @@ function sgHtml(s, k, vd) {
     .join("");
   return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
 }
+/* the button a verdict is: "nw" for "right, not the work" (Confirm with notWorker, Lens.notWorker, 0.8.12), else its v;
+   so a note edited after it keeps it */
+const kindOf = (vd) => (Lens.notWorker(vd) ? "nw" : vd.v);
 // what a verdict taken from a suggestion keeps when its note is edited
 const fromOf = (vd) => (vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null);
 
-/* from: the suggested variant the verdict is taken from ({ variant, model }), or none when the person decides alone;
-   then the verdict is by "suggestion", which Lens.calibrates leaves out of calibration */
+/* v: "ok", "fp", "later", or "nw" for "right, not the work", which is kept as "ok" with notWorker (0.8.12). from: the
+   suggested variant the verdict is taken from ({ variant, model }), or none when the person decides alone; then the
+   verdict is by "suggestion", which Lens.calibrates leaves out of calibration */
 export async function setVerdict(k, v, note, from) {
   const vd = Object.assign(
-    { v, note: note || "", at: new Date().toISOString() },
+    v === "nw" ? { v: "ok", notWorker: true } : { v },
+    { note: note || "", at: new Date().toISOString() },
     from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {},
   );
   let before = null,
