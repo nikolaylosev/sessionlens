@@ -33,6 +33,12 @@
 - **Code broken on purpose through the command's own variables.** `C=lib/cart.py; cp $C /tmp/c; sed -i … $C; pytest;
   cp /tmp/c $C` breaks a file, runs the tests and puts it back: its red run was a failure to triage, since `$C` was no
   file. The variables a command sets are now read as their values.
+- **The model's findings that repeat a formal one are counted as repeats.** Among the findings the verification drops,
+  those it calls a repeat of a formal finding are counted apart ("4, 1 of them a repeat of a formal finding"). Only the
+  words "duplicate of the formal finding" were recognised, and the verifier writes "Duplicates the formal finding …" or
+  "already a formal … finding", so none was counted. Sessions stored before are counted too.
+- **A dropped finding's reason is shown once.** It was shown twice, the second time after the raw text "model_said";
+  the model's words are shown apart only when the reason is another one ("no line quoted").
 
 ### Changed
 - **A skip with a condition and a reason is medium.** `test.skip(!panel, 'the stand is not in Panel mode')`,

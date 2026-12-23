@@ -2621,10 +2621,11 @@ ${en.raw}`).join("\n\n\n");
     };
     renderRaw(s);
     const dr = s.dropped || [];
-    const dups = dr.filter((f) => f.duplicate).length;
+    const dup = (f) => f.duplicate || !!f.model_why && f.why === f.model_why && LensAI.isDuplicate(f.model_why);
+    const dups = dr.filter(dup).length;
     $("#dropped-d").hidden = !dr.length;
     $("#dropped-count").textContent = dups ? T("dropped_count_dup", { n: dr.length, d: dups }) : `(${dr.length})`;
-    $("#dropped").innerHTML = `<div class="dropped">${dr.map((f, i) => `<p data-i="${esc(i)}"><b>${esc(LABEL[f.check] || f.check)}</b>: ${esc(f.message)} — <i>${esc(f.why || T("not_proven"))}</i>${f.model_why ? `<br><span class="muted">${T("model_said")}: ${esc(f.model_why)}</span>` : ""} <button class="btn tiny ghost drop-restore">${T("dropped_restore")}</button></p>`).join("")}</div>`;
+    $("#dropped").innerHTML = `<div class="dropped">${dr.map((f, i) => `<p data-i="${esc(i)}"><b>${esc(LABEL[f.check] || f.check)}</b>: ${esc(f.message)} — <i>${esc(f.why || T("not_proven"))}</i>${f.model_why && f.model_why !== f.why ? `<br><span class="muted">${T("model_said")}: ${esc(f.model_why)}</span>` : ""} <button class="btn tiny ghost drop-restore">${T("dropped_restore")}</button></p>`).join("")}</div>`;
     $("#dropped").querySelectorAll(".drop-restore").forEach(
       (b) => b.addEventListener("click", async () => {
         const i = +b.closest("p").dataset.i;
