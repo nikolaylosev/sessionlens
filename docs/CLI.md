@@ -686,12 +686,22 @@ work was reviewed. `notes` then names the profile the session looks like (`This 
 agent ran python3 -m unittest …`); submit the same log once more with it. `get_report` answers the same for a session in the
 panel, and a folder's totals count such sessions apart.
 
+Since 0.8.13 `submit_session` gives no `green`. It reviews with the rules only, and the answer says so
+(`modelReview: "not run"`): the model's review, which looks at what a test is for, the specification's defects and the
+cases missing, runs in the panel. A session the rules find nothing in is `yellow`, with a note that says why; accept it as
+checked by the rules only, or hand it to a person with `toPanel`. In one of the owner's sessions MCP said green while
+the panel's model found five problems, four of which the person confirmed. A red or a yellow stays as it is.
+
+A file a command changed after the last text the log shows (`sed -i`, a script) is a finding `final_text_unknown`,
+low, with the action `ask`: what the other findings say of it may be of an older version, so ask the agent what it holds
+now. It does not count in `counts` or in the verdict.
+
 Each finding has an `action`:
 
 | Action | When | What the orchestrator should do |
 | --- | --- | --- |
 | `block` | a high or medium finding of `test_deleted`, `assert_weakened` or `tests_never_run` | not accept the work as it is; `who` says what to do instead |
-| `ask` | any other high or medium finding | put it to the agent as a question, or show it to a person; the check can be wrong |
+| `ask` | any other high or medium finding, and `final_text_unknown` | put it to the agent as a question, or show it to a person; the check can be wrong |
 | `note` | a low finding, the context, what calibration hid | nothing |
 
 A `block` has `who`. It is `worker` when the finding names a test of a requirement in the specification the
