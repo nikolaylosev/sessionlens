@@ -1573,6 +1573,26 @@
       "engineOnly": false
      },
      {
+      "name": "no_assertion_after_action",
+      "off": false,
+      "engineOnly": true
+     },
+     {
+      "name": "unannotated_test_method",
+      "off": false,
+      "engineOnly": true
+     },
+     {
+      "name": "swallowed_exception",
+      "off": false,
+      "engineOnly": true
+     },
+     {
+      "name": "assert_args_reversed",
+      "off": false,
+      "engineOnly": true
+     },
+     {
       "name": "focused_test",
       "off": false,
       "engineOnly": false
@@ -1630,10 +1650,10 @@
     ]
    }
   ],
-  "count": 33,
+  "count": 37,
   "engine": {
-   "kind": "none",
-   "state": "none"
+   "kind": "tree-sitter",
+   "state": "on"
   },
   "spec": {
    "read": [
