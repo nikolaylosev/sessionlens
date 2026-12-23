@@ -5,6 +5,7 @@
 // set in initCommon(), in the order the single app.js ran its statements
 export let $,
   esc,
+  escVis,
   fkey,
   genId,
   srcLabel,
@@ -25,6 +26,9 @@ export let $,
 export function initCommon() {
   $ = (s) => document.querySelector(s);
   esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  /* a text of the session or a model's quote of it, with each character no one sees written out and marked (0.8.13):
+     ⟨U+0080⟩, as Lens.visible gives it to the model too */
+  escVis = (s) => esc(Lens.visible(s)).replace(/⟨U\+[0-9A-F]{4,5}⟩/g, (m) => `<span class="inv">${m}</span>`);
   fkey = (f) => Lens.fkey(f);
   genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   // Which project file(s) the Rules-for-CLAUDE.md/AGENTS.md export, Compress rules.md and Generate skill

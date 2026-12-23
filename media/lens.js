@@ -2179,6 +2179,16 @@
      temporary folder, named *.tmp.*, or a path from a shell variable ($S/probe.js): the agent's own scripts, not the
      project's code (the owner's sessions: 20 findings on such scripts and none on the project). */
   const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
+  /* The characters a reader does not see (0.8.13): control characters other than tab and line breaks, C1 controls
+     (U+0080…U+009F), the soft hyphen, zero-width ones, the byte order mark, bidirectional marks. In the owner's session
+     44 a finding of the model's review called a branch unreachable: it read `== ""` where the code had `== "\u0080"`, and
+     the subagent and the orchestrator read it so too. visible(text) writes each as ⟨U+0080⟩, for a person in the panel
+     and for a model in a request, and the check of a model's quote reads the session's text the same way. Not a
+     no-break space (Russian prose has them) and not an emoji's variation selector. */
+  const INVISIBLE =
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\u034F|\u115F|\u1160/g;
+  const visible = (/** @type {any} */ text) =>
+    String(text ?? "").replace(INVISIBLE, (c) => "⟨U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") + "⟩");
   /* The code without its skips that have a condition and a reason (0.8.13, sleep_or_skip_added): test.skip(cond,
      'reason'), test.fixme(…), describe.skip(…), pytest.mark.skipif(cond, reason="…"). A condition is a first argument
      that is no string and no literal true; a reason, a string that is not empty. */
@@ -8935,6 +8945,8 @@
     isCursorStreamJson,
     unreadToolCalls,
     IMPORT_GEN,
+    visible,
+    INVISIBLE,
     needsReimport,
     recountUnittest,
     subagentsMissing,
