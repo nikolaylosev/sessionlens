@@ -1272,6 +1272,11 @@ all checked by hand on CLI 2026.10.01:
 - The Cursor CLI is kept read-only by its ask mode and a deny list (§14.4), not by a switch that removes the tools as
   for Claude Code (`--tools ""`). A later CLI version that changes either could widen what a prompt injection in a
   transcript can reach; `test/cli.test.js` checks what SessionLens passes, not what the CLI does with it.
+- Since 0.8.13 the Claude Code review and its verification read the session as files (`--tools "Read,Grep,Glob"`,
+  `--setting-sources ""`, `--max-turns 40`, test/review-as-files.test.js). That reads must stay inside the working
+  folder is Claude Code's rule in `-p` (checked by hand on 24.12: Read, Grep and Glob outside were refused as a
+  permission nobody gave), not SessionLens's; a CLI version that relaxed it would let an injection read the disk.
+  Nothing it reads can leave but through the answer, which is parsed as findings.
 - A compromised webview can write any text to the clipboard (`clipboard:write`) and replace a provider's
   key (`secret:set`). This cannot be closed without changing the UX.
 - It can also set the five settings of §16.1 to any allowed values (for example, `minGapMs = 0`). The values

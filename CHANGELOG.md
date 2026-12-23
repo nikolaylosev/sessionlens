@@ -21,6 +21,12 @@
   The journal is one event per line, as Cursor sends them to a hook (`conversation_id`, `hook_event_name` or `event`,
   `command`, `output`, `file_path`, `edits` or `changes`), or as SessionLens's hook writes them. It is read only when
   this machine has no log of the chat; other chats' lines are left out, and tokens in commands and outputs are masked.
+- **The review through Claude Code reads the session as files.** With Claude Code (subscription) the review and its
+  verification get the specification, the person's messages, the formal findings, the test code and the steps as
+  files, each whole. In a prompt the code was cut at 40,000 characters and the steps at 12,000, and 9 of the owner's 36
+  reviews said "truncated". Claude Code reads them with tools that only read and only in its own empty temporary
+  folder; your Claude Code settings are not loaded for these runs. A review takes longer, up to 10 minutes. Other
+  providers get the prompt as before.
 
 ### Fixed
 - **A suggested verdict's quote on another step is named so.** A variant whose quote was not on the step it named was
