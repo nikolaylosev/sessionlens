@@ -225,7 +225,9 @@ export function onEngineSettled(ev) {
   const language = ev && ev.detail && ev.detail.language;
   booted.then(async () => {
     const s = curS();
-    if (s && s.lintPending && Lens.lintLanguage(Lens.profile(s.profile)) === language) {
+    // the session's own engine, or one of its second stack's (0.8.12)
+    const langs = s ? [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p))) : [];
+    if (s && s.lintPending && langs.includes(language)) {
       try {
         if (await updateSession(state.current, (x) => analyze(x), { skipIfSame: true })) renderReview();
       } catch (e) {

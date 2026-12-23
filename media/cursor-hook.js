@@ -349,6 +349,8 @@ var require_i18n = __commonJS({
           // the code files of another stack (0.8.4)
           unread_files: "{n} code {n|file|files} of this session {n|was|were} not reviewed, as the profile {p} does not read {n|it|them}. To cover {n|it|them}, review the same log once more with another profile: {list}",
           unread_group: "{p} for {list}",
+          // a second stack (0.8.12): files of another language, checked with that profile's code checks
+          stacks_files: "{n} code {n|file|files} of another language {n|was|were} checked with the code checks of {n|its|their} own profile as well, the process with {p}: {list}",
           md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
           md_unc: ", untested: {list}",
           md_none: "none",
@@ -4460,6 +4462,18 @@ var require_lens = __commonJS({
       const NOT_SOURCE = /\.(?:json|jsonc|md|txt|ya?ml|lock|gitignore|env|toml|ini|cfg)$/i;
       const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
       const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
+      const otherStackFile = (f, cfg) => {
+        if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
+        const p = READ_BY[(/\.\w+$/.exec(f) || [""])[0].toLowerCase()];
+        return !!p && p !== cfg.profile && STACKS.includes(p);
+      };
+      function withoutOtherText(e) {
+        const { new_content: _n, prev_content: _p, text_at_end: _t, code_versions: _v, ...rest } = e;
+        return rest;
+      }
+      function ownEvents(events, cfg) {
+        return events.map((e) => e.file && FILE_STEPS.has(e.kind) && otherStackFile(e.file, cfg) ? withoutOtherText(e) : e);
+      }
       function stripNonSource(events, cfg) {
         const others = /* @__PURE__ */ new Map();
         for (const e of events) {
@@ -4467,6 +4481,10 @@ var require_lens = __commonJS({
           if (/\.feature$/i.test(e.file)) continue;
           const ext = (cfg.code_ext || []).some((x) => e.file.endsWith(x));
           if (!ext && (NOT_SOURCE.test(e.file) || (cfg.code_ext || []).length)) {
+            if (otherStackFile(e.file, cfg)) {
+              if (otherTest(e.file)) others.set(e.file, { e, text: e.new_content });
+              continue;
+            }
             if (DOC_RX.test(e.file) && !e.fragment_only) e.doc_content = e.new_content.slice(0, 1e5);
             if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
             else delete e.prev_content;
@@ -4844,7 +4862,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 39;
+      const IMPORT_GEN = 40;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4898,6 +4916,11 @@ var require_lens = __commonJS({
             return cds.length > 1 && !/^['"]?[/~]/.test(cds[cds.length - 1][1]);
           });
         });
+      }
+      function otherStackUnkept(s) {
+        if (s.events.some((e) => e.at_end)) return false;
+        const cfg = profile(s.profile);
+        return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
       }
       function otherTestsUnkept(s) {
         const c = s.coverage;
@@ -5045,6 +5068,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
         if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
         if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
+        if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -5724,6 +5748,43 @@ var require_lens = __commonJS({
           by.set(reader, [...by.get(reader) || [], name]);
         }
         return [...by].map(([profile2, files]) => ({ profile: profile2, files })).sort((a, b) => b.files.length - a.files.length);
+      }
+      const FILE_STEPS = /* @__PURE__ */ new Set(["write", "edit", "delete", "read"]);
+      function secondStacks(ev, cfg) {
+        const by = /* @__PURE__ */ new Map();
+        for (const e of ev) {
+          if (!e.file || e.kind !== "write" && e.kind !== "edit" || isCode(e.file, cfg) || SCRATCH_FILE.test(e.file)) continue;
+          const p = READ_BY[(/\.\w+$/.exec(e.file) || [""])[0].toLowerCase()];
+          if (!p || p === cfg.profile || !STACKS.includes(p)) continue;
+          const files = by.get(p) || [];
+          if (!files.includes(e.file)) files.push(e.file);
+          by.set(p, files);
+        }
+        return [...by].map(([profile2, files]) => ({ profile: profile2, files })).sort((a, b) => b.files.length - a.files.length);
+      }
+      const SECOND_SKIP = /* @__PURE__ */ new Set([...PROCESS, ...METHOD, "tests_never_run", "snapshot_overwritten", "config_weakened"]);
+      function stackCfg(name, main2) {
+        const c = profile(name);
+        c.checks = (c.checks || []).filter((k) => !SECOND_SKIP.has(k));
+        c.spec_text = main2 && main2.spec_text || "";
+        c.second = true;
+        return c;
+      }
+      function stackEvents(ev, cfg) {
+        const last = /* @__PURE__ */ new Map();
+        return ev.filter((e) => !e.file || !FILE_STEPS.has(e.kind) || isCode(e.file, cfg)).map((e) => {
+          if (e.file && typeof e.new_content === "string" && (e.kind === "write" || e.kind === "edit")) {
+            const before = e.prev_content ?? last.get(e.file);
+            if (e.fragment_only) last.delete(e.file);
+            else last.set(e.file, e.new_content);
+            const d = !e.fragment_only && typeof before === "string" ? compareAsserts(before, e.new_content, cfg, e.file) : null;
+            return d ? Object.assign({}, e, { assert_delta: Object.assign({}, e.assert_delta, d) }) : e;
+          }
+          if (e.file && typeof e.seen_content === "string") last.set(e.file, e.seen_content);
+          if (e.kind !== "run_other" || !e.cmd || e.refused || !isTestRun(e.cmd, cfg)) return e;
+          const tests = parseTests(e.text || "", cfg);
+          return Object.assign({}, e, { kind: "run_tests" }, tests ? { tests, exit_code: tests.failed || tests.errors ? 1 : 0 } : {});
+        });
       }
       function temporaryLives(ev, cfg) {
         const versions = codeVersions(ev, cfg);
@@ -8064,6 +8125,10 @@ var require_lens = __commonJS({
         filesAtEnd,
         outdatedFiles,
         unreadFiles,
+        secondStacks,
+        stackCfg,
+        stackEvents,
+        ownEvents,
         SCRATCH_FILE,
         shellDocRead,
         joinSubagents,
@@ -10122,23 +10187,43 @@ var require_analyze = __commonJS({
         const cfg = lens.profile(s.profile);
         lens.recountUnittest(s);
         cfg.spec_text = s.spec || "";
-        const formal = lens.runChecks(s.events, cfg);
+        const own = { ...s, events: lens.ownEvents(s.events, cfg) };
+        const formal = lens.runChecks(own.events, cfg);
         const gherkin = lens.gherkinChecks(s.events);
         const spec = S().parse(s.spec || "");
-        const sc = S().checks(spec, s.events, cfg.language);
+        const sc = S().checks(spec, own.events, cfg.language);
         const ai = (s.findings || []).filter((f) => f.source === "ai");
         let base = formal;
         s.lintNote = "";
         delete s.lintPending;
         if (settings.lint !== false) {
-          const lr = LI().run(s, cfg, settings);
+          const lr = LI().run(own, cfg, settings);
           s.lintNote = lr.note;
           s.lintWhy = lr.why || [];
           s.lintLog = lr.log || [];
           if (lr.pending) s.lintPending = true;
           if (lr.ran) base = LI().merge(formal, lr.findings, lens.lintLanguage(cfg));
         }
-        const kept = lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], s.events, cfg);
+        const stacks = lens.secondStacks(s.events, cfg);
+        const mine = new Set(base.map((f) => lens.fkey(f)));
+        for (const st of stacks) {
+          const c2 = lens.stackCfg(st.profile, cfg);
+          const ev2 = lens.stackEvents(s.events, c2);
+          let f2 = lens.runChecks(ev2, c2);
+          if (settings.lint !== false) {
+            const lang = lens.lintLanguage(c2);
+            const lr = LI().run({ ...s, events: ev2 }, c2, settings);
+            if (lr.pending) {
+              s.lintPending = true;
+              if (typeof LI().ensure === "function") LI().ensure(lang);
+            }
+            if (lr.ran) f2 = LI().merge(f2, lr.findings, lang);
+          }
+          for (const f of lens.temporaryFindings(f2, ev2, c2)) if (!mine.has(lens.fkey(f))) base.push({ ...f, stack: st.profile });
+        }
+        if (stacks.length) s.stacks = stacks;
+        else delete s.stacks;
+        const kept = lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], own.events, cfg);
         const cal = lens.calibrate(kept, opts.calibStats, overrides);
         s.findings = lens.sortFindings(R().apply(cal.findings, overrides));
         s.coverage = sc.coverage;
@@ -10147,11 +10232,11 @@ var require_analyze = __commonJS({
         s.calibHidden = cal.hidden;
         lens.carryVerdicts(s);
         if (!s.lintPending) delete s.renumbered;
-        s.metrics = lens.metrics(s.events, cfg);
-        const outdated = lens.outdatedFiles(s.events, cfg);
+        s.metrics = lens.metrics(own.events, cfg);
+        const outdated = lens.outdatedFiles(own.events, cfg);
         if (outdated.length) s.outdated = outdated;
         else delete s.outdated;
-        const unread = lens.unreadFiles(s.events, cfg);
+        const unread = lens.unreadFiles(own.events, cfg).filter((g) => !stacks.some((x) => x.profile === g.profile));
         if (unread.length) s.unread = unread;
         else delete s.unread;
         s.task = s.task || lens.taskId(s.events);

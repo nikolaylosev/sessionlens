@@ -182,6 +182,10 @@ of your tests. There's no settings file, so you give the profile in every comman
 | `qa-generic` | everything else | any |
 
 If your project uses several languages, choose the profile for the language of the tests, not the language of the app.
+Since 0.8.12 the code files of another of these languages are checked too, with the code checks (and the static analysis)
+of their own profile: a `qa-python` session with PHP files gets qa-php's checks on them. The process checks, the runs
+and the colour stay the profile's. In the JSON report such a finding has `stack` (the profile whose checks found it),
+and `stacks` lists the files of each.
 `qa-generic` has few checks, so use it only when no other profile fits.
 
 Since 0.1.159 the CLI says so when a session looks like another stack: no sign of the profile you gave, and clear signs
@@ -844,7 +848,9 @@ These messages don't change the exit code, but the report is incomplete:
   those files from there instead: only files the agent wrote, and only when they have not changed since.
 - `N code files of this session were not reviewed` (0.8.4 and newer) is in the report too: the agent wrote code the
   profile does not read. Run the CLI once more with the profile it names. The JSON report has them in `unreadFiles`: the
-  `profile` that reads them and the `files`.
+  `profile` that reads them and the `files`. Since 0.8.12 it names only languages no single-stack profile reads (qa-generic);
+  the files of another stack get `N code files of another language were checked with the code checks of their own
+  profile as well` and the JSON's `stacks`.
 - `its tool calls are in a format SessionLens does not read` means that the review is based only on the messages. Check
   that the log was written in the right format, such as `stream-json` for Cursor.
 - `the model review did not run` means that the report has no model review, and it gives the reason, such as a missing key

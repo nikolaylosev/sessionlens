@@ -2912,7 +2912,8 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const language = ev && ev.detail && ev.detail.language;
     booted.then(async () => {
       const s = curS();
-      if (s && s.lintPending && Lens.lintLanguage(Lens.profile(s.profile)) === language) {
+      const langs = s ? [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p))) : [];
+      if (s && s.lintPending && langs.includes(language)) {
         try {
           if (await updateSession(state.current, (x) => analyze(x), { skipIfSame: true })) renderReview();
         } catch (e) {

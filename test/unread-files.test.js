@@ -102,8 +102,12 @@ test("not listed: what is no program, a temporary script, a file deleted; a move
   assert.deepEqual(unread([["api/a.py", PY], "mv api/a.py api/test_a.py"]), [{ profile: "qa-python", files: ["api/test_a.py"] }]);
 });
 
+/* since 0.8.12 the files of another single stack are checked by its code checks (second-stack.test.js): the line says
+   so, and the unread line is left for the languages no such profile reads */
 const LINE =
-  "5 code files of this session were not reviewed, as the profile qa-ts does not read them. To cover them, review the same log once more with another profile: qa-python for api/test_a.py, api/test_b.py, api/test_c.py and 1 more; qa-php for app/cart.php";
+  "5 code files of another language were checked with the code checks of their own profile as well, the process with qa-ts: qa-python for api/test_a.py, api/test_b.py, api/test_c.py and 1 more; qa-php for app/cart.php";
+const RB_LINE = (f) =>
+  `1 code file of this session was not reviewed, as the profile qa-ts does not read it. To cover it, review the same log once more with another profile: qa-generic for ${f}`;
 
 test("the line of the reports and Report .json", () => {
   const s = {
@@ -118,12 +122,19 @@ test("the line of the reports and Report .json", () => {
     dropped: [],
   };
   LensAnalyze.analyze(s, { settings: { lint: false } });
-  assert.equal(LensReport.unreadLine(s), LINE);
+  assert.equal(LensReport.stacksLine(s), LINE);
+  assert.equal(LensReport.unreadLine(s), "", "every file is read by a stack");
+  assert.deepEqual(LensReport.json(s).stacks, s.stacks);
+  assert.equal("unreadFiles" in LensReport.json(s), false);
+  // a language no single-stack profile reads is still named
+  s.events = Lens.importAny(log([...MIXED, ["lib/x.rb", "x = 1\n"]]), Lens.profile("qa-ts"));
+  LensAnalyze.analyze(s, { settings: { lint: false } });
+  assert.equal(LensReport.unreadLine(s), RB_LINE("lib/x.rb"));
   assert.deepEqual(LensReport.json(s).unreadFiles, s.unread);
   // the same session under a profile that reads all of it
   s.profile = "qa-generic";
   LensAnalyze.analyze(s, { settings: { lint: false } });
-  assert.ok(!("unread" in s) && !("unreadFiles" in LensReport.json(s)));
+  assert.ok(!("unread" in s) && !("unreadFiles" in LensReport.json(s)) && !("stacks" in s));
   assert.deepEqual(LensReport.fileNotes(s), [], "qa-generic reads every stack: no other profile is named");
   assert.match(
     LensReport.unreadLine({ profile: "qa-ts", unread: [{ profile: "qa-python", files: ["a.py"] }] }),
@@ -149,10 +160,10 @@ test("the CLI's text and Markdown, the MCP server's notes", async () => {
     return out;
   };
   assert.ok((await cli()).includes("\n" + LINE + "\n"));
-  assert.match(await cli("--md"), /\n\*\*Note:\*\* 5 code files of this session were not reviewed/);
+  assert.match(await cli("--md"), /\n\*\*Note:\*\* 5 code files of another language were checked/);
   const server = createServer({ profile: "qa-ts", cwd: dir, home: dir, version: "0" });
   const r = await server.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_session", arguments: { path: file } } });
-  assert.ok(JSON.stringify(r).includes("5 code files of this session were not reviewed"));
+  assert.ok(JSON.stringify(r).includes("5 code files of another language were checked"));
 });
 
 test("the panel shows it, with a file that a command changed on a line of its own; so does the PR report", async () => {
@@ -184,9 +195,10 @@ test("the panel shows it, with a file that a command changed on a line of its ow
   const p = await openPage(h, { sessionId: "u1" });
   await p.ready();
   const lines = [...p.document.querySelectorAll("#outdated > div")].map((x) => x.textContent);
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   assert.match(lines[0], /^1 file was changed by a command/);
-  assert.equal(lines[1], LINE.replace(/^5/, "6") + "; qa-generic for lib/<img src=x>.rb", "a file's name stays text");
+  assert.equal(lines[1], RB_LINE("lib/<img src=x>.rb"), "a file's name stays text");
+  assert.equal(lines[2], LINE);
   assert.equal(p.document.querySelector("#outdated img"), null);
   assert.equal(p.document.querySelector("#outdated").hidden, false);
 
@@ -197,6 +209,6 @@ test("the panel shows it, with a file that a command changed on a line of its ow
     const m = p.sent.find((x) => x.type === "save:file" && /\.md$/.test(x.payload.name));
     if (m) md = m.payload.content;
   }
-  assert.ok(md.includes("\n" + lines[0] + "\n" + lines[1] + "\n"));
+  assert.ok(md.includes("\n" + lines.join("\n") + "\n"));
   p.close();
 });

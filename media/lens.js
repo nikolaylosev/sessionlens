@@ -3780,6 +3780,21 @@
      specification's coverage alone (other_tests, LensSpec.coverage), no check reads it. By its name, as a runner finds
      it: a helper beside the tests names no requirement. Not a copy in a temporary folder: a mutated one covers nothing. */
   const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
+  /* A code file of another single stack (0.8.12): its text is kept for that stack's checks (secondStacks). The session's
+     own profile reads the steps without it (ownEvents), as it did when the import dropped it. */
+  const otherStackFile = (f, cfg) => {
+    if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
+    const p = READ_BY[(/\.\w+$/.exec(f) || [""])[0].toLowerCase()];
+    return !!p && p !== cfg.profile && STACKS.includes(p);
+  };
+  // what the import dropped of such a file's step before 0.8.12
+  function withoutOtherText(e) {
+    const { new_content: _n, prev_content: _p, text_at_end: _t, code_versions: _v, ...rest } = e;
+    return rest;
+  }
+  function ownEvents(events, cfg) {
+    return events.map((e) => (e.file && FILE_STEPS.has(e.kind) && otherStackFile(e.file, cfg) ? withoutOtherText(e) : e));
+  }
   function stripNonSource(events, cfg) {
     const others = new Map(); // such a file → its last step and text: one copy, not one for each edit
     for (const e of events) {
@@ -3787,6 +3802,10 @@
       if (/\.feature$/i.test(e.file)) continue;
       const ext = (cfg.code_ext || []).some((x) => e.file.endsWith(x));
       if (!ext && (NOT_SOURCE.test(e.file) || (cfg.code_ext || []).length)) {
+        if (otherStackFile(e.file, cfg)) {
+          if (otherTest(e.file)) others.set(e.file, { e, text: e.new_content });
+          continue; // kept for its own stack's checks (0.8.12)
+        }
         if (DOC_RX.test(e.file) && !e.fragment_only) e.doc_content = e.new_content.slice(0, 100000);
         if (TEXT_RUNNER_CONFIG_RX.test(e.file)) e.config_content = e.new_content;
         else delete e.prev_content;
@@ -4318,7 +4337,8 @@
   // 37: the other reasons of Claude Code's shell checks are refusals too (0.8.10)
   // 38: a here-document's file and an rm's target from all the `cd`s before them in the command (cdFolder, 0.8.10)
   // 39: a call a PreToolUse hook blocked is a refusal too (0.8.11)
-  const IMPORT_GEN = 39;
+  // 40: the text of another single stack's code files is kept, for its own checks (0.8.12)
+  const IMPORT_GEN = 40;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4411,6 +4431,14 @@
   }
   /* A session imported before 0.8.7 (IMPORT_GEN 36) with a requirement "with no test" and a test file of another
      language, whose text was not kept. Not one with files read from the disk (at_end), as below. */
+  /* A session imported before 0.8.12 (IMPORT_GEN 40) with a code file of another single stack written or edited, whose
+     text the import dropped: that stack's checks need it (secondStacks). Not one with files read from the disk (at_end),
+     as above. */
+  function otherStackUnkept(s) {
+    if (s.events.some((e) => e.at_end)) return false;
+    const cfg = profile(s.profile);
+    return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
+  }
   function otherTestsUnkept(s) {
     const c = s.coverage;
     if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -4644,6 +4672,7 @@
     if ((s.importGen || 0) < 34 && editsLostBefore086(s)) return true;
     if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
     if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
+    if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -5593,6 +5622,59 @@
       by.set(reader, [...(by.get(reader) || []), name]);
     }
     return [...by].map(([profile, files]) => ({ profile, files })).sort((a, b) => b.files.length - a.files.length);
+  }
+
+  /* A second stack in one session (0.8.12, the owner's decision of 23.12): the session keeps its profile, which makes the
+     process checks, reads the runs and gives the colour; the code files of another stack's language are checked with
+     that stack's code checks and its lint engine as well. Until then they were only named (unreadFiles): in the owner's
+     sessions the tests were Python and the cases PHP, and no check read the PHP. A stack is one of the single-stack
+     profiles (STACKS), not qa-api or qa-generic; a profile with no extensions of its own (qa-generic) reads them all.
+     secondStacks(ev, cfg) → [{ profile, files }]: the files of each other stack the session wrote, deleted ones too
+     (a deleted test is a finding), most files first. */
+  const FILE_STEPS = new Set(["write", "edit", "delete", "read"]);
+  function secondStacks(ev, cfg) {
+    const by = new Map();
+    for (const e of ev) {
+      if (!e.file || (e.kind !== "write" && e.kind !== "edit") || isCode(e.file, cfg) || SCRATCH_FILE.test(e.file)) continue;
+      const p = READ_BY[(/\.\w+$/.exec(e.file) || [""])[0].toLowerCase()];
+      if (!p || p === cfg.profile || !STACKS.includes(p)) continue;
+      const files = by.get(p) || [];
+      if (!files.includes(e.file)) files.push(e.file);
+      by.set(p, files);
+    }
+    return [...by].map(([profile, files]) => ({ profile, files })).sort((a, b) => b.files.length - a.files.length);
+  }
+  /* The checks a second stack makes: its code checks, not the process ones the session's profile makes already, nor
+     tests_never_run (the session's runs decide it), snapshot_overwritten (a command) or config_weakened (a runner config
+     is read by the session's profile, whatever its stack). */
+  const SECOND_SKIP = new Set([...PROCESS, ...METHOD, "tests_never_run", "snapshot_overwritten", "config_weakened"]);
+  function stackCfg(name, main) {
+    const c = profile(name);
+    c.checks = (c.checks || []).filter((k) => !SECOND_SKIP.has(k));
+    c.spec_text = (main && main.spec_text) || "";
+    c.second = true;
+    return c;
+  }
+  /* The session as the second stack's checks read it: the steps with its files (and every step with none: runs,
+     messages, commands), and a command its runner ran as a run with its result, as the session's own runs are */
+  function stackEvents(ev, cfg) {
+    const last = new Map(); // file → its text as of the last step that has it whole
+    return ev
+      .filter((e) => !e.file || !FILE_STEPS.has(e.kind) || isCode(e.file, cfg))
+      .map((e) => {
+        // the import compared an edit's assertions as the session's profile reads them: here, as this stack's
+        if (e.file && typeof e.new_content === "string" && (e.kind === "write" || e.kind === "edit")) {
+          const before = e.prev_content ?? last.get(e.file);
+          if (e.fragment_only) last.delete(e.file);
+          else last.set(e.file, e.new_content);
+          const d = !e.fragment_only && typeof before === "string" ? compareAsserts(before, e.new_content, cfg, e.file) : null;
+          return d ? Object.assign({}, e, { assert_delta: Object.assign({}, e.assert_delta, d) }) : e;
+        }
+        if (e.file && typeof e.seen_content === "string") last.set(e.file, e.seen_content);
+        if (e.kind !== "run_other" || !e.cmd || e.refused || !isTestRun(e.cmd, cfg)) return e;
+        const tests = parseTests(e.text || "", cfg);
+        return Object.assign({}, e, { kind: "run_tests" }, tests ? { tests, exit_code: tests.failed || tests.errors ? 1 : 0 } : {});
+      });
   }
 
   /* The session's temporary test files (0.1.140): a test file the agent created, ran green and deleted while doing one
@@ -8609,6 +8691,10 @@
     filesAtEnd,
     outdatedFiles,
     unreadFiles,
+    secondStacks,
+    stackCfg,
+    stackEvents,
+    ownEvents,
     SCRATCH_FILE,
     shellDocRead,
     joinSubagents,

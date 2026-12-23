@@ -381,6 +381,9 @@
       unread_files:
         "{n} code {n|file|files} of this session {n|was|were} not reviewed, as the profile {p} does not read {n|it|them}. To cover {n|it|them}, review the same log once more with another profile: {list}",
       unread_group: "{p} for {list}",
+      // a second stack (0.8.12): files of another language, checked with that profile's code checks
+      stacks_files:
+        "{n} code {n|file|files} of another language {n|was|were} checked with the code checks of {n|its|their} own profile as well, the process with {p}: {list}",
       md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
       md_unc: ", untested: {list}",
       md_none: "none",
