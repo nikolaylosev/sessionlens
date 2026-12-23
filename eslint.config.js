@@ -22,6 +22,7 @@ const PAGE_GLOBALS = {
   LensLintDetox: "readonly",
   LensLintJava: "readonly",
   LensLintCSharp: "readonly",
+  LensLintPhp: "readonly",
   LensLintPython: "readonly",
   LensLintRuff: "readonly",
   RuffWasm: "readonly",

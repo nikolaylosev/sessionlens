@@ -522,6 +522,7 @@ const ENGINES = {
   detox:      { core: () => (typeof LensLintDetox  !== "undefined" ? LensLintDetox  : null), map: DETOX_RULE_MAP },
   java:       { core: () => (typeof LensLintJava   !== "undefined" ? LensLintJava   : null), map: JAVA_RULE_MAP },
   csharp:     { core: () => (typeof LensLintCSharp !== "undefined" ? LensLintCSharp : null), map: CSHARP_RULE_MAP },
+  php:        { core: () => (typeof LensLintPhp    !== "undefined" ? LensLintPhp    : null), map: PHP_RULE_MAP },
   python:     { core: () => (typeof LensLintPython !== "undefined" ? LensLintPython : null), map: PYTHON_RULE_MAP },
   robot:      { core: () => (typeof LensLintRobot  !== "undefined" ? LensLintRobot  : null), map: ROBOT_RULE_MAP },
 };
@@ -696,6 +697,7 @@ which order:
 | `detox` | `vendor-eslint-detox.js` | no |
 | `java` | `tree-sitter.js`, `lint-java.js` | yes, `tree-sitter.wasm` + `tree-sitter-java.wasm` |
 | `csharp` | `tree-sitter.js`, `lint-csharp.js` | yes, `tree-sitter.wasm` + `tree-sitter-c_sharp.wasm` |
+| `php` | `tree-sitter.js`, `lint-php.js` | yes, `tree-sitter.wasm` + `tree-sitter-php.wasm` (0.8.12) |
 | `python` | `tree-sitter.js`, `vendor-ruff.js`, `lint-ruff.js`, `lint-python.js` | yes, `tree-sitter.wasm` + `tree-sitter-python.wasm` + `ruff.wasm` (0.1.129; `lint-python.js` boots Ruff too) |
 
 `robot` is not in the map: `lint-robot.js` is small and synchronous, it is in the
@@ -1121,7 +1123,7 @@ Closed items are kept for the record. The list was opened at v0.1.98; later item
 | `media/rules.js` | Text/severity/on-off/groups — the "rule book" as such (the tables are computed from the registry) |
 | `media/lens.js` | 36 regex checks, calibration/suppression, sorting, the Gherkin parser and checks, the `RULE_KEYS`/`RULES` Proxy, profiles (`PROFILES`/`cfg.checks`), profile details (§8.4) |
 | `media/lint.js` | The engine dispatcher (`ENGINES`), mapping rule id → check name (`*_RULE_MAP`), `SUPERSEDES`, message capping; lazy loading of the engines (`ENGINE_FILES`, `ensure()`, §7) |
-| `media/lint-java.js`, `lint-csharp.js`, `lint-python.js` | tree-sitter engines, their own rules, async `boot()` (called by `lint.js`, §7) |
+| `media/lint-java.js`, `lint-csharp.js`, `lint-php.js`, `lint-python.js` | tree-sitter engines, their own rules, async `boot()` (called by `lint.js`, §7) |
 | `media/lint-ruff.js`, `vendor-ruff.js` | Ruff (0.1.129): its rules for the Python engine, booted and called by `lint-python.js`; the vendored WebAssembly wrapper |
 | `media/lint-robot.js` | A line-based Robot Framework parser of its own, its own rules, synchronous |
 | `media/vendor-eslint*.js` | ESLint bundles (ready-made/built), their own rules |
@@ -1602,6 +1604,12 @@ A PHP test (`Lens.PHP_TEST`, qa-php, 0.8.12) is PHPUnit's or Pest's:
 - `runners.phpunit` reads PHPUnit's summary (`OK (5 tests, …)`, `Tests: 5, Assertions: …, Failures: 1.`) and Pest's
   (`Tests:    1 failed, 4 passed (12 assertions)`), also in `runners.auto`. `phpunit.xml` is a runner config for
   `config_weakened`, with its `<exclude>` blocks read as one line each. `composer require` is no run.
+- The engine (`media/lint-php.js`, tree-sitter-php, 0.8.12) has the four checks of Java and C# as PHPUnit and Pest
+  write tests: `unannotated_test_method` (a method that reads like a test in a `…Test` class and is not public, or is
+  named `Test…`, `it_…`, `should_…` with no `#[Test]` or `@test`; a data provider is none), `no_assertion_after_action`
+  (a test PHPUnit runs, or a Pest closure, that calls code and asserts nothing; a method of the class that asserts
+  counts, also through another, and so do a mock's expectation and Pest's `->throws()`), `swallowed_exception` (an
+  empty catch) and `assert_args_reversed` (`assertEquals`/`assertSame`, also with a message, the literal second).
 
 Since 0.1.144 a test file the session only read counts too: the import keeps the text of a test file read whole
 (`seen_content` on the read step: Claude Code's Read from the first line to the last, Cursor's read with no offset or

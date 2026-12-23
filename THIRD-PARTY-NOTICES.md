@@ -4,8 +4,8 @@ SessionLens's own code is MIT-licensed (see `LICENSE`). It also bundles other pe
 code, unmodified except where noted, inside a few files under `media/`: `vendor-eslint.js` (built for
 the Playwright/qa-ts profile), `vendor-eslint-cypress.js` (qa-cypress), `vendor-eslint-detox.js`
 (qa-detox — ESLint core only; every Detox *rule* is SessionLens's own, since `eslint-plugin-detox` has
-none worth bundling), and `tree-sitter.js` + `tree-sitter.wasm` with three grammars: `tree-sitter-java.wasm`
-(qa-java), `tree-sitter-c_sharp.wasm` (qa-c#) and `tree-sitter-python.wasm` (qa-python).
+none worth bundling), and `tree-sitter.js` + `tree-sitter.wasm` with four grammars: `tree-sitter-java.wasm`
+(qa-java), `tree-sitter-c_sharp.wasm` (qa-c#), `tree-sitter-php.wasm` (qa-php) and `tree-sitter-python.wasm` (qa-python).
 The ESLint bundles are minified; this file is where their copyright and license notices live instead.
 
 ## media/vendor-eslint-cypress.js
@@ -63,14 +63,14 @@ with the published packages:
 
 Apache-2.0 license text: <https://www.apache.org/licenses/LICENSE-2.0>
 
-## media/tree-sitter.js, media/tree-sitter.wasm, media/tree-sitter-java.wasm, media/tree-sitter-c_sharp.wasm, media/tree-sitter-python.wasm
+## media/tree-sitter.js, media/tree-sitter.wasm, media/tree-sitter-java.wasm, media/tree-sitter-c_sharp.wasm, media/tree-sitter-php.wasm, media/tree-sitter-python.wasm
 
-Used for the qa-java, qa-c# and qa-python profiles' structural checks (JUnit/TestNG/NUnit/xUnit/MSTest-
+Used for the qa-java, qa-c#, qa-php and qa-python profiles' structural checks (JUnit/TestNG/NUnit/xUnit/MSTest-
 attribute and assertion-shape analysis, and their Python/pytest equivalents — see `media/lint-java.js`,
-`media/lint-csharp.js` and `media/lint-python.js` for SessionLens's own rules on top of this parser). Unlike
+`media/lint-csharp.js`, `media/lint-php.js` and `media/lint-python.js` for SessionLens's own rules on top of this parser). Unlike
 the ESLint bundles above, these files are copied as-is, not built by SessionLens — `tree-sitter.js` and
 `tree-sitter.wasm` are the unmodified `web-tree-sitter` npm package's own browser/Node build (shared by all
-three grammars — one core runtime, three separate grammar binaries loaded into it), and the three
+four grammars — one core runtime, four separate grammar binaries loaded into it), and the four
 `tree-sitter-*.wasm` grammar files are unmodified prebuilt binaries redistributed by the `tree-sitter-wasms`
 npm package (itself public-domain/Unlicense — its own code is just a build script; the grammar binaries it
 redistributes carry the licenses below).
@@ -81,9 +81,13 @@ redistributes carry the licenses below).
 - **tree-sitter-java** 0.20.2 — MIT — Copyright (c) 2017 Ayman Nadeem — <https://github.com/tree-sitter/tree-sitter-java>
 - **tree-sitter-c-sharp** 0.20.0 — MIT — Copyright (c) 2014 Max Brunsfeld — <https://github.com/tree-sitter/tree-sitter-c-sharp>
 - **tree-sitter-python** 0.21.0 — MIT — Copyright (c) 2016 Max Brunsfeld — <https://github.com/tree-sitter/tree-sitter-python>
+- **tree-sitter-php** 0.22 — MIT — Copyright (c) 2017 Josh Vera, GitHub; Copyright (c) 2019 Max Brunsfeld, Amaan Qureshi,
+  Christian Frøystad, Caleb White — <https://github.com/tree-sitter/tree-sitter-php> (0.8.12)
 
-All three grammar `.wasm` files were obtained prebuilt via `tree-sitter-wasms` rather than compiled
-locally, since no emscripten/docker toolchain was available.
+All four grammar `.wasm` files were obtained prebuilt via `tree-sitter-wasms` 0.1.13 rather than compiled
+locally, since no emscripten/docker toolchain was available. `tree-sitter-php.wasm` is taken out of that package's
+tarball by `scripts/vendor-tree-sitter-php.js`, which checks the tarball against its published integrity and the
+file against a pinned SHA-256.
 
 MIT license text: <https://opensource.org/license/mit>
 BSD-2-Clause license text: <https://opensource.org/license/bsd-2-clause>

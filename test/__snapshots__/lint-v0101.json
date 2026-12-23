@@ -162,6 +162,33 @@
    }
   ]
  },
+ "qa-php": {
+  "ran": true,
+  "note": "tree-sitter: 3 findings in 1 block",
+  "findings": [
+   {
+    "check": "unannotated_test_method",
+    "severity": "high",
+    "rule": "php/unannotated-test-method",
+    "line": 7,
+    "message": "tests/CartTest.php:7 — it_removes() looks like a test (class CartTest) but has no #[Test] or @test and its name does not start with \"test\": PHPUnit never runs it [php/unannotated-test-method]"
+   },
+   {
+    "check": "swallowed_exception",
+    "severity": "high",
+    "rule": "php/swallowed-exception",
+    "line": 4,
+    "message": "tests/CartTest.php:4 — empty catch block — an exception here is silently swallowed and the test passes regardless [php/swallowed-exception]"
+   },
+   {
+    "check": "assert_args_reversed",
+    "severity": "medium",
+    "rule": "php/assert-args-reversed",
+    "line": 5,
+    "message": "tests/CartTest.php:5 — assertEquals($this->cart->count(), 1) — the expected value goes first, the value under test second; this reads reversed [php/assert-args-reversed]"
+   }
+  ]
+ },
  "qa-python": {
   "ran": true,
   "note": "tree-sitter and Ruff: 2 findings in 1 block",

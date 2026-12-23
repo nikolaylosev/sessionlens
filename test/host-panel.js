@@ -18,6 +18,7 @@ const SKIP = new Set([
   "tree-sitter.js",
   "lint-java.js",
   "lint-csharp.js",
+  "lint-php.js",
   "lint-python.js",
 ]);
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));

@@ -18,6 +18,7 @@ declare const LensLintCypress: any;
 declare const LensLintDetox: any;
 declare const LensLintJava: any;
 declare const LensLintCSharp: any;
+declare const LensLintPhp: any;
 declare const LensLintPython: any;
 declare const LensLintRuff: any;
 declare const RuffWasm: any;

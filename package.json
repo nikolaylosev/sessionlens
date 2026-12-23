@@ -25,6 +25,7 @@
     "lint": "eslint .",
     "build": "node scripts/build-webview.js && node scripts/build-plugin.js",
     "vendor:ruff": "node scripts/vendor-ruff.js",
+    "vendor:tree-sitter-php": "node scripts/vendor-tree-sitter-php.js",
     "build:check": "node scripts/build-webview.js --check && node scripts/build-plugin.js --check",
     "format": "prettier --write \"**/*.js\"",
     "format:check": "prettier --check \"**/*.js\"",

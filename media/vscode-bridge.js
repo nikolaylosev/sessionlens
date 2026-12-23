@@ -32,6 +32,7 @@
     if (d.treeSitterWasm) {
       if (d.treeSitterJavaWasm) window.SL_WASM_URIS_JAVA = { core: d.treeSitterWasm, java: d.treeSitterJavaWasm };
       if (d.treeSitterCSharpWasm) window.SL_WASM_URIS_CSHARP = { core: d.treeSitterWasm, csharp: d.treeSitterCSharpWasm };
+      if (d.treeSitterPhpWasm) window.SL_WASM_URIS_PHP = { core: d.treeSitterWasm, php: d.treeSitterPhpWasm }; // 0.8.12
       if (d.treeSitterPythonWasm) window.SL_WASM_URIS_PYTHON = { core: d.treeSitterWasm, python: d.treeSitterPythonWasm, ruff: d.ruffWasm };
     }
     // the developer's log is on (0.1.141): the page tells it what it does; the host says when that changes

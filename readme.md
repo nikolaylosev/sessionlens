@@ -180,7 +180,7 @@ After each prompt, your own too, SessionLens adds a paragraph that tells the mod
 - **Minimum gap between requests:** in milliseconds. The default 6500 keeps you under the free Gemini limit of about 10 requests a minute. Rate-limit errors are retried automatically.
 - **Code limit in the prompt:** how many characters of code are sent to the model (40000 by default). Lower it for small local models.
 - **Verification call:** on by default. It doubles the number of requests and makes model findings noticeably more precise.
-- **Static analysis:** on by default. `qa-ts` (ESLint via eslint-plugin-playwright), `qa-cypress` (ESLint via eslint-plugin-cypress), `qa-detox` (ESLint, hand-authored rules — see [Detox](#detox)), `qa-java`/`qa-c#`/`qa-python` (a real parse tree via tree-sitter, also hand-authored — see [Java](#java), [C#](#c), [Python](#python); Python also gets [Ruff](https://docs.astral.sh/ruff/)), `qa-api` (the Python engine for its `.py` files: an API test on pytest gets a test with no assertion and an exception swallowed too), and `qa-robot` (a small hand-written parser — see [Robot Framework](#robot-framework)). Each engine is loaded the first time a session of its profile is analyzed, and only in the page that analyzes it (a session tab, or the sidebar during an import); until then the finding list says "static analysis: engine loading…". With static analysis off, nothing is loaded.
+- **Static analysis:** on by default. `qa-ts` (ESLint via eslint-plugin-playwright), `qa-cypress` (ESLint via eslint-plugin-cypress), `qa-detox` (ESLint, hand-authored rules — see [Detox](#detox)), `qa-java`/`qa-c#`/`qa-php`/`qa-python` (a real parse tree via tree-sitter, also hand-authored — see [Java](#java), [C#](#c), [PHP](#php), [Python](#python); Python also gets [Ruff](https://docs.astral.sh/ruff/)), `qa-api` (the Python engine for its `.py` files: an API test on pytest gets a test with no assertion and an exception swallowed too), and `qa-robot` (a small hand-written parser — see [Robot Framework](#robot-framework)). Each engine is loaded the first time a session of its profile is analyzed, and only in the page that analyzes it (a session tab, or the sidebar during an import); until then the finding list says "static analysis: engine loading…". With static analysis off, nothing is loaded.
 - **Statistics** (0.1.142): the tokens for a period you pick (today, the last 7 or 30 days, all time). **SessionLens's requests** shows each kind of request (semantic review, verification, segmentation, Compress rules.md, Generate skill, Update a skill) by the model that answered: requests, input, the part from the cache, output and failures, as each answer reported them (Codex, Cursor and some local servers report less, and such requests are counted without tokens). **Agent sessions** shows the tokens of your imported sessions by model, from their transcripts, by when the agent ran them; the demo session is left out, and a session from a transcript that keeps no tokens (a claude.ai export, pasted text) is counted apart. Hover a number for the exact count. With your prices in `sessionlens.tokenPrices` (see [Commands and VS Code settings](#commands-and-vs-code-settings)), both tables get a **Cost** column, priced by model the same way as a session's header; a model with no price shows a dash, and so does the total.
 - **Hide the "Try a demo session" button:** off by default. Tick it once you have sessions of your own and no longer need the demo on the Sessions tab. It applies at once; a demo session you already opened stays in the list until you delete it.
 - **Debug model:** off by default. Turn it on to see **Model request and reply** — the exact prompt sent to the model and its raw reply — in a session (below Transcript) and on the Calibration tab. It's meant for troubleshooting a request, not everyday use: the prompts include the session's code and transcript excerpts.
@@ -328,6 +328,17 @@ Only for the `qa-c#` profile, via tree-sitter, same recipe as Java — same four
 | `swallowed_exception` | High | An empty (or comment-only) `catch` block |
 | `assert_args_reversed` | Medium | `Assert.AreEqual(actualValue, 200)` or `Assert.Equal(actualValue, 200)` — the literal usually goes first (expected). Only the unambiguous 2-argument form is checked. One finding per file (0.8.8) |
 
+#### PHP
+
+For the `qa-php` profile (0.8.12), via tree-sitter: the same four checks as Java and C#, as PHPUnit and Pest write tests.
+
+| Check | Default | Raised when |
+|---|---|---|
+| `unannotated_test_method` | High | In a class named `…Test`/`…Tests`, a method that reads like a test which PHPUnit never runs: it is not public, or it is named `Test…`, `it_…` or `should_…` with no `#[Test]` and no `@test`. A data provider is not one |
+| `no_assertion_after_action` | High | A test PHPUnit runs, or a Pest `it()`/`test()` closure, calls other code but asserts nothing: no `assert…()`, `expect…()`, mock expectation (`expects()`, `shouldReceive()`), Pest `expect()` or `->throws()`, and no method of the same class that asserts |
+| `swallowed_exception` | High | An empty (or comment-only) `catch` block |
+| `assert_args_reversed` | Medium | `assertEquals($actual, 200)` or `assertSame($actual, 'x')`, also with a message — PHPUnit's order is expected first. One finding per file |
+
 #### Python
 
 For the `qa-python` profile, and for the `.py` files of `qa-api` (0.1.129). Via tree-sitter, three of the four Java/C# checks, since pytest's name-based test discovery has no missing-annotation smell to detect, and a plain `assert a == b` has no argument order to get backwards. Ruff adds more, in the table after this one.
@@ -398,7 +409,7 @@ Choose the profile that matches the code the agent was writing:
 | `qa-python` | Python, pytest or unittest (`python -m unittest`, since 0.1.151) (also runs tree-sitter static analysis — see [Python](#python)) |
 | `qa-java` | Java / Kotlin, JUnit (also runs tree-sitter static analysis on `.java` files — see [Java](#java)) |
 | `qa-c#` | C#, xUnit, NUnit, MSTest (`dotnet test`) (also runs tree-sitter static analysis — see [C#](#c)) |
-| `qa-php` | PHP, PHPUnit and Pest (`vendor/bin/phpunit`, `vendor/bin/pest`, `php artisan test`, `composer test`), since 0.8.12. No static analysis yet |
+| `qa-php` | PHP, PHPUnit and Pest (`vendor/bin/phpunit`, `vendor/bin/pest`, `php artisan test`, `composer test`), since 0.8.12 (also runs tree-sitter static analysis — see [PHP](#php)) |
 | `qa-api` | API tests in any common stack, with checks specific to HTTP APIs. See [Testing APIs](#testing-apis-qa-api) |
 | `qa-mobile` | Appium tests in any common stack (Java, Python, TypeScript/JavaScript, C#) — locator strategy, gesture coordinates, driver teardown |
 | `qa-robot` | Robot Framework (`.robot`/`.resource`) — also runs its own structural checks (no tree-sitter grammar — see [Robot Framework](#robot-framework)) |
