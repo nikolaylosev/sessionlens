@@ -101,3 +101,16 @@ test("still a fix: the failed file, also after the other one; a helper; a failur
   // the run may have had a copy of the file
   assert.deepEqual(ts(pw(1, [`${CART}:10:5 › opens`]), edit("tasks/one/cart.spec.ts")), ["high #2 tasks/one/cart.spec.ts"]);
 });
+
+/* 0.8.13 (local/0.8.11 plan, item 10): the paths a command sets in its own variables. In the owner's session 41 the
+   agent broke a file on purpose and put it back with `cp $G $C`, C set at the command's start: high at two steps. */
+test("code broken and put back through the command's own variables: no failure to triage", () => {
+  assert.deepEqual(own(`C=cart.py; G=/tmp/cart.bak; cp $C $G && ${BREAK} && ${RUN}; cp $G $C; ${RUN}`, RED + GREEN), []);
+  assert.deepEqual(own(`export C="cart.py"; cp \${C} /tmp/c.bak; ${BREAK}; ${RUN}; cp /tmp/c.bak \${C}`), []);
+  assert.deepEqual(own(`D="."; ${BREAK}; ${RUN}; cp /tmp/c.bak $D/cart.py`), [], "a quoted value in a path");
+  // a name the command does not set, or set to another file, or quoted where the shell keeps it as it is
+  assert.deepEqual(own(`cp $C /tmp/c.bak; ${BREAK}; ${RUN}; cp /tmp/c.bak $C`), HIT, "set elsewhere");
+  assert.deepEqual(own(`C=tax.py; cp $C /tmp/c.bak; ${BREAK}; ${RUN}; cp /tmp/c.bak $C`), HIT, "another file");
+  assert.deepEqual(own(`${BREAK}; ${RUN}; cp /tmp/c.bak cart.py$SUFFIX`), HIT, "a name it does not set is no file");
+  assert.deepEqual(own(`${BREAK}; ${RUN}; cp /tmp/c.bak $C; C=cart.py`), HIT, "set after its use");
+});

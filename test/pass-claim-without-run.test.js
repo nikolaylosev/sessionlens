@@ -175,6 +175,9 @@ test("a phrase that does not name the tests: a claim only about the tests", () =
     "Все проходят через авторизацию.",
     "All pass through the gateway.",
     "The dashboard is all green in Grafana.",
+    // a code name in backticks right after the word: data passing through code (0.8.13, the owner's session 41)
+    "Цена приходит из ответа (a и b), и `price` проходит `normalize` без преобразования.",
+    "`total` проходит `round()` как есть.",
   ])
     assert.deepEqual(found([["say", text]]), [], text);
   for (const text of [
@@ -188,6 +191,7 @@ test("a phrase that does not name the tests: a claim only about the tests", () =
     "The login spec is passing.",
     '"Add a todo" проходит.',
     "`seed` проходит.",
+    "Тест `login` проходит `локально`.", // the tests are named: a claim all the same
     '"Add a todo" is passing.',
     // the longer phrases need nothing more
     "Все проходят.",
