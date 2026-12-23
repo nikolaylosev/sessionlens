@@ -1023,7 +1023,7 @@ async function readTranscriptText(uri) {
   const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
   // a Cursor transcript keeps no command output; Cursor's own database may (cursor-db.js, 0.1.121)
   if (uri.scheme === "file" && Lens.isCursorJsonl(text.trimStart())) {
-    const r = withHookLog(cursorOutputs(uri.fsPath), transcriptId(uri.fsPath));
+    const r = withHookLog(cursorOutputs(uri.fsPath), transcriptId(uri.fsPath), uri.fsPath);
     host.log(r.outputs ? `cursor: the output of ${r.outputs.length} commands from the ${r.source}` : `cursor: no command output (${r.reason || "none kept"})`);
     if (r.edits) host.log(`cursor: the file before and after ${r.edits.length} edits from the ${r.editSource || r.source}`);
     // ~/.cursor/projects/<workspace>/agent-transcripts/…: the folder's name gives the workspace's path (0.1.122)
@@ -2526,13 +2526,20 @@ function maintainCursorHook(context) {
 
 /* What a picked Cursor transcript gets (0.1.130): the hook's log of its chat over Cursor's database (cursor-db.js), each
    part for itself: the log has every command's output and every edit while recording was on; the database what it
-   kept. db: cursorOutputs()'s result; → the same shape, source/editSource naming where each part comes from. */
-function withHookLog(db, id) {
-  const log = id ? CursorHooks.readLog({ home: cursorHome(), id }) : null;
+   kept. db: cursorOutputs()'s result; → the same shape, source/editSource naming where each part comes from.
+   0.8.13: with no log of this machine's hook, a journal of the chat's Cursor events that another tool wrote, next to the
+   transcript (file; CursorHooks.readLogNear): a colleague's transcript with their hooks' journal. Its commands and
+   outputs are masked as the hook masks its own. */
+function withHookLog(db, id, file) {
+  const own = id ? CursorHooks.readLog({ home: cursorHome(), id }) : null;
+  const near = !own && id && file ? CursorHooks.readLogNear({ file, id, mask: (s) => Lens.redactSecrets(s).text }) : null;
+  if (near) host.log(`cursor: the hook journal next to the transcript: ${path.basename(near.file)}`);
+  const log = own || near;
   const out = Object.assign({}, db, { source: db.outputs ? db.source + " database" : db.source });
   if (db.edits) out.editSource = db.source + " database";
-  if (log && log.outputs.length) Object.assign(out, { outputs: log.outputs, source: "hook log" });
-  if (log && log.edits.length) Object.assign(out, { edits: log.edits, editSource: "hook log" });
+  const from = own ? "hook log" : "hook journal next to the transcript";
+  if (log && log.outputs.length) Object.assign(out, { outputs: log.outputs, source: from });
+  if (log && log.edits.length) Object.assign(out, { edits: log.edits, editSource: from });
   if (log && log.usage) out.usage = log.usage;
   return out;
 }

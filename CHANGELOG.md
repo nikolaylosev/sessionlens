@@ -15,6 +15,12 @@
   `[T-CART-012] …` read as rewritten. A lone letter with a number (`T-34`, `F-16`) stays text. A test named
   `[T-CART-012]` no longer covers a requirement `CART-012`, and a key in a camelCase name is found:
   `testTCart012Add`, `testNav01Opens` (Java, Kotlin).
+- **A Cursor transcript brings its own hook journal.** A colleague's Cursor transcript with the journal of its hook
+  events next to it (in its folder, a folder inside it, or the folder above) gets its test runs' results and its files
+  before and after each edit from that journal, as a transcript of this machine does from **Record Cursor agent runs**.
+  The journal is one event per line, as Cursor sends them to a hook (`conversation_id`, `hook_event_name` or `event`,
+  `command`, `output`, `file_path`, `edits` or `changes`), or as SessionLens's hook writes them. It is read only when
+  this machine has no log of the chat; other chats' lines are left out, and tokens in commands and outputs are masked.
 
 ### Fixed
 - **A suggested verdict's quote on another step is named so.** A variant whose quote was not on the step it named was
