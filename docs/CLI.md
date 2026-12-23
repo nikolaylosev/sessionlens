@@ -175,6 +175,7 @@ of your tests. There's no settings file, so you give the profile in every comman
 | `qa-python` | pytest, `python -m unittest` and other tests in Python | `.py` |
 | `qa-java` | tests in Java and Kotlin | `.java .kt` |
 | `qa-c#` | tests in C# | `.cs` |
+| `qa-php` | PHPUnit and Pest (0.8.12) | `.php` |
 | `qa-api` | API tests in any language, Postman, Gherkin | `.py .java .kt .ts .tsx .js .mjs .cjs .cs .go .feature`, Postman files |
 | `qa-mobile` | Appium in any language | `.py .java .kt .ts .tsx .js .mjs .cjs .cs` |
 | `qa-robot` | Robot Framework | `.robot .resource` |

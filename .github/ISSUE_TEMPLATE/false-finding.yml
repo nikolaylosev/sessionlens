@@ -33,6 +33,7 @@ body:
         - qa-python
         - qa-java
         - qa-c#
+        - qa-php
         - qa-api
         - qa-mobile
         - qa-robot

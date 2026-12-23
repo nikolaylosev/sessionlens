@@ -1031,6 +1031,7 @@ tests, debugging leftovers, weak assertions, test functions and assertion lines.
 | `qa-python` | pytest, `python -m unittest` (0.1.151) | tree-sitter and Ruff (0.1.129) |
 | `qa-java` | JUnit / TestNG (Java, Kotlin) | tree-sitter (`.java`) |
 | `qa-c#` | xUnit, NUnit, MSTest | tree-sitter |
+| `qa-php` | PHPUnit, Pest (0.8.12) | none yet |
 | `qa-api` | HTTP API tests in any stack, Postman, Karate | tree-sitter and Ruff (Python), its `.py` files only (0.1.129) |
 | `qa-mobile` | Appium in any stack | none |
 | `qa-robot` | Robot Framework | own parser |

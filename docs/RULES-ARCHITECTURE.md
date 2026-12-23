@@ -1575,7 +1575,7 @@ transcript text, prompts, model answers or keys in it (checked by `test/vscode-i
 
 In `spec.js`, `extractorFor(language, file)` decides how a file is read: by the profile's language, and for `api`, `mobile`, `any`
 by the file's extension. The extractors (`EXTRACT` and `robotTests`): `typescript` (also `cypress`, `detox`), `python`,
-`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`; both, and `csharp`, by `annotatedTests()` since 0.8.7), `csharp`, `go`, `karate` (`.feature`), `robot`
+`java`, `kotlin` (`.kt`/`.kts`, also in `qa-java`; both, and `csharp`, by `annotatedTests()` since 0.8.7), `csharp`, `php` (`phpTests()`, 0.8.12), `go`, `karate` (`.feature`), `robot`
 (the `*** Test Cases ***` and `*** Tasks ***` sections). Code without a known extension (the text of a message): `api` reads it
 as TS/JS (as in 0.1.103), `mobile` and `any` try all of their syntaxes. The result `null` means "this file
 cannot be read": it does not take part in coverage. If a session has no readable file at all, `coverage()` returns
@@ -1591,6 +1591,17 @@ A C# test (`Lens.CS_TEST`) is made the same way: a list of attributes with `Test
 `TestCaseSource` or a name that ends in `Fact` or `Theory`, anywhere in the list, then other lists, comments, `#if` lines,
 modifiers and the return type. On Polly, fluentassertions, samples.xunit and nunit-csharp-samples it finds the 8,237 tests
 tree-sitter finds (8,154 before) and 93 more that are tests too: 49 in files with parse errors, 44 facts of a project's own.
+A PHP test (`Lens.PHP_TEST`, qa-php, 0.8.12) is PHPUnit's or Pest's:
+- PHPUnit: a method named `test…`, or one marked `#[Test]` (in an attribute list too, or by its full name
+  `\PHPUnit\Framework\Attributes\Test`) or `@test` in its docblock, with other attributes, docblocks and comments
+  before the modifiers. One pattern with two groups: `testBlocks()` takes the first group that matched.
+- Pest: `it('…')` or `test('…')`, not a method, a static call or a variable of that name.
+- The coverage reads the comments, docblock and attributes right above a test (`#[TestDox('R1: …')]`) with its head.
+- In `.php` files `withoutComments` blanks `//`, `/* */` and `#`, but not `#[` (an attribute) or a docblock with
+  `@test` in it, which marks a test.
+- `runners.phpunit` reads PHPUnit's summary (`OK (5 tests, …)`, `Tests: 5, Assertions: …, Failures: 1.`) and Pest's
+  (`Tests:    1 failed, 4 passed (12 assertions)`), also in `runners.auto`. `phpunit.xml` is a runner config for
+  `config_weakened`, with its `<exclude>` blocks read as one line each. `composer require` is no run.
 
 Since 0.1.144 a test file the session only read counts too: the import keeps the text of a test file read whole
 (`seen_content` on the read step: Claude Code's Read from the first line to the last, Cursor's read with no offset or
@@ -1797,7 +1808,7 @@ What the import keeps for them:
   Edit started as a fragment); `prev_content` wins over that flag.
 - **`config_content`.** `stripNonSource()` drops the text of files that are not code. For the runner configs that are
   not code (`TEXT_RUNNER_CONFIG_RX`: the four Python files, and since 0.1.114 `pom.xml`, `build.gradle(.kts)` and
-  `*.runsettings`; `config_weakened` is in qa-java and qa-c# since then) it moves `new_content` to `config_content`
+  `*.runsettings`; `config_weakened` is in qa-java and qa-c# since then; `phpunit.xml` and qa-php since 0.8.12) it moves `new_content` to `config_content`
   instead: `config_weakened` reads it, the code checks do not (`xfail_strict = true` must not be an expected failure).
   The text of a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, the whole file only) is kept as
   `doc_content` since 0.1.130, up to 100 000 characters: no check reads it; `LensSpec.offers` does, to offer a

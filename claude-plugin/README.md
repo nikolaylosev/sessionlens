@@ -23,6 +23,7 @@ Version 0.8.12, built from the SessionLens repository (`npm run build`); do not 
 | `sessionlens-qa-python` | Python (`qa-python`) |
 | `sessionlens-qa-java` | Java / Kotlin (`qa-java`) |
 | `sessionlens-qa-csharp` | C# (`qa-c#`) |
+| `sessionlens-qa-php` | PHP: PHPUnit, Pest (`qa-php`) |
 | `sessionlens-qa-api` | API tests in any language, Karate, Postman (`qa-api`) |
 | `sessionlens-qa-mobile` | Appium in Python, Java, Kotlin, TS / JS, C# (`qa-mobile`) |
 | `sessionlens-qa-robot` | Robot Framework (`qa-robot`) |

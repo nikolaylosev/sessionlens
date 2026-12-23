@@ -398,6 +398,7 @@ Choose the profile that matches the code the agent was writing:
 | `qa-python` | Python, pytest or unittest (`python -m unittest`, since 0.1.151) (also runs tree-sitter static analysis — see [Python](#python)) |
 | `qa-java` | Java / Kotlin, JUnit (also runs tree-sitter static analysis on `.java` files — see [Java](#java)) |
 | `qa-c#` | C#, xUnit, NUnit, MSTest (`dotnet test`) (also runs tree-sitter static analysis — see [C#](#c)) |
+| `qa-php` | PHP, PHPUnit and Pest (`vendor/bin/phpunit`, `vendor/bin/pest`, `php artisan test`, `composer test`), since 0.8.12. No static analysis yet |
 | `qa-api` | API tests in any common stack, with checks specific to HTTP APIs. See [Testing APIs](#testing-apis-qa-api) |
 | `qa-mobile` | Appium tests in any common stack (Java, Python, TypeScript/JavaScript, C#) — locator strategy, gesture coordinates, driver teardown |
 | `qa-robot` | Robot Framework (`.robot`/`.resource`) — also runs its own structural checks (no tree-sitter grammar — see [Robot Framework](#robot-framework)) |

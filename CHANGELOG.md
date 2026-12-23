@@ -9,6 +9,13 @@
   left the finding open and the report red. The new button **Not the work** counts as confirmed for calibration and
   the precision table. No proposed rule, skill or skill example is made from it, and in `get_report` it is a note
   (`person.notWorker`) that does not keep the report red, so the work is not sent back for it.
+- **A profile for PHP: `qa-php`, for PHPUnit and Pest.** Until now a PHP session could only be reviewed with
+  `qa-generic`, which checks the process but reads no assertions. The new profile finds PHPUnit tests (`test…()`,
+  `#[Test]`, `@test`) and Pest tests (`it()`, `test()`), their assertions, skips, delays, debugging left in and focused
+  tests, reads the output of PHPUnit and Pest, and knows `vendor/bin/phpunit`, `vendor/bin/pest`, `php artisan test`
+  and `composer test` as runs. `phpunit.xml` counts as a runner config. The import suggests the profile for a
+  session that runs PHPUnit or Pest, writes `*Test.php` files, or has a `composer.json` with either. The specification's
+  coverage reads PHP tests in `qa-php` and in `qa-generic`. Static analysis for PHP comes later.
 
 ## 0.8.11
 

@@ -162,6 +162,21 @@
     }
     return annotated[x];
   }
+  /* A PHP test (0.8.12): PHPUnit's method or Pest's it()/test(), as Lens.PHP_TEST finds them; the header has the
+     comments, docblock and attributes right above it (#[TestDox('R1: …')], a docblock with R1 in it) and its own head, the body runs
+     to the comments above the next one. */
+  function phpTests(code) {
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
+    const ms = [...code.matchAll(new RegExp(lens.PHP_TEST.HEAD, "g")), ...code.matchAll(new RegExp(lens.PHP_TEST.PEST, "g"))].sort((a, b) => a.index - b.index);
+    const LEAD = /(?:[ \t]*(?:\/\/|#|\*|\/\*)[^\n]*\n)*[ \t]*$/;
+    const leads = ms.map((m) => (LEAD.exec(code.slice(Math.max(0, m.index - 3000), m.index)) || [""])[0]);
+    return ms.map((m, i) => {
+      const end = i + 1 < ms.length ? ms[i + 1].index - leads[i + 1].length : code.length;
+      const name = m.groups && m.groups.name !== undefined ? m.groups.name.replace(/\\(['"\\])/g, "$1") : m.slice(1).find((x) => x !== undefined);
+      const body = code.slice(m.index + m[0].length, Math.max(end, m.index + m[0].length));
+      return { name, header: leads[i] + " " + m[0] + " " + body.split("\n").slice(0, 3).join(" "), body, at: m.index };
+    });
+  }
   /* Robot Framework (phase 7): the test cases (or RPA tasks) section up to the next *** section; a name is a line
      without indentation, its body the indented lines under it. [Documentation] and [Tags] are in the body, so a
      requirement ID in them links the test like a docstring does. */
@@ -200,6 +215,7 @@
     [/\.java$/, "java"],
     [/\.kts?$/, "kotlin"],
     [/\.cs$/, "csharp"],
+    [/\.php$/, "php"],
     [/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, "typescript"],
     [/\.go$/, "go"],
     [/\.feature$/, "karate"],
@@ -210,7 +226,7 @@
     return null;
   };
   const hasExt = (file) => /\.[\w-]+$/.test(file || "");
-  const ALL = ["python", "java", "kotlin", "csharp", "typescript", "go", "karate", "robot"];
+  const ALL = ["python", "java", "kotlin", "csharp", "php", "typescript", "go", "karate", "robot"];
   const MOBILE = ["python", "java", "kotlin", "csharp", "typescript"];
   // → an extractor name, a list of names (code whose file says nothing about its language: try each), or null
   function extractorFor(language, file) {
@@ -222,6 +238,7 @@
         return "typescript";
       case "python":
       case "csharp":
+      case "php":
       case "go":
         return language;
       case "java":
@@ -293,6 +310,7 @@
   }
   function extract(code, x) {
     if (x === "robot") return robotTests(code);
+    if (x === "php") return phpTests(code);
     const marked = x === "java" || x === "kotlin" || x === "csharp";
     const rx = marked ? annotatedTests(x).test : EXTRACT[x];
     rx.lastIndex = 0;
