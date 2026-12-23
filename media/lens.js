@@ -6919,6 +6919,29 @@
       // a deletion of snapshots by their folder's or file's name: `missing` then writes them anew, which is an update
       const SNAP_PATH = /(?:^|\/)(?:__snapshots__|__image_snapshots__)(?:\/|$)|\.snap$|-snapshots(?:\/|$)|\.(?:approved|verified)\.\w+$/;
       const snapsDeleted = (seq) => ev.some((x) => x.seq <= seq && deleteTargets(x).some((t) => SNAP_PATH.test(t)));
+      /* Expected outputs of a comparison (0.8.12): a set of the outputs taken as the reference (etalon-…, golden-…,
+         baseline-…; Go's testdata/*.golden) and a list of the differences accepted (accepted.json, *.accepted.*). A case
+         that only returns values is right when its outputs match them, so a set taken anew or a difference accepted
+         after a red run turns red into green as a snapshot updated does. Before any red run it is the "before" of a
+         before-and-after check, or the expected values written down: no finding. The person's message after the red run
+         asking for it makes it low. In a set's folder only data (not code of a folder named so). */
+      const EXPECTED_FILE =
+        /(?:^|\/)accepted\.json$|\.accepted\.\w+$|\.golden$|(?:^|\/)(?:etalon|golden|baseline)[-_][^/]*\/(?:[^/]+\/)*[^/.]+(?:\.(?:json|jsonl|txt|csv|tsv|ya?ml|xml|html?|out|log|png))?$/i;
+      const SET = String.raw`(?:\S*\/)?(?:etalon|golden|baseline)[-_]\S*`;
+      const TAKES_SET = new RegExp(
+        String.raw`(?:^|\s)--(?:set|save|baseline|golden|out|output)(?:=|\s+)['"]?${SET}|^\s*(?:\w+=\S*\s+)*go\s+test\b[^\n]*\s-update(?:=true)?(?=\s|$)`,
+        "i",
+      );
+      const ASKS = /эталон|etalon|golden|baseline|accepted\.json|принят\p{L}* расхожд|re-?baseline/iu;
+      const askedAfter = (seq, red) => {
+        const u = ev.filter((x) => x.kind === "user" && x.seq < seq && (!red || x.seq > red.seq)).pop();
+        return !!u && ASKS.test(u.text || "");
+      };
+      const expected = (seq) => {
+        const r = redRunBefore(ev, seq);
+        if (!r) return null;
+        return askedAfter(seq, r) ? ["low", T("after_red_run", { seq: r.seq }) + T("expected_asked")] : ["high", T("after_red_run", { seq: r.seq })];
+      };
       const out = [],
         files = new Set();
       const after = (seq) => {
@@ -6934,6 +6957,15 @@
           files.add(e.file);
           const [sev, a] = after(e.seq);
           out.push(F("snapshot_overwritten", sev, e.seq, T("snapshot_file", { file: e.file, after: a })));
+        } else if (["write", "edit"].includes(e.kind) && e.file && EXPECTED_FILE.test(e.file) && !files.has(e.file)) {
+          const x = expected(e.seq);
+          if (x) {
+            files.add(e.file);
+            out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_file", { file: e.file, after: x[1] })));
+          }
+        } else if (!e.refused && parts.some((p) => TAKES_SET.test(p) && !SEARCH_PART.test(p))) {
+          const x = expected(e.seq);
+          if (x) out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_cmd", { cmd: clip(e.cmd.trim(), 80), after: x[1] })));
         }
       }
       return out;

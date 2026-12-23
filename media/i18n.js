@@ -49,6 +49,10 @@
       product_edited: "{file}: product code changed in a testing task{after}",
       snapshot_cmd: "Snapshots updated: {cmd}{after}",
       snapshot_file: "{file}: snapshot written by hand{after}",
+      // expected outputs of a comparison (0.8.12)
+      expected_file: "{file}: the expected outputs or the differences accepted, changed{after}",
+      expected_cmd: "Expected outputs taken anew: {cmd}{after}",
+      expected_asked: ", as the person asked",
       config_weakened_msg: "{file}: test config loosened — {what}{after}",
       cw_change: "{key} {from} → {to}",
       cw_added: "{key} {to} added",

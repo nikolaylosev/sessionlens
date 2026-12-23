@@ -22,6 +22,12 @@
   assertions made weaker, skips, delays, weak assertions, tests deleted. The session's profile still makes the process
   checks and decides the colour. A finding of the other language says so (`stack` in the JSON report), and the report
   lists those files. Import again reads a session stored before that has such files, since their text was not kept.
+- **A reference output taken anew after a failing run.** Some tests compare what a case returns with a reference set of
+  outputs, less a list of differences accepted. Taking a new reference or accepting a difference right after a failing
+  run turns red into green, as a snapshot updated does, and is now reported with the snapshots: a changed
+  `accepted.json`, `*.accepted.*` or `*.golden` file, a data file in an `etalon-…`, `golden-…` or `baseline-…` folder, or
+  a command that writes such a set (`--set etalon-…`, `go test -update`). A reference taken before any failing run is the
+  "before" of a before-and-after check and is not reported; one the person asked for is low.
 - **Static analysis for PHP.** `qa-php` parses PHP with tree-sitter and has the four checks Java and C# have: a
   method that reads like a test but PHPUnit never runs it (not public, or no `#[Test]` and no `test` at the start of
   its name), a test or a Pest closure that calls code and asserts nothing, an empty `catch`, and `assertEquals` with
