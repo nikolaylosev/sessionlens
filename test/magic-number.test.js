@@ -213,3 +213,30 @@ test("not reported: a number a later edit explains before the next run; ±N in t
   assert.deepEqual(found("qa-ts", [["write", F, near]]), []);
   assert.deepEqual(found("qa-ts", [["write", F, near.replace("±2", "two")]]), [msg(F, "wrong code", "-2")]);
 });
+
+/* 0.8.13, the owner's false findings (local/0.8.11 plan, item 3): a number inside a regular expression literal, an amount
+   in cents its comment gives with two decimals, the value of a named option, and 300 as the end of the success codes.
+   What still counts: a field of an expected object, a time option, a number passed by position, a division. */
+test("not magic: a regex literal, cents named with two decimals, a named option, 300; magic: an expected field, a time", () => {
+  const F = "e2e/cart.spec.ts";
+  const one = (body) => found("qa-ts", [["write", F, pw(body)]]);
+  assert.deepEqual(one("  await expect(page.getByText(/discount 19% applied/)).toBeVisible();\n"), [], "in a regex");
+  assert.deepEqual(
+    one("  // € 27.61 + € 5.24 = € 32.85\n  expect(sub).toBe(2761);\n  expect(ship).toBe(524);\n  expect(total).toBe(3285);\n"),
+    [],
+    "cents named with two decimals",
+  );
+  assert.deepEqual(one("  // € 27.6\n  expect(sub).toBe(2761);\n"), [msg(F, "cart total", "2761")], "not the same amount");
+  assert.deepEqual(one("  await expect(page.getByRole('heading', { level: 3 })).toHaveText('Cart');\n"), [], "a named option");
+  assert.deepEqual(one("  expect(res.status()).toBeLessThan(300);\n"), [], "the end of the success codes");
+  assert.deepEqual(one("  expect(cart).toEqual({ total: 2761 });\n"), [msg(F, "cart total", "2761")], "a field of an expected object");
+  assert.deepEqual(one("  expect(cart).toEqual([{ lines: { total: 2761 } }]);\n"), [msg(F, "cart total", "2761")], "deeper in an expected value");
+  assert.deepEqual(one("  await expect(page.getByRole('row', { has: { level: 7 } })).toBeVisible();\n"), [], "deeper in an option");
+  assert.deepEqual(one("  await expect(page.getByText('Saved')).toBeVisible({ timeout: 1500 });\n"), [msg(F, "cart total", "1500")], "a time option");
+  assert.deepEqual(one("  await expect(page.locator('.row').nth(7)).toHaveText('x');\n"), [msg(F, "cart total", "7")], "by position");
+  assert.deepEqual(one("  expect(total / 4 / count).toBe(1);\n"), [msg(F, "cart total", "4")], "a division is no regex");
+  const py = (body) => found("qa-python", [["write", "tests/test_cart.py", `def test_total(page):\n${body}`]]).map((m) => m.replace(/ —.*/, ""));
+  assert.deepEqual(py("    assert locate(page, retries=7).count() == 3\n"), ["low: tests/test_cart.py: test_total"], "3 still");
+  assert.deepEqual(py("    assert locate(page, retries=7).count() == 2\n"), [], "a keyword argument");
+  assert.deepEqual(py("    assert wait_for(page, delay=7) == 2\n"), ["low: tests/test_cart.py: test_total"], "a time keyword");
+});

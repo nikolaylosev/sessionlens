@@ -99,3 +99,14 @@ test("the last version of the file counts: a non-empty test removed later leaves
   assert.deepEqual(found("qa-python", F, PY_EMPTY, both), []);
   assert.deepEqual(found("qa-python", F, both, PY_EMPTY), [msg(F, "test_no_paid_orders", "assert r.json() == []")]);
 });
+
+/* 0.8.13 (local/0.8.11 plan, item 5): assertEqual(([], [], [(CASE, "…")]), …) compares a tuple of three lists, the last
+   not empty; the regex took the second [] for the expected value. Only an empty literal that is the whole argument counts. */
+test("an empty list inside a tuple is no empty expected value; a whole empty argument still is", () => {
+  const F = "tests/test_cases.py";
+  const t = (line) => `import unittest\n\n\nclass Cases(unittest.TestCase):\n    def test_case(self):\n        r = client.get("/cases")\n        ${line}\n`;
+  assert.deepEqual(found("qa-python", F, t('self.assertEqual(([], [], [(CASE, "x")]), split(r.json()))')), []);
+  assert.deepEqual(found("qa-python", F, t("self.assertEqual(r.json(), [] + extra)")), [], "the empty list is part of the argument");
+  assert.deepEqual(found("qa-python", F, t("self.assertEqual(r.json(), [])")), [msg(F, "test_case", "self.assertEqual(r.json(), [])")]);
+  assert.deepEqual(found("qa-python", F, t('self.assertEqual(r.json(), [], "no cases")')), [msg(F, "test_case", 'self.assertEqual(r.json(), [], "no cases")')]);
+});

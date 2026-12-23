@@ -7202,7 +7202,9 @@
       const EMPTY = new RegExp(
         [
           String.raw`\blen\((?:[^()]|\([^()]*\))*\)\s*==\s*0\b`, // Python
-          String.raw`(?:==|assertEqual\([^,]+,)\s*(?:\[\s*\]|\{\s*\}|\(\s*\))`,
+          String.raw`==\s*(?:\[\s*\]|\{\s*\}|\(\s*\))`,
+          // the empty literal as the whole second argument: not an element of a tuple, ([], [], [(…)]) (0.8.13)
+          String.raw`assertEqual\(\s*(?:[^,()\[\]{}]|\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])+,\s*(?:\[\s*\]|\{\s*\}|\(\s*\))\s*[,)]`,
           String.raw`assertEqual\(\s*len\([^)]*\)\s*,\s*0\s*\)`,
           String.raw`\.toHaveLength\(\s*0\s*\)`, // JS
           String.raw`\.length\s*\)\s*\.(?:toBe|toEqual|toStrictEqual)\(\s*0\s*\)`,
@@ -7321,7 +7323,18 @@
       }
       return out;
     },
+    /* the second argument of new URL(…, 'https://x') is no server's address (0.8.13): a stand-in base, to parse a
+       relative Location header; in the owner's sessions both such findings were on it, marked false */
     hardcoded_base_url(ev) {
+      const urlBase = (/** @type {string} */ line, /** @type {number} */ at) => {
+        const before = line.slice(0, at);
+        const open = before.search(/\bnew\s+URL\s*\((?![\s\S]*\bnew\s+URL\s*\()/);
+        if (open < 0 || !/,\s*["'`]$/.test(before)) return false;
+        let depth = 0;
+        for (const c of before.slice(before.indexOf("(", open)).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'))
+          depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+        return depth === 1;
+      };
       const SKIP =
         /^(?:localhost|www|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|(?:[\w-]+\.)*(?:example\.(?:com|org|net)|test|invalid|local|localhost)|(?:www\.)?(?:w3\.org|json-schema\.org|swagger\.io|openapis\.org|github\.com|githubusercontent\.com|npmjs\.com|mozilla\.org|wikipedia\.org|apache\.org|postman\.com|getpostman\.com|schemas\.microsoft\.com))$/i;
       const out = [],
@@ -7334,7 +7347,7 @@
           // a dot escaped for a regular expression (`^https://shop\\.io`) is part of the host (0.1.125)
           for (const m of line.matchAll(/https?:\/\/((?:[A-Za-z0-9-]|\\{0,2}\.)+|\[[0-9a-f:]+\])(?::\d+)?/gi)) {
             const host = m[1].replace(/\\/g, "");
-            if (SKIP.test(host)) continue;
+            if (SKIP.test(host) || urlBase(line, m.index)) continue;
             const k = `${e.file || ""}|${host}`;
             if (seen.has(k)) continue;
             seen.add(k);
@@ -7628,13 +7641,47 @@
        (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal. */
     magic_number(ev, cfg) {
       const out = [],
-        OK = new Set([0, 1, 2, 100, 200, 201, 204, 301, 302, 400, 401, 403, 404, 405, 409, 422, 423, 429, 500, 502, 503]);
+        // 300: the end of the success codes, toBeLessThan(300) (0.8.13)
+        OK = new Set([0, 1, 2, 100, 200, 201, 204, 300, 301, 302, 400, 401, 403, 404, 405, 409, 422, 423, 429, 500, 502, 503]);
       const STRING = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+      /* a regular expression literal is text like a string (0.8.13): getByText(/… 19% …/); after an operator or an
+         opening bracket, so a division (a / 2 / b) is none */
+      const REGEX = /(^|[(,=:[!&|?{};]\s*)\/(?![*/\s])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[dgimsuvy]*/g;
+      const codeOfLine = (/** @type {string} */ ln) => ln.replace(STRING, '""').replace(REGEX, '$1""');
+      /* the value of a named option is named by its key (0.8.13): getByRole('heading', { level: 3 }), f(retries=3); not
+         an expected object's field ({ total: 2761 } in toEqual) nor a time (timeout, delay), which the rule is about */
+      const TIME_KEY = /time|delay|wait|sleep|interval|duration|ms$/i;
+      const MATCHER = /^(?:to[A-Z]\w*|assert\w*|expect\w*|equals?|deepEqual|eql|eq|should\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+      // the call an argument is in, past the objects and lists around it: getByRole for { level: 3 }, toEqual for [{ total: 5 }]
+      const callOf = (/** @type {string} */ t, /** @type {number} */ at) => {
+        let depth = 0;
+        for (let i = at - 1; i >= 0; i--) {
+          const c = t[i];
+          if (c === ")" || c === "]" || c === "}") depth++;
+          else if (c === "[" || c === "{") depth = Math.max(0, depth - 1);
+          else if (c === "(") {
+            if (depth) depth--;
+            else return (t.slice(0, i).match(/([\w$]+)\s*$/) || [])[1] || "";
+          }
+        }
+        return "";
+      };
+      const optionValue = (/** @type {string} */ t, /** @type {number} */ at) => {
+        const before = t.slice(0, at);
+        const js = before.match(/[{,]\s*([A-Za-z_$][\w$]*)\s*:\s*$/),
+          py = before.match(/[(,]\s*([A-Za-z_]\w*)\s*=\s*$/);
+        const m = js || py;
+        if (!m || TIME_KEY.test(m[1])) return false;
+        const fn = callOf(t, at);
+        return !!fn && !MATCHER.test(fn);
+      };
       const commented = (ln) => /\/\/|\/\*|(?:^|\s)#|^\s*\*/.test(ln.replace(STRING, '""'));
       // the number as a whole word of a text: 8 in "8 digits", not in "18" or "8.5"
       // since 0.1.139 "±2" names 2 and -2 too ("not equal to any code within ±2 steps")
+      // since 0.8.13 an amount in cents is named by its value with two decimals: 2761 by "€ 27.61"
+      const cents = (/** @type {string} */ num) => (/^-?\d{3,}$/.test(num) ? [num.slice(0, -2) + "." + num.slice(-2)] : []);
       const names = (text, num) =>
-        [num, "±" + num.replace(/^-/, "")].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
+        [num, "±" + num.replace(/^-/, ""), ...cents(num)].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
       for (const e of ev) {
         if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
         // the text with its comment lines blanked, line for line, and as written: a blanked line that had text was a comment
@@ -7657,9 +7704,10 @@
           };
           lines.forEach((ln, i) => {
             if (!isAssert(ln)) return;
-            for (const m of ln.replace(STRING, '""').matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)(?![\w.])/g)) {
+            const code = codeOfLine(ln);
+            for (const m of code.matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)(?![\w.])/g)) {
               const n = +m[1];
-              if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1])) continue;
+              if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1]) || optionValue(code, m.index)) continue;
               nums.add(m[1]);
             }
           });
