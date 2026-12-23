@@ -6,7 +6,8 @@
   The same for cursor-plugin/ and .cursor-plugin/marketplace.json, which scripts/build-plugin.js builds (0.1.160).
   Change the source, run `npm run build`, commit both.
 - Do not touch vendored files: media/vendor-eslint*.js, media/vendor-ruff.js, media/tree-sitter.js, *.wasm.
-  media/vendor-ruff.js and media/ruff.wasm come from `node scripts/vendor-ruff.js` (the pinned devDependency).
+  media/vendor-ruff.js and media/ruff.wasm come from `node scripts/vendor-ruff.js` (the pinned devDependency);
+  media/tree-sitter-php.wasm from `node scripts/vendor-tree-sitter-php.js` (a pinned tarball, checked by hash).
 - If the task contradicts the code, stop and describe the mismatch instead of working around it.
 
 ## Checks (all must pass before a commit)

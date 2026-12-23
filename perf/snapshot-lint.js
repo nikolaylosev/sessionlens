@@ -71,6 +71,19 @@ test.skip('later', async () => {});
 }
 `,
   ],
+  // 0.8.12
+  "qa-php": [
+    "tests/CartTest.php",
+    `<?php
+final class CartTest extends TestCase {
+    public function testAdd(): void {
+        try { $this->cart->add(1); } catch (Exception $e) { }
+        $this->assertEquals($this->cart->count(), 1);
+    }
+    public function it_removes(): void { $this->cart->remove(1); }
+}
+`,
+  ],
   "qa-python": [
     "tests/test_cart.py",
     `def test_add(cart):
@@ -113,7 +126,7 @@ let engines = null;
 // every engine, through the CLI's loader (cli/lib/engines.js), so the tests that use this exercise it too
 async function loadEngines() {
   if (engines) return engines;
-  for (const language of ["typescript", "cypress", "detox", "java", "csharp", "python", "robot"]) {
+  for (const language of ["typescript", "cypress", "detox", "java", "csharp", "php", "python", "robot"]) {
     const r = await loadEngine(language, { dir: MEDIA });
     if (r.state !== "ready") throw new Error(`the ${language} engine did not load: ${r.error}`);
   }

@@ -15,7 +15,11 @@
   tests, reads the output of PHPUnit and Pest, and knows `vendor/bin/phpunit`, `vendor/bin/pest`, `php artisan test`
   and `composer test` as runs. `phpunit.xml` counts as a runner config. The import suggests the profile for a
   session that runs PHPUnit or Pest, writes `*Test.php` files, or has a `composer.json` with either. The specification's
-  coverage reads PHP tests in `qa-php` and in `qa-generic`. Static analysis for PHP comes later.
+  coverage reads PHP tests in `qa-php` and in `qa-generic`.
+- **Static analysis for PHP.** `qa-php` parses PHP with tree-sitter and has the four checks Java and C# have: a
+  method that reads like a test but PHPUnit never runs it (not public, or no `#[Test]` and no `test` at the start of
+  its name), a test or a Pest closure that calls code and asserts nothing, an empty `catch`, and `assertEquals` with
+  the expected value second. The CLI and the MCP server run it too.
 
 ## 0.8.11
 

@@ -18,6 +18,7 @@ const GLOBAL = {
   "lint-ruff.js": "LensLintRuff",
   "lint-java.js": "LensLintJava",
   "lint-csharp.js": "LensLintCSharp",
+  "lint-php.js": "LensLintPhp",
   "lint-python.js": "LensLintPython",
   "lint-robot.js": "LensLintRobot",
 };
@@ -26,6 +27,7 @@ const WASM = {
   core: "tree-sitter.wasm",
   java: "tree-sitter-java.wasm",
   csharp: "tree-sitter-c_sharp.wasm",
+  php: "tree-sitter-php.wasm",
   python: "tree-sitter-python.wasm",
   ruff: "ruff.wasm",
 };
@@ -33,6 +35,7 @@ const WASM = {
 const BOOT = {
   java: (dir) => ({ locateCore: () => path.join(dir, WASM.core), javaWasmUrl: path.join(dir, WASM.java) }),
   csharp: (dir) => ({ locateCore: () => path.join(dir, WASM.core), csharpWasmUrl: path.join(dir, WASM.csharp) }),
+  php: (dir) => ({ locateCore: () => path.join(dir, WASM.core), phpWasmUrl: path.join(dir, WASM.php) }),
   python: (dir) => ({
     locateCore: () => path.join(dir, WASM.core),
     pythonWasmUrl: path.join(dir, WASM.python),

@@ -35,6 +35,12 @@ The rules SessionLens checks your tests against, by topic, each with an example 
   Good: expect(status, 'lockout status').toBe(423)
 - Don't repeat the same assertion. Different input — different test.
   Good: assert once per fact; a second input deserves a second test
+- Every test must check what happened. A test that clicks, taps, types or sends a request with no assertion anywhere in it verifies nothing — it only proves nothing crashed.
+  Good: await page.getByRole('button', { name: 'Pay' }).click(); await expect(page.getByText('Paid')).toBeVisible();
+- Never leave a catch block empty (or with only a comment). If an exception is truly expected and safe to ignore, say so — log it, or fail the test with what it was — rather than letting it disappear silently.
+  Good: catch (IOException e) { fail("unexpected: " + e.getMessage()); }
+- Put the expected value first and the value under test second: assertEquals(expected, actual). The reverse still passes or fails correctly, but every failure message reads backwards, which wastes time triaging.
+  Good: assertEquals(200, actualStatus)  // expected first, actual second
 - An empty result proves something only when the same call can return something. Next to a test that expects nothing, keep one where the same query, filter or endpoint returns at least one item: else a broken query, a wrong filter or an empty test database passes too.
   Good: assert len(search(status='paid')) > 0  # the same filter returns something, next to the test that expects []
 - Every scenario needs at least one Then step. Given/When with no Then sets up and acts, but checks nothing.
@@ -44,6 +50,13 @@ The rules SessionLens checks your tests against, by topic, each with an example 
 
 - No if/for inside a test. One test — one path; variants via parametrisation.
   Good: one test per path; use test.each / a loop over cases outside the test body
+- A method that reads like a test (its name starts with "test", in a class named ...Test/Tests/IT) needs an actual @Test (or other JUnit/TestNG lifecycle) annotation. Without one, the runner silently never calls it — the suite stays green while this method never ran at all.
+  Good:
+
+  ```
+  @Test
+  public void shouldLogIn() { ... }
+  ```
 - Never leave .only / fit / fdescribe in a test. Only the focused test runs, the rest of the suite is silently skipped, and the run stays green.
   Good: test('total', async ({ page }) => { … }) — no .only, so the whole suite runs
 - Remove debugging calls before you finish: page.pause(), cy.pause(), cy.debug(), debugger, breakpoint(). They stop the run locally and hang or do nothing in CI.

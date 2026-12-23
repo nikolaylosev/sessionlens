@@ -401,7 +401,7 @@ media/                everything the webview loads (also required by Node tests)
   i18n.js             every UI string and rule text (English only)
   lens.js             import, profiles, regex checks, calibration, sorting, metrics, profileInfo
   lint.js             lint dispatcher: engines, rule maps, merge(), lazy loading (RA §6, §7)
-  lint-java.js / lint-csharp.js / lint-python.js   tree-sitter engines (+ *.wasm)
+  lint-java.js / lint-csharp.js / lint-php.js / lint-python.js   tree-sitter engines (+ *.wasm)
   lint-ruff.js        Ruff, the second half of the Python engine (0.1.129)
   vendor-ruff.js      Ruff's WebAssembly wrapper + ruff.wasm (vendored, built by scripts/vendor-ruff.js)
   lint-robot.js       hand-written Robot Framework parser
@@ -1031,7 +1031,7 @@ tests, debugging leftovers, weak assertions, test functions and assertion lines.
 | `qa-python` | pytest, `python -m unittest` (0.1.151) | tree-sitter and Ruff (0.1.129) |
 | `qa-java` | JUnit / TestNG (Java, Kotlin) | tree-sitter (`.java`) |
 | `qa-c#` | xUnit, NUnit, MSTest | tree-sitter |
-| `qa-php` | PHPUnit, Pest (0.8.12) | none yet |
+| `qa-php` | PHPUnit, Pest (0.8.12) | tree-sitter (0.8.12) |
 | `qa-api` | HTTP API tests in any stack, Postman, Karate | tree-sitter and Ruff (Python), its `.py` files only (0.1.129) |
 | `qa-mobile` | Appium in any stack | none |
 | `qa-robot` | Robot Framework | own parser |

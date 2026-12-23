@@ -8901,6 +8901,12 @@ var require_lint = __commonJS({
         "csharp/swallowed-exception": ["swallowed_exception", "high"],
         "csharp/assert-args-reversed": ["assert_args_reversed", "medium"]
       };
+      const PHP_RULE_MAP = {
+        "php/unannotated-test-method": ["unannotated_test_method", "high"],
+        "php/no-assertion-after-action": ["no_assertion_after_action", "high"],
+        "php/swallowed-exception": ["swallowed_exception", "high"],
+        "php/assert-args-reversed": ["assert_args_reversed", "medium"]
+      };
       const OUTPUT_RULES = /* @__PURE__ */ new Set(["ruff/T201", "ruff/T203"]);
       const PY_TEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
       const PYTHON_RULE_MAP = {
@@ -8942,6 +8948,7 @@ var require_lint = __commonJS({
         detox: { core: () => typeof LensLintDetox !== "undefined" ? LensLintDetox : null, map: DETOX_RULE_MAP },
         java: { core: () => typeof LensLintJava !== "undefined" ? LensLintJava : null, map: JAVA_RULE_MAP },
         csharp: { core: () => typeof LensLintCSharp !== "undefined" ? LensLintCSharp : null, map: CSHARP_RULE_MAP },
+        php: { core: () => typeof LensLintPhp !== "undefined" ? LensLintPhp : null, map: PHP_RULE_MAP },
         python: { core: () => typeof LensLintPython !== "undefined" ? LensLintPython : null, map: PYTHON_RULE_MAP },
         robot: { core: () => typeof LensLintRobot !== "undefined" ? LensLintRobot : null, map: ROBOT_RULE_MAP }
       };
@@ -8996,6 +9003,7 @@ var require_lint = __commonJS({
         detox: { js: ["vendor-eslint-detox.js"] },
         java: { js: ["tree-sitter.js", "lint-java.js"], boot: "java" },
         csharp: { js: ["tree-sitter.js", "lint-csharp.js"], boot: "csharp" },
+        php: { js: ["tree-sitter.js", "lint-php.js"], boot: "php" },
         // Ruff before lint-python.js, whose boot() boots it too (0.1.129)
         python: { js: ["tree-sitter.js", "vendor-ruff.js", "lint-ruff.js", "lint-python.js"], boot: "python" }
       };
@@ -9003,6 +9011,7 @@ var require_lint = __commonJS({
       const BOOT_OPTS = {
         java: () => G.SL_WASM_URIS_JAVA && { locateCore: () => G.SL_WASM_URIS_JAVA.core, javaWasmUrl: G.SL_WASM_URIS_JAVA.java },
         csharp: () => G.SL_WASM_URIS_CSHARP && { locateCore: () => G.SL_WASM_URIS_CSHARP.core, csharpWasmUrl: G.SL_WASM_URIS_CSHARP.csharp },
+        php: () => G.SL_WASM_URIS_PHP && { locateCore: () => G.SL_WASM_URIS_PHP.core, phpWasmUrl: G.SL_WASM_URIS_PHP.php },
         python: () => G.SL_WASM_URIS_PYTHON && {
           locateCore: () => G.SL_WASM_URIS_PYTHON.core,
           pythonWasmUrl: G.SL_WASM_URIS_PYTHON.python,
@@ -9423,6 +9432,7 @@ var require_lint = __commonJS({
         detox: DETOX_RULE_MAP,
         java: JAVA_RULE_MAP,
         csharp: CSHARP_RULE_MAP,
+        php: PHP_RULE_MAP,
         python: PYTHON_RULE_MAP,
         robot: ROBOT_RULE_MAP
       };

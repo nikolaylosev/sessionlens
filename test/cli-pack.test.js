@@ -48,6 +48,7 @@ test("the package: the CLI, the core and every engine with its .wasm, the licenc
     "tree-sitter.wasm",
     "tree-sitter-java.wasm",
     "tree-sitter-c_sharp.wasm",
+    "tree-sitter-php.wasm",
     "tree-sitter-python.wasm",
     "ruff.wasm",
     "vendor-eslint-cypress.js",
