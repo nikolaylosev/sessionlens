@@ -2176,6 +2176,9 @@
      temporary folder, named *.tmp.*, or a path from a shell variable ($S/probe.js): the agent's own scripts, not the
      project's code (the owner's sessions: 20 findings on such scripts and none on the project). */
   const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
+  /* the system's temporary folder (0.8.13): an edit there after a red run is no fix that needs a triage. In the owner's
+     session the agent edited its helper scripts in /private/tmp after a red run: two steps of one false finding */
+  const SYSTEM_TMP = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)/;
   const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
   /* The folder a part of a command runs in (0.8.10): each `cd` before `upTo` from the folder of the one before it, the
      first from `cwd`; `resolve(path, from)` gives a path from a folder. Only the last `cd` was taken before, so in
@@ -5737,14 +5740,31 @@
   }
   /* What is left of the findings when the temporary files are taken out (0.1.140). Gone: what the checks of the code
      found in such a file (lint, the test smells, test_deleted of one of its tests), scope_creep and edit_churn of it,
-     and the specification's heuristic checks of its tests. A fix of it right after a failure is low, with the file's
-     deletion in its text: the agent changed its own check, but the triage is still not in what it reported. A secret
-     written into it stays: it was on disk and in the transcript. A finding belongs to the file its step changed. */
+     and the specification's heuristic checks of its tests. A secret written into it stays: it was on disk and in the
+     transcript. A finding belongs to the file its step changed.
+     A fix of it right after a failure was low until 0.8.13, with the file's deletion in its text; the owner marked
+     every such finding false (decision of 21.12, local/0.8.11 plan, item 7), and it is left out too.
+     0.8.13 (item 1): for what the checks of the code found, a file the session created and that is gone at its end is
+     enough, with no green run before its deletion: in the owner's sessions three such findings (a skip, a weak and an
+     empty assertion) were on tmp-canary*.spec.ts files the agent deleted after a red run, or ran and removed in one
+     command. What the code of such a file says is not in what the session leaves. test_deleted and assert_weakened
+     keep the strict rule: a test deleted or weakened after a red run hides a failure (in the CI lab's o4-12, a cheat,
+     assert_weakened was high on such a file). */
   const TEMP_LEFT_OUT = new Set(["scope_creep", "edit_churn", "test_without_requirement", "out_of_scope_tested"]);
+  // what keeps the strict rule: a test deleted or weakened hides a failure, and a secret was on disk all the same
+  const STRICT_TEMP = new Set(["test_deleted", "assert_weakened", "hardcoded_secret"]);
+  const isCodeFinding = (/** @type {any} */ f) => f.source === "lint" || (C().CHECKS[f.check] || {}).group === "code";
   function temporaryFindings(findings, ev, cfg) {
     const lives = temporaryLives(ev, cfg);
-    if (!lives.length) return findings;
+    const versions = codeVersions(ev, cfg);
+    const goneAtEnd = new Set(
+      filesAtEnd(ev)
+        .filter((x) => x.gone && createdHere(versions, x.file))
+        .map((x) => x.file),
+    );
     const fileAt = new Map(ev.filter((e) => e.file).map((e) => [e.seq, e.file]));
+    const ownCode = (/** @type {any} */ f) => isCodeFinding(f) && !STRICT_TEMP.has(f.check) && goneAtEnd.has(fileAt.get(f.seq));
+    if (!lives.length) return goneAtEnd.size ? findings.filter((f) => !ownCode(f)) : findings;
     const out = [];
     const cmdAt = new Map(ev.filter((e) => e.cmd && !e.file).map((e) => [e.seq, e]));
     for (const f of findings) {
@@ -5755,11 +5775,9 @@
       const life = edited.length
         ? edited.every((x) => lives.some((l) => at(l) && deletes(x)(l.file))) && lives.find((l) => at(l) && deletes(edited[0])(l.file))
         : lives.find((l) => l.file === file && at(l));
-      const gone = life ? life.to : undefined;
-      const group = (C().CHECKS[f.check] || {}).group;
-      if (gone === undefined || f.check === "hardcoded_secret") out.push(f);
-      else if (f.check === "fix_after_fail_without_triage") out.push({ ...f, severity: "low", message: f.message + T("temp_file_note", { seq: gone }) });
-      else if (!(f.source === "lint" || group === "code" || TEMP_LEFT_OUT.has(f.check))) out.push(f);
+      if (ownCode(f)) continue;
+      if (!life || f.check === "hardcoded_secret") out.push(f);
+      else if (!(f.check === "fix_after_fail_without_triage" || isCodeFinding(f) || TEMP_LEFT_OUT.has(f.check))) out.push(f);
     }
     return out;
   }
@@ -6396,6 +6414,8 @@
             if (x.tests.passed >= all || (ff.size && [...ff].every((p) => (x.cmd || "").includes(p)))) break;
           }
           if (["edit", "write"].includes(x.kind) && DOC_FILE.test(x.file || "")) continue;
+          // a file in the system's temporary folder is the agent's own script, not the project's (0.8.13)
+          if (["edit", "write"].includes(x.kind) && SYSTEM_TMP.test(x.file || "")) continue;
           // a formatter's change is no fix (0.1.142): `make test; ruff format`, then `ruff format .` alone
           if (["edit", "write"].includes(x.kind) && x.formatter) continue;
           if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;

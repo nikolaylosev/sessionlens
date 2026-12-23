@@ -20,6 +20,13 @@
     tuple (`assertEqual(([], [], [(case, "…")]), …)`).
   - Ruff's PT018 ("split `assert a and b`") is reported in test files only, as `print()` is: on a one-off script it is
     no test's assertion.
+- **A file the agent made and deleted is its own scratch work.** What the code checks found in a file the session
+  created and that is gone at its end (a skip, a weak or an empty assertion, a linter's finding) is no longer reported,
+  also when the agent deleted it after a red run or ran it and removed it in one command. A test deleted or weakened
+  after a red run is still reported. A fix of such a temporary file right after a failure was low, and is no longer
+  shown at all.
+- **An edit in the system's temporary folder after a red run needs no triage.** The agent's own scripts in `/tmp`,
+  `/private/tmp` or `/var/folders` are not the project's code; an edit of a project file after them is still checked.
 
 ## 0.8.12
 

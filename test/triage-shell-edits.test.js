@@ -92,7 +92,8 @@ test("a command whose edit has a step of its own is not reported twice", () => {
   assert.deepEqual(found(RED, sh(py(SPEC)), step), [`high #3 ${SPEC}`]); // Claude Code's diff, after the command
 });
 
-test("a temporary test: low, as for the Edit tool", () => {
+// a fix of a temporary test after a failure is left out, as for the Edit tool (0.8.13; low until then)
+test("a temporary test: left out, as for the Edit tool", () => {
   const TMP = "e2e/tmp-probe.spec.ts";
   const CODE = "test('probe', async ({ page }) => {\n  await expect(page).toHaveURL('/');\n});\n";
   const ev = session([
@@ -103,5 +104,22 @@ test("a temporary test: low, as for the Edit tool", () => {
     sh(`rm ${TMP}`),
   ]);
   const out = Lens.temporaryFindings ? Lens.temporaryFindings(Lens.runChecks(ev, cfg), ev, cfg) : Lens.runChecks(ev, cfg);
-  assert.deepEqual(only(out), [`low #3 ${TMP}`]);
+  assert.deepEqual(only(out), []);
+  assert.deepEqual(only(Lens.runChecks(ev, cfg)), [`high #3 ${TMP}`], "found, then left out");
+});
+
+/* 0.8.13 (local/0.8.11 plan, item 2): an edit in the system's temporary folder after a red run is the agent's own
+   script, not the project's: no triage asked for. In the owner's session the agent edited its helper scripts in
+   /private/tmp after a red run, two steps of one false finding. A project file edited after it still counts. A command's
+   edit of such a file was no fix already (SCRATCH_FILE). */
+test("an edit in /tmp, /private/tmp or /var/folders after a red run needs no triage; a project file after it does", () => {
+  for (const dir of ["/tmp", "/private/tmp", "/var/folders/xy/T"]) {
+    const tool = { kind: "edit", tool: "Edit", file: `${dir}/probe/check.js`, new_content: "console.log(1)\n" };
+    assert.deepEqual(found(RED, tool), [], dir);
+    assert.deepEqual(found(RED, sh(py(`${dir}/probe/check.py`))), [], `${dir}: a command`);
+    assert.deepEqual(found(RED, tool, { kind: "edit", tool: "Edit", file: SPEC, new_content: "x" }), [`high #3 ${SPEC}`], `${dir}: then the spec`);
+  }
+  assert.deepEqual(found(RED, { kind: "edit", tool: "Edit", file: "tmp/check.js", new_content: "x" }), ["high #2 tmp/check.js"], "a tmp folder in the project");
+  const inProject = "/Users/qa/shop/tmp/cart.spec.ts";
+  assert.deepEqual(found(RED, { kind: "edit", tool: "Edit", file: inProject, new_content: "x" }), [`high #2 ${inProject}`], "a project under /…/tmp/");
 });

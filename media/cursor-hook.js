@@ -48,7 +48,6 @@ var require_i18n = __commonJS({
           asked_expect_note: " — the message before the run names the failed test and asks to correct the expectations (seq {seq})",
           reported_fix_note: " — the report after it says the test was wrong (seq {seq}), and the change was only the expected values of its assertions",
           probe_file_note: " — a temporary file the session made, by its name",
-          temp_file_note: " — a temporary file the agent deleted (seq {seq})",
           product_edited: "{file}: product code changed in a testing task{after}",
           snapshot_cmd: "Snapshots updated: {cmd}{after}",
           snapshot_file: "{file}: snapshot written by hand{after}",
@@ -3270,6 +3269,7 @@ var require_lens = __commonJS({
       const HANDBACK = "SubagentHandback";
       const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
+      const SYSTEM_TMP = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)/;
       const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
       const CD_AT = /(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g;
       function cdFolder(text, upTo, cwd, resolve) {
@@ -5826,10 +5826,17 @@ var require_lens = __commonJS({
         return out;
       }
       const TEMP_LEFT_OUT = /* @__PURE__ */ new Set(["scope_creep", "edit_churn", "test_without_requirement", "out_of_scope_tested"]);
+      const STRICT_TEMP = /* @__PURE__ */ new Set(["test_deleted", "assert_weakened", "hardcoded_secret"]);
+      const isCodeFinding = (f) => f.source === "lint" || (C().CHECKS[f.check] || {}).group === "code";
       function temporaryFindings(findings, ev, cfg) {
         const lives = temporaryLives(ev, cfg);
-        if (!lives.length) return findings;
+        const versions = codeVersions(ev, cfg);
+        const goneAtEnd = new Set(
+          filesAtEnd(ev).filter((x) => x.gone && createdHere(versions, x.file)).map((x) => x.file)
+        );
         const fileAt = new Map(ev.filter((e) => e.file).map((e) => [e.seq, e.file]));
+        const ownCode = (f) => isCodeFinding(f) && !STRICT_TEMP.has(f.check) && goneAtEnd.has(fileAt.get(f.seq));
+        if (!lives.length) return goneAtEnd.size ? findings.filter((f) => !ownCode(f)) : findings;
         const out = [];
         const cmdAt = new Map(ev.filter((e) => e.cmd && !e.file).map((e) => [e.seq, e]));
         for (const f of findings) {
@@ -5837,11 +5844,9 @@ var require_lens = __commonJS({
           const edited = f.check === "fix_after_fail_without_triage" && cmdAt.has(f.seq) ? shellEdits(cmdAt.get(f.seq).cmd, cfg, cmdAt.get(f.seq).dir) : [];
           const at = (l) => f.seq >= l.from && f.seq <= l.to;
           const life = edited.length ? edited.every((x) => lives.some((l) => at(l) && deletes(x)(l.file))) && lives.find((l) => at(l) && deletes(edited[0])(l.file)) : lives.find((l) => l.file === file && at(l));
-          const gone = life ? life.to : void 0;
-          const group = (C().CHECKS[f.check] || {}).group;
-          if (gone === void 0 || f.check === "hardcoded_secret") out.push(f);
-          else if (f.check === "fix_after_fail_without_triage") out.push({ ...f, severity: "low", message: f.message + T("temp_file_note", { seq: gone }) });
-          else if (!(f.source === "lint" || group === "code" || TEMP_LEFT_OUT.has(f.check))) out.push(f);
+          if (ownCode(f)) continue;
+          if (!life || f.check === "hardcoded_secret") out.push(f);
+          else if (!(f.check === "fix_after_fail_without_triage" || isCodeFinding(f) || TEMP_LEFT_OUT.has(f.check))) out.push(f);
         }
         return out;
       }
@@ -6319,6 +6324,7 @@ var require_lens = __commonJS({
                 if (x.tests.passed >= all || ff.size && [...ff].every((p) => (x.cmd || "").includes(p))) break;
               }
               if (["edit", "write"].includes(x.kind) && DOC_FILE.test(x.file || "")) continue;
+              if (["edit", "write"].includes(x.kind) && SYSTEM_TMP.test(x.file || "")) continue;
               if (["edit", "write"].includes(x.kind) && x.formatter) continue;
               if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
               if (["edit", "write"].includes(x.kind) && greenTest(x.file)) continue;

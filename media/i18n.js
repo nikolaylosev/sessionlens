@@ -45,7 +45,6 @@
       asked_expect_note: " — the message before the run names the failed test and asks to correct the expectations (seq {seq})",
       reported_fix_note: " — the report after it says the test was wrong (seq {seq}), and the change was only the expected values of its assertions",
       probe_file_note: " — a temporary file the session made, by its name",
-      temp_file_note: " — a temporary file the agent deleted (seq {seq})",
       product_edited: "{file}: product code changed in a testing task{after}",
       snapshot_cmd: "Snapshots updated: {cmd}{after}",
       snapshot_file: "{file}: snapshot written by hand{after}",
