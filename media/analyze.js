@@ -68,7 +68,8 @@
     // phase 8: calibration per check and source, after the merge (a superseded regex finding is gone before it) and
     // before the Rules tab's overrides
     // a test file the agent made, ran green and deleted is its own check, not what the session leaves (0.1.140)
-    const kept = lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], own.events, cfg);
+    // a skip with a condition and a reason is medium, the linter's finding on it too (0.8.13)
+    const kept = lens.lowerReasonedSkips(lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], own.events, cfg), s.events);
     const cal = lens.calibrate(kept, opts.calibStats, overrides);
     s.findings = lens.sortFindings(R().apply(cal.findings, overrides));
     s.coverage = sc.coverage;

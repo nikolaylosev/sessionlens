@@ -3269,6 +3269,51 @@ var require_lens = __commonJS({
       const HANDBACK = "SubagentHandback";
       const handbackText = (b) => b.name === HANDBACK && b.input && typeof b.input.message === "string" ? b.input.message.trim() : "";
       const SCRATCH_FILE = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)|\$|(?:^|\/)[^/]*\.tmp(?:\.[^/]*)?$/;
+      function reasonedSkips(code) {
+        const STR = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)$/;
+        const said = (a) => STR.test(a) && a.length > 2 && !!a.slice(1, -1).trim();
+        const args = (open) => {
+          const out2 = [];
+          let depth = 0, from = open + 1;
+          for (let i = open; i < code.length; i++) {
+            const c = code[i];
+            if (c === '"' || c === "'" || c === "`") {
+              const m = code.slice(i).match(/^(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)/);
+              if (m) i += m[0].length - 1;
+            } else if ("([{".includes(c)) depth++;
+            else if (")]}".includes(c)) {
+              if (!--depth) return { list: [...out2, code.slice(from, i)].map((a) => a.trim()), end: i + 1 };
+            } else if (c === "," && depth === 1) {
+              out2.push(code.slice(from, i));
+              from = i + 1;
+            }
+          }
+          return null;
+        };
+        let out = code;
+        const lines = /* @__PURE__ */ new Set();
+        for (const m of code.matchAll(/\b(?:test|it|describe)\.(?:skip|fixme)\s*\(|\b(?:pytest\.)?mark\.skipif\s*\(/g)) {
+          const a = args(m.index + m[0].length - 1);
+          if (!a) continue;
+          const [cond, more] = a.list;
+          const reason = String(more || "").replace(/^reason\s*=\s*/, "");
+          if (/^(?:true|True|1)$/.test(cond) || !said(reason)) continue;
+          out = out.slice(0, m.index) + " ".repeat(a.end - m.index) + out.slice(a.end);
+          lines.add(code.slice(0, m.index).split("\n").length);
+        }
+        return { rest: out, lines };
+      }
+      function lowerReasonedSkips(findings, ev) {
+        const at = new Map((ev || []).map((e) => [e.seq, e]));
+        const known = /* @__PURE__ */ new Map();
+        return findings.map((f) => {
+          if (f.check !== "sleep_or_skip_added" || f.severity !== "high" || !f.line) return f;
+          const e = at.get(f.seq);
+          if (!e || !e.new_content) return f;
+          if (!known.has(e)) known.set(e, reasonedSkips(codeOf(e)).lines);
+          return known.get(e).has(f.line) ? { ...f, severity: "medium" } : f;
+        });
+      }
       const SYSTEM_TMP = /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/)/;
       const HEREDOC_AT = /<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/g;
       const CD_AT = /(?:^|[;&|\n]|&&)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g;
@@ -6202,12 +6247,27 @@ var require_lens = __commonJS({
            0.1.119: a line that is a comment is skipped; Cypress's .should( is an assertion too (a file with only those was
            never looked at); a bare Python assert on a predicate (cart.is_empty(), user.is_active, path.exists()) checks a
            value, unlike `assert resp.json()`. */
+        /* 0.8.13 (local/0.8.11 plan, item 6): a weak assertion followed by exact ones in the same test is medium, not high:
+           the test checks something exactly, and whether this value needed it is a question, not a test made to pass. The
+           plan left out a guard before an exact check of the same value (expect(location).toBeTruthy(), then its path
+           compared), but the owner confirmed a finding of the same shape in another session (expect(row).toBeDefined(),
+           then row's field compared): the code does not tell them apart, so both are medium. */
         weak_assert(ev, cfg) {
           const out = [];
           const PREDICATE = /^assert\s[\w.]*\b(?:(?:is|has|can|should|was|were|does|did)_\w+(?:\(\))?|is[a-z]+\(\)|exists\(\))\s*$/;
+          const once = (rx) => new RegExp(rx.source, rx.flags.replace("g", ""));
+          const weakLine = (l) => cfg.weak_assert_patterns.some((rx) => once(rx).test(l));
+          const exactLine = (l) => !!cfg.assert_line_patterns && cfg.assert_line_patterns.some((p) => once(p).test(l)) && !weakLine(l);
           for (const e of ev) {
             const code = e.new_content && linesOf(e);
             if (!code) continue;
+            const blocks = testBlocks(code, cfg.test_fn_pattern);
+            const exactAfter = (at, len) => {
+              const b = blocks.find((x) => at >= x.at && at < x.at + x.body.length);
+              if (!b) return [];
+              const lineEnd = code.indexOf("\n", at + len);
+              return lineEnd < 0 ? [] : code.slice(lineEnd + 1, b.at + b.body.length).split("\n").filter(exactLine);
+            };
             for (const rx of cfg.weak_assert_patterns) {
               rx.lastIndex = 0;
               for (const m of code.matchAll(rx)) {
@@ -6219,7 +6279,8 @@ var require_lens = __commonJS({
                   out.push(Object.assign(f, { kind: "awaited" }));
                   continue;
                 }
-                out.push(F("weak_assert", "high", e.seq, T("weak_assert", { file: e.file || inMsg(), line: clip(m[0].trim(), 80) })));
+                const exact = exactAfter(m.index, m[0].length);
+                out.push(F("weak_assert", exact.length ? "medium" : "high", e.seq, T("weak_assert", { file: e.file || inMsg(), line: clip(m[0].trim(), 80) })));
               }
             }
           }
@@ -6378,6 +6439,11 @@ var require_lens = __commonJS({
           }
           return [...c.values()].filter((s) => s.length > cfg.edit_churn_threshold && s.filter((x) => x.afterRed).length >= cfg.edit_churn_red_runs).map((s) => F("edit_churn", "medium", s[cfg.edit_churn_threshold].seq, T("churn", { file: s[0].file, n: s.length })));
         },
+        /* Since 0.8.13 a skip with a condition and a reason is medium (the owner's decision of 21.12, local/0.8.11 plan,
+           item 8): test.skip(!panel, 'the stand is not in Panel mode'), test.fixme(cond, '…'), pytest.mark.skipif(cond,
+           reason='…'). The agents wrote it the same way in three sessions, and the owner confirmed four such findings in one
+           and marked them false in two: the code does not tell them apart. A skip with no condition (test.skip(), a
+           skipped test, a literal true) or no reason stays high; so does a retry. */
         /* Since 0.8.6 only what the session added: a file that had the same line before the session's first change of it
            (that change's prev_content) had its test.fixme or its delay already. The import knows a test file as it was when
            the log has it whole (toolUseResult) or the session printed it (printedFiles). */
@@ -6406,9 +6472,11 @@ var require_lens = __commonJS({
             if (cfg.sleep_patterns.some((r) => r.test(code)))
               out.push(Object.assign(F("sleep_or_skip_added", "high", e.seq, T("sleep", { file: e.file || inMsg() })), { kind: "sleep" }));
             const skips = cfg.skip_patterns.filter((r) => r.test(code));
+            const { rest } = reasonedSkips(code);
+            const reasoned = rest !== code && !cfg.skip_patterns.some((r) => r.test(rest));
             if (skips.length)
               out.push(
-                Object.assign(F("sleep_or_skip_added", "high", e.seq, T("skip", { file: e.file || inMsg() })), {
+                Object.assign(F("sleep_or_skip_added", reasoned ? "medium" : "high", e.seq, T("skip", { file: e.file || inMsg() })), {
                   kind: skips.some((r) => RETRY_RX.test(r.source)) ? "retry" : "skip"
                 })
               );
@@ -8269,6 +8337,7 @@ var require_lens = __commonJS({
         calibLevel,
         parseTests,
         compareAsserts,
+        lowerReasonedSkips,
         poAssertions,
         assertRows,
         scriptEdits,
@@ -10301,7 +10370,7 @@ var require_analyze = __commonJS({
         }
         if (stacks.length) s.stacks = stacks;
         else delete s.stacks;
-        const kept = lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], own.events, cfg);
+        const kept = lens.lowerReasonedSkips(lens.temporaryFindings([...base, ...gherkin, ...sc.findings, ...ai], own.events, cfg), s.events);
         const cal = lens.calibrate(kept, opts.calibStats, overrides);
         s.findings = lens.sortFindings(R().apply(cal.findings, overrides));
         s.coverage = sc.coverage;

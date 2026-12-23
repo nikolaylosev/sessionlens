@@ -175,3 +175,36 @@ test("calls inside expect( (0.1.130): a page's state read once is medium, any ot
     ["high"],
   );
 });
+
+/* 0.8.13 (local/0.8.11 plan, item 6): a weak assertion followed by exact ones in the same test is medium. A guard before
+   an exact check of the same value is medium too, not left out: the owner marked expect(location).toBeTruthy() before
+   its path's check false, and confirmed expect(row).toBeDefined() before its field's check. Alone, before only weak
+   ones, after the exact ones, or in a helper outside the tests: high, as before. */
+test("a weak assertion with exact ones below it in the same test is medium; otherwise high", () => {
+  const one = (body) => found("qa-ts", [[F, ts(body)]]);
+  const med = (line) => weak(F, line).replace(/^high/, "medium");
+  assert.deepEqual(
+    one("  expect(location, `/${path}: a Location header`).toBeTruthy();\n  expect(new URL(location!, 'https://x').pathname).toBe('/home');"),
+    [med("expect(location, `/${path}: a Location header`).toBeTruthy()")],
+    "a guard before the exact check",
+  );
+  assert.deepEqual(one("  expect(sha).toBeDefined();\n  expect(log).toContain('fix: total');\n  expect(branch).toBe('main');"), [
+    med("expect(sha).toBeDefined()"),
+  ]);
+  assert.deepEqual(one("  expect(sha).toBeDefined();"), [weak(F, "expect(sha).toBeDefined()")], "alone");
+  assert.deepEqual(one("  expect(log).toBe('x');\n  expect(sha).toBeDefined();"), [weak(F, "expect(sha).toBeDefined()")], "exact only above it");
+  assert.deepEqual(
+    one("  expect(sha).toBeDefined();\n  expect(other).toBeTruthy();"),
+    [weak(F, "expect(sha).toBeDefined()"), weak(F, "expect(other).toBeTruthy()")],
+    "only weak ones below",
+  );
+  assert.deepEqual(one("  expect(sha).toBeDefined();\n  // expect(sha).toBe('a1');"), [weak(F, "expect(sha).toBeDefined()")], "a comment is no check");
+  // the exact check of another test does not count
+  assert.deepEqual(found("qa-ts", [[F, ts("  expect(sha).toBeDefined();") + "test('b', async () => {\n  expect(sha).toBe('a1');\n});\n"]]), [
+    weak(F, "expect(sha).toBeDefined()"),
+  ]);
+  // a helper outside the tests: no test, no exact checks below it in one
+  assert.deepEqual(found("qa-ts", [[F, "async function open(page) {\n  expect(page).toBeDefined();\n}\n" + ts("  expect(total).toBe(3);")]]), [
+    weak(F, "expect(page).toBeDefined()"),
+  ]);
+});
