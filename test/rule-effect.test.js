@@ -29,7 +29,7 @@ function session(id, { profile = "qa-ts", created, ts = "", sleeps = 0, confirm 
   return { id, name: id, task: "", profile, created, events, findings, verdicts, spec: "" };
 }
 // the effect block of the moved rule: its note and the rows of its chart ([label, bar width or null, value])
-async function effectView(sessions, act) {
+async function effectView(sessions, act, moved = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-eff-"));
   const st = createStore({ dir: path.join(dir, "sessions") });
   await st.open();
@@ -39,7 +39,7 @@ async function effectView(sessions, act) {
     globalState: {
       storageVersion: 2,
       settings: { profile: "qa-ts", lint: false, rulesTarget: "claude", modelPool: [], defaultModelId: null },
-      rulesApplied: { sleep_or_skip_added: MOVED },
+      rulesApplied: { sleep_or_skip_added: MOVED, ...moved },
     },
   });
   const p = await openPage(h);
@@ -54,7 +54,9 @@ async function effectView(sessions, act) {
     await p.idle();
   }
   const eff = p.document.querySelector('.rule[data-k="sleep_or_skip_added"] .effect');
-  const note = eff && eff.querySelector(".eff-note");
+  const note = eff && eff.querySelector(".eff-note:not(.eff-group)");
+  const group = eff && eff.querySelector(".eff-group");
+  const afterBar = eff && eff.querySelectorAll(".eff-row")[1] && eff.querySelectorAll(".eff-row")[1].querySelector(".eff-bar");
   const rows = eff
     ? [...eff.querySelectorAll(".eff-row")].map((r) => {
         const bar = r.querySelector(".eff-bar");
@@ -65,7 +67,7 @@ async function effectView(sessions, act) {
   const precEmpty = !!p.document.querySelector("#precision .prec-empty");
   assert.deepEqual(p.errors, []);
   p.close();
-  return { note: note && note.textContent, rows, day: day && day.value, precEmpty };
+  return { note: note && note.textContent, group: group && group.textContent, after: afterBar && afterBar.className, rows, day: day && day.value, precEmpty };
 }
 const effectText = async (sessions) => (await effectView(sessions)).note;
 
@@ -89,7 +91,11 @@ test("effect: a session counts by when it ran; the demo and a profile without th
     // the demo is made up, whatever it contains
     Object.assign(session(LensDemo.ID, { created: "2026-09-23T00:00:00.000Z", ts: "2026-09-23T08:00:00.000Z", sleeps: 3 }), { name: LensDemo.NAME }),
   ]);
-  assert.equal(text, "effect: before 1.00 per session (2 sessions) → after 0.00 (1) — −100% · little data", "with a session after, no hint about the date");
+  assert.equal(
+    text,
+    "effect: before 1.00 per session (2 sessions) → after 0.00 (1) — −100% · confounded: 1 session after the move, 5 are needed to tell",
+    "with a session after, no hint about the date",
+  );
 });
 
 test("no session after the move yet: the chart is there, its after row empty (0.1.121; only the note before)", async () => {
@@ -121,7 +127,7 @@ test("the day the rule was moved can be set by hand: the sessions that ran from 
     inp.dispatchEvent(new p.window.Event("change", { bubbles: true }));
   };
   const v = await effectView(sessions, setDay("2026-09-10"));
-  assert.equal(v.note, "effect: before 2.00 per session (1 session) → after 0.00 (1) — −100% · little data");
+  assert.equal(v.note, "effect: before 2.00 per session (1 session) → after 0.00 (1) — −100% · confounded: 1 session after the move, 5 are needed to tell");
   assert.deepEqual(
     v.rows.map((r) => r[0] + " " + r[2]),
     ["before 2.00", "after 0.00"],
@@ -143,4 +149,55 @@ test("a confirmed finding's message in the summary is cut at a word, with … (0
   s.findings[0].message = "Code written without a plan";
   s.verdicts = { [Lens.fkey(s.findings[0])]: { v: "ok", note: "", at: "2026-09-20T00:00:00.000Z" } };
   assert.equal(Lens.sessionSummary(s).confirmed[0].message, "Code written without a plan", "a short one stays as it is");
+});
+
+/* 0.8.17, confounded (owner, 24.12): all 11 of the owner's moved rules were marked on one day. A change after the move
+   is not one rule's when others were moved within 7 days of it, or when fewer than 5 sessions ran after it. */
+const ran = (id, day, sleeps) => session(id, { created: `2026-10-0${1}T00:00:00.000Z`, ts: `2026-${day}T08:00:00.000Z`, sleeps, confirm: sleeps > 0 });
+const fiveAfter = ["09-20", "09-21", "09-22", "09-23", "09-24"].map((d, i) => ran("after" + i, d, 0));
+
+test("5 sessions after the move and no other rule moved near it: the effect in its colour, no mark", async () => {
+  const v = await effectView([ran("b1", "09-01", 2), ran("b2", "09-02", 0), ...fiveAfter], null, {
+    focused_test: "2026-09-23T12:00:00.000Z",
+    debug_leftover: "2026-08-01T00:00:00.000Z",
+  });
+  assert.equal(
+    v.note,
+    "effect: before 1.00 per session (2 sessions) → after 0.00 (5) — −100%",
+    "a rule moved 8 days after, or six weeks before, is no other rule of its group",
+  );
+  assert.equal(v.after, "eff-bar good");
+  assert.equal(v.group, null);
+});
+
+test("other rules moved within 7 days: confounded, no colour, and their effect together from the first move to the last", async () => {
+  const sessions = [
+    ran("b1", "09-01", 2),
+    ran("b2", "09-02", 0),
+    // between the first move (Sep 12) and this one (Sep 15): before this rule, in no row of the group's
+    ran("mid", "09-13", 4),
+    ...fiveAfter,
+  ];
+  const v = await effectView(sessions, null, {
+    focused_test: "2026-09-12T09:00:00.000Z",
+    debug_leftover: "2026-09-21T12:00:00.000Z",
+    weak_assert: "2026-09-29T00:00:00.000Z", // 14 days after: not of the group
+  });
+  assert.equal(
+    v.note,
+    "effect: before 2.00 per session (3 sessions) → after 0.00 (5) — −100% · confounded: 2 other rules were moved within 7 days of it (debug_leftover, focused_test), so the change is theirs together",
+  );
+  assert.equal(v.after, "eff-bar", "no colour that says the rule helped");
+  // from Sep 12 09:00 to Sep 21 12:00: b1, b2 before; mid and the run of Sep 21 08:00 between; the three after it
+  assert.equal(v.group, "together, the 3 rules moved then: before 1.00 per session (2) → after 0.00 (3) — −100%");
+});
+
+test("too few sessions after, and a group: both reasons; a long group is cut to three names", async () => {
+  const moved = Object.fromEntries(["a_rule", "b_rule", "c_rule", "d_rule"].map((k) => [k, "2026-09-16T00:00:00.000Z"]));
+  const v = await effectView([ran("b1", "09-01", 2), ran("a1", "09-20", 0)], null, moved);
+  assert.equal(
+    v.note,
+    "effect: before 2.00 per session (1 session) → after 0.00 (1) — −100% · confounded: 1 session after the move, 5 are needed to tell · confounded: 4 other rules were moved within 7 days of it (a_rule, b_rule, c_rule, …), so the change is theirs together",
+  );
+  assert.equal(v.after, "eff-bar");
 });

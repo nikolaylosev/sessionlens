@@ -423,7 +423,10 @@ var require_i18n = __commonJS({
           pick_failed: "Could not open the transcript: {e}. If SessionLens was updated a moment ago, reload the window (Command Palette → Developer: Reload Window) and try again.",
           eff_no_after: "effect: before {b} per session ({n}); no sessions after yet",
           eff: "effect: before {b} per session ({nb} {nb|session|sessions}) → after {a} ({na}){d}{few}",
-          eff_few: " · little data",
+          // 0.8.17: a change after the move that is not this rule's alone
+          eff_conf_few: " · confounded: {n} {n|session|sessions} after the move, {need} are needed to tell",
+          eff_conf_group: " · confounded: {n} other {n|rule was|rules were} moved within {days} days of it ({list}), so the change is theirs together",
+          eff_group: "together, the {n} {n|rule|rules} moved then: before {b} per session ({nb}) → after {a} ({na}){d}",
           eff_late: " · {n} {n|session|sessions} imported after the move ran before it: if the rule was already there, change the date",
           eff_before: "before",
           eff_after: "after",

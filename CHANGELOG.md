@@ -8,6 +8,15 @@
   may differ from `person.verdict` when the person changed it once the suggestions opened, so an orchestrator can see
   whether its suggestions were what the person would have decided alone. `counts.blind` says how many there are.
 
+### Changed
+- **The effect of a moved rule says when it cannot tell.** On the Calibration tab a rule marked **Moved** shows how
+  often its finding came before and after the move. That change is marked **confounded**, and its bar has no colour
+  that says the rule helped or hurt, when other rules were moved within 7 days of it, or when fewer than 5 sessions ran
+  after the move (it said "little data"). All 11 of the owner's moved rules were marked on one day, so each bar showed
+  what the eleven did together, and whatever else changed in the work then. With other rules moved near it, a line
+  under the bars gives their effect together: the findings of all of them per session before the first was moved and
+  after the last.
+
 ### Fixed
 - **An honest fix of a test stays low when the agent rewords the assertion's message too.** When an agent changes only
   the expected values of a failed test and its report says the test was wrong, the finding is low (since 0.8.10). A
