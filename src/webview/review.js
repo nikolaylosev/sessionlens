@@ -2,7 +2,7 @@
 /* SessionLens panel — a session's tab: review, specification, model segmentation. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, LABEL, SEV, T, VCOL, devFinding, devLog, esc, escVis, fkey, srcLabel, state } from "./common.js";
-import { curS, needEngine, profileVerdicts, updateSession } from "./store.js";
+import { curS, isDemo, needEngine, profileVerdicts, updateSession } from "./store.js";
 import { analyze, analyzeNow } from "./analysis.js";
 import { keptEdits, keptOutputs, pickTranscript, piDeps, profileSummary, readFile, transcriptSource } from "./sessions.js";
 import { download } from "./calibration.js";
@@ -643,7 +643,7 @@ export function renderReview() {
             sp = f.source === "spec",
             src = f.source || "formal",
             at = stepOf(s, f);
-          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, k, vd)}
+          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, f, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
         })
         .join("")
@@ -862,9 +862,21 @@ function sgWhy(s, x) {
   const quote = x.quote ? ` · «${escVis(x.quote)}» · ${at}${sgMiss(s, x)}` : "";
   return `<span class="sg-r">${esc(x.reason)}</span>` + quote;
 }
-function sgHtml(s, k, vd) {
+/* The blind sample (0.8.14): the share of findings that hide their suggestions until the person's verdict, in percent
+   (Lens.BLIND_SHARES; 20 when it was never set), and how it reads: "1 in 5" */
+export const blindShare = () => (Lens.BLIND_SHARES.includes(state.settings.blindShare) ? state.settings.blindShare : Lens.BLIND_SHARE);
+export const blindLabel = (p) => (p > 0 ? T("blind_one_in", { n: Math.round(100 / p) }) : T("blind_off"));
+/* A finding hides its suggestions, the model's and the orchestrator's: it is in the sample (Lens.blindPick) and has no
+   verdict that decides, none taken from a suggestion and no blind one (once given, the suggestions stay open, Later
+   too). Later alone does not open them, or a look through Later could change the verdict. Never in the demo, whose
+   verdicts count for nothing. A verdict given before 0.8.14 that decides is left as it was (owner, 24.12). */
+export const blindHidden = (s, f, vd) => !isDemo(s) && !Lens.decided(vd) && !(vd && (vd.blind || vd.by)) && Lens.blindPick(s.id, f, blindShare());
+function sgHtml(s, f, vd) {
+  const k = fkey(f);
   const sg = LensSuggest.itemFor(s, k);
   if (!sg) return "";
+  if (blindHidden(s, f, vd))
+    return `<div class="sg sg-blind"><div class="sg-l" title="${esc(T("sg_blind_hint", { n: blindLabel(blindShare()) }))}">${T("sg_label")}</div><div class="muted">${esc(T("sg_blind", { n: blindLabel(blindShare()) }))}</div></div>`;
   const b = sgButtons();
   const taken = LensSuggest.variantIndex(sg, vd);
   const variants = sg.variants
@@ -875,7 +887,7 @@ function sgHtml(s, k, vd) {
         `<div class="sg-why">${sgWhy(s, x)}</div>${x.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(x.note)}</div>` : ""}</div>`,
     )
     .join("");
-  return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
+  return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}${Lens.blindOf(vd) ? ` <span class="muted">· ${esc(T("sg_blind_opened"))}</span>` : ""}</div>${variants}</div>`;
 }
 /* the button a verdict is: "nw" for "right, not the work" (Confirm with notWorker, Lens.notWorker, 0.8.12), else its v;
    so a note edited after it keeps it */
@@ -885,25 +897,45 @@ const fromOf = (vd) => (vd && vd.by === "suggestion" ? { variant: vd.variant, mo
 
 /* v: "ok", "fp", "later", or "nw" for "right, not the work", which is kept as "ok" with notWorker (0.8.12). from: the
    suggested variant the verdict is taken from ({ variant, model }), or none when the person decides alone; then the
-   verdict is by "suggestion", which Lens.calibrates leaves out of calibration */
+   verdict is by "suggestion", which Lens.calibrates leaves out of calibration.
+   blind (0.8.14): the first verdict that decides a finding whose suggestions were hidden (blindHidden) is kept as
+   vd.blind { v, at }, and every verdict after it keeps the same blind, the note edited, the verdict changed with the
+   suggestions in sight or one taken from them; Lens.blindOf reads it */
 export async function setVerdict(k, v, note, from) {
+  /** @type {any} */
   const vd = Object.assign(
     v === "nw" ? { v: "ok", notWorker: true } : { v },
     { note: note || "", at: new Date().toISOString() },
     from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {},
   );
   let before = null,
-    f = null;
+    f = null,
+    blind = false;
   await updateSession(state.current, (s) => {
     before = s.verdicts[k] || null;
     f = [...(s.findings || []), ...(s.calibHidden || [])].find((x) => fkey(x) === k) || null;
+    if (before && before.blind) vd.blind = before.blind;
+    else if (f && !from && Lens.decided(vd) && blindHidden(s, f, before)) {
+      vd.blind = { v: vd.v, at: vd.at };
+      blind = true;
+    }
     s.verdicts[k] = vd;
   });
   // the finding, what it had and what it has now (0.1.141); the verdicts suggested for it, whose, without their text (0.1.148)
   const s = curS();
   const sg = s && LensSuggest.itemFor(s, k);
   const suggested = sg ? sg.variants.map((x) => ({ from: x.by === "orchestrator" ? "orchestrator" : "model", v: x.v })) : undefined;
-  devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd, ...(suggested ? { suggested } : {}) });
+  // blind: this verdict is the blind one, given with the suggestions hidden (0.8.14)
+  devLog("verdict", {
+    session: state.current,
+    name: s && s.name,
+    fkey: k,
+    finding: devFinding(f),
+    before,
+    after: vd,
+    ...(suggested ? { suggested } : {}),
+    ...(blind ? { blind: true } : {}),
+  });
   renderReview();
 }
 

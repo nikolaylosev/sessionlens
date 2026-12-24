@@ -635,7 +635,7 @@
     $("#calib-rules-d").open = state.settings.calibRulesOpen !== false;
     $("#c-rules-title").textContent = T("c_rules", { f: rulesTargetLabel() });
     $("#rules-target").value = state.settings.rulesTarget || "claude";
-    const stats = calibStatsBySource();
+    const stats = calibStatsBySource(), blind = blindStatsBySource();
     const precEmpty = !Object.keys(stats).length;
     scopeNote($("#precision"), "scope_shared");
     scopeNote($("#rules"), "scope_rules");
@@ -652,8 +652,14 @@
         status = T("st_by_hand");
         why = T("st_by_hand_hint", { p: Math.round(p * 100) });
       }
-      return `<tr><td>${esc(k)}</td><td>${esc(srcLabel(src))}</td><td>${esc(st.total)}</td><td>${esc(st.ok)}</td><td>${esc(st.fp)}</td><td style="color:${p == null ? "var(--muted)" : p < 0.5 ? "var(--red)" : p < 0.8 ? "var(--amber)" : "var(--green)"}">${p == null ? "—" : Math.round(p * 100) + "%"}</td><td class="muted"${why ? ` title="${esc(why)}"` : ""}>${esc(status)}</td></tr>`;
+      return `<tr><td>${esc(k)}</td><td>${esc(srcLabel(src))}</td><td>${esc(st.total)}</td><td>${esc(st.ok)}</td><td>${esc(st.fp)}</td><td style="color:${p == null ? "var(--muted)" : p < 0.5 ? "var(--red)" : p < 0.8 ? "var(--amber)" : "var(--green)"}">${p == null ? "—" : Math.round(p * 100) + "%"}</td>${blindCell((blind[k] || {})[src])}<td class="muted"${why ? ` title="${esc(why)}"` : ""}>${esc(status)}</td></tr>`;
     }).join("") + (precEmpty ? `<tr><td colspan="${T("prec_hdr").length}" class="muted prec-empty">${esc(T("prec_empty"))}</td></tr>` : "");
+    for (const o of Array.from(
+      /** @type {HTMLSelectElement} */
+      $("#blind-share").options
+    )) o.textContent = blindLabel(Number(o.value));
+    $("#blind-share").value = String(blindShare());
+    $("#blind-sum").textContent = blindSum(blind);
     const min = +$("#min-count").value || 1, by = {};
     for (const c of confirmed) (by[c.f.check] = by[c.f.check] || []).push(c);
     const rules = Object.entries(by).filter(([k, l]) => l.length >= min && !state.rulesDismissed[k]).sort((a, b) => b[1].length - a[1].length);
@@ -724,6 +730,25 @@
         renderCalib();
       })
     );
+  }
+  var pct = (a, n) => Math.round(100 * a / n) + "%";
+  function blindCell(b) {
+    const n = b ? b.ok + b.fp : 0;
+    if (!n) return `<td class="muted">—</td>`;
+    const tip = T("prec_blind_tip", { ok: b.ok, fp: b.fp }) + (b.sg ? " " + T("prec_blind_sg", { first: b.first, any: b.any, n: b.sg }) : "");
+    return `<td title="${esc(tip)}">${esc(n)} · ${esc(pct(b.ok, n))}</td>`;
+  }
+  function blindSum(blind) {
+    const x = { n: 0, sg: 0, first: 0, any: 0 };
+    for (const per of Object.values(blind))
+      for (const b of Object.values(per)) {
+        x.n += b.ok + b.fp;
+        x.sg += b.sg;
+        x.first += b.first;
+        x.any += b.any;
+      }
+    if (!x.n) return T("blind_sum_none");
+    return T("blind_sum", { n: x.n }) + (x.sg ? " " + T("blind_sum_sg", { first: x.first, any: x.any, n: x.sg, p: pct(x.first, x.sg) }) : "");
   }
   var starterProfile = () => Lens.PROFILES.includes(state.settings.starterProfile) ? state.settings.starterProfile : Lens.PROFILES.includes(state.settings.profile) ? state.settings.profile : "qa-ts";
   var starterPicked = (id) => {
@@ -1094,6 +1119,8 @@ ${en.raw}`).join("\n\n\n");
               at: vd.at,
               // taken from a model's suggestion (exp/verdict-suggest): the CLI's --verdicts does not calibrate with it either
               ...vd.by ? { by: vd.by } : {},
+              // the blind verdict (0.8.14), which calibrates in its place: the panel and the CLI's --verdicts read it
+              ...Lens.blindOf(vd) ? { blind: Lens.blindOf(vd), blindAt: vd.blind.at } : {},
               ...hidden.has(f) ? { hidden: true } : {}
             });
         }
@@ -1137,7 +1164,8 @@ ${en.raw}`).join("\n\n\n");
             imported: true,
             ...r.notWorker === true ? { notWorker: true } : {},
             // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
-            ...r.by === "suggestion" ? { by: "suggestion" } : {}
+            ...r.by === "suggestion" ? { by: "suggestion" } : {},
+            ...r.blind === "ok" || r.blind === "fp" ? { blind: { v: r.blind, at: r.blindAt || r.at || "" } } : {}
           };
           (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
           merged++;
@@ -1150,7 +1178,8 @@ ${en.raw}`).join("\n\n\n");
           session: r.session,
           source: r.source || "external",
           verdict: v,
-          ...r.by === "suggestion" ? { by: "suggestion" } : {}
+          ...r.by === "suggestion" ? { by: "suggestion" } : {},
+          ...r.blind === "ok" || r.blind === "fp" ? { blind: r.blind } : {}
         };
         if (known.has(extKey(row))) {
           dup++;
@@ -2421,9 +2450,9 @@ ${en.raw}`).join("\n\n\n");
     return String(Math.round(v));
   }
   function usageTip(u) {
-    const pct = u.input ? Math.round(100 * (u.cached || 0) / u.input) : 0;
+    const pct2 = u.input ? Math.round(100 * (u.cached || 0) / u.input) : 0;
     return [
-      T("m_tokens_in", { n: (u.input || 0).toLocaleString("en-US"), p: pct }),
+      T("m_tokens_in", { n: (u.input || 0).toLocaleString("en-US"), p: pct2 }),
       u.cacheWrite ? T("m_tokens_write", { n: u.cacheWrite.toLocaleString("en-US") }) : "",
       T("m_tokens_out", { n: (u.output || 0).toLocaleString("en-US") }),
       Number.isInteger(u.requests) ? T("m_tokens_req", { n: u.requests }) : "",
@@ -2568,7 +2597,7 @@ ${en.raw}`).join("\n\n\n");
     fl.innerHTML = visible.length ? visible.map((f) => {
       const k = fkey(f), vd = s.verdicts[k] || {};
       const ai = f.source === "ai", sp = f.source === "spec", src = f.source || "formal", at = stepOf(s, f);
-      return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, k, vd)}
+      return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, f, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
     }).join("") : `<div class="empty">${s.findings.length ? T("empty_filter") : T("empty_findings")}</div>`;
     fl.querySelectorAll(".f").forEach((d) => {
@@ -2721,15 +2750,21 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const quote = x.quote ? ` · «${escVis(x.quote)}» · ${at}${sgMiss(s, x)}` : "";
     return `<span class="sg-r">${esc(x.reason)}</span>` + quote;
   }
-  function sgHtml(s, k, vd) {
+  var blindShare = () => Lens.BLIND_SHARES.includes(state.settings.blindShare) ? state.settings.blindShare : Lens.BLIND_SHARE;
+  var blindLabel = (p) => p > 0 ? T("blind_one_in", { n: Math.round(100 / p) }) : T("blind_off");
+  var blindHidden = (s, f, vd) => !isDemo(s) && !Lens.decided(vd) && !(vd && (vd.blind || vd.by)) && Lens.blindPick(s.id, f, blindShare());
+  function sgHtml(s, f, vd) {
+    const k = fkey(f);
     const sg = LensSuggest.itemFor(s, k);
     if (!sg) return "";
+    if (blindHidden(s, f, vd))
+      return `<div class="sg sg-blind"><div class="sg-l" title="${esc(T("sg_blind_hint", { n: blindLabel(blindShare()) }))}">${T("sg_label")}</div><div class="muted">${esc(T("sg_blind", { n: blindLabel(blindShare()) }))}</div></div>`;
     const b = sgButtons();
     const taken = LensSuggest.variantIndex(sg, vd);
     const variants = sg.variants.map(
       (x, i) => `<div class="sg-v${i === taken ? " used" : ""}" data-i="${i}"><div class="sg-h"><b class="sg-verdict ${esc(x.v)}">${esc((x.by === "orchestrator" ? T("sg_by_orch") + ": " : "") + b[x.v])}</b><button class="btn tiny sg-use" title="${esc(T("sg_use_hint"))}">${i === taken ? T("sg_used") : T("sg_use")}</button></div><div class="sg-why">${sgWhy(s, x)}</div>${x.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(x.note)}</div>` : ""}</div>`
     ).join("");
-    return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}</div>${variants}</div>`;
+    return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}${Lens.blindOf(vd) ? ` <span class="muted">· ${esc(T("sg_blind_opened"))}</span>` : ""}</div>${variants}</div>`;
   }
   var kindOf = (vd) => Lens.notWorker(vd) ? "nw" : vd.v;
   var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null;
@@ -2739,16 +2774,30 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       { note: note || "", at: (/* @__PURE__ */ new Date()).toISOString() },
       from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {}
     );
-    let before = null, f = null;
+    let before = null, f = null, blind = false;
     await updateSession(state.current, (s2) => {
       before = s2.verdicts[k] || null;
       f = [...s2.findings || [], ...s2.calibHidden || []].find((x) => fkey(x) === k) || null;
+      if (before && before.blind) vd.blind = before.blind;
+      else if (f && !from && Lens.decided(vd) && blindHidden(s2, f, before)) {
+        vd.blind = { v: vd.v, at: vd.at };
+        blind = true;
+      }
       s2.verdicts[k] = vd;
     });
     const s = curS();
     const sg = s && LensSuggest.itemFor(s, k);
     const suggested = sg ? sg.variants.map((x) => ({ from: x.by === "orchestrator" ? "orchestrator" : "model", v: x.v })) : void 0;
-    devLog("verdict", { session: state.current, name: s && s.name, fkey: k, finding: devFinding(f), before, after: vd, ...suggested ? { suggested } : {} });
+    devLog("verdict", {
+      session: state.current,
+      name: s && s.name,
+      fkey: k,
+      finding: devFinding(f),
+      before,
+      after: vd,
+      ...suggested ? { suggested } : {},
+      ...blind ? { blind: true } : {}
+    });
     renderReview();
   }
   function segStatus(s) {
@@ -2766,6 +2815,11 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     $("#calib-prec-d").addEventListener("toggle", async () => {
       state.settings.calibPrecOpen = $("#calib-prec-d").open;
       await save();
+    });
+    $("#blind-share").addEventListener("change", async () => {
+      state.settings.blindShare = Number($("#blind-share").value);
+      await save();
+      if (state.current && curS()) renderReview();
     });
     $("#calib-rules-d").addEventListener("toggle", async () => {
       state.settings.calibRulesOpen = $("#calib-rules-d").open;
@@ -3164,8 +3218,20 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     for (const f of state.external) {
       const x = at(f.check, f.source || "external");
       x.total++;
-      if ((f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion") x[f.verdict]++;
+      const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion" ? f.verdict : null;
+      if (v) x[v]++;
     }
+    return st;
+  }
+  function blindStatsBySource() {
+    const st = {};
+    for (const m of metas())
+      if (!isDemo(m))
+        for (const [check, per] of Object.entries(m.blindStats || {}))
+          for (const [src, c] of Object.entries(per)) {
+            const x = (st[check] = st[check] || {})[src] = st[check][src] || { ok: 0, fp: 0, sg: 0, first: 0, any: 0 };
+            for (const k of Object.keys(x)) x[k] += Number(c[k]) || 0;
+          }
     return st;
   }
   function profileVerdicts(profile) {

@@ -3,6 +3,7 @@
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, SEV, T, devLog, esc, fkey, genId, rulesFileText, rulesTargetLabel, save, srcLabel, state } from "./common.js";
 import {
+  blindStatsBySource,
   calibStatsBySource,
   curS,
   fetchSessions,
@@ -16,7 +17,7 @@ import {
   updateSession,
 } from "./store.js";
 import { readFile, renderList, show } from "./sessions.js";
-import { compact, renderReview, sessionCost, sessionLimits } from "./review.js";
+import { blindLabel, blindShare, compact, renderReview, sessionCost, sessionLimits } from "./review.js";
 import { profileChecks } from "./rules.js";
 
 // set in initCalibration(), in the order the single app.js ran its statements
@@ -423,7 +424,8 @@ export function renderCalib() {
   $("#calib-rules-d").open = state.settings.calibRulesOpen !== false;
   $("#c-rules-title").textContent = T("c_rules", { f: rulesTargetLabel() });
   $("#rules-target").value = state.settings.rulesTarget || "claude";
-  const stats = calibStatsBySource();
+  const stats = calibStatsBySource(),
+    blind = blindStatsBySource();
   // 0.1.121: an empty table says why. A first try is often the demo alone, and its verdicts never count here, so the
   // table had only its header and looked broken
   const precEmpty = !Object.keys(stats).length;
@@ -452,10 +454,13 @@ export function renderCalib() {
           status = T("st_by_hand");
           why = T("st_by_hand_hint", { p: Math.round(p * 100) });
         }
-        return `<tr><td>${esc(k)}</td><td>${esc(srcLabel(src))}</td><td>${esc(st.total)}</td><td>${esc(st.ok)}</td><td>${esc(st.fp)}</td><td style="color:${p == null ? "var(--muted)" : p < 0.5 ? "var(--red)" : p < 0.8 ? "var(--amber)" : "var(--green)"}">${p == null ? "—" : Math.round(p * 100) + "%"}</td><td class="muted"${why ? ` title="${esc(why)}"` : ""}>${esc(status)}</td></tr>`;
+        return `<tr><td>${esc(k)}</td><td>${esc(srcLabel(src))}</td><td>${esc(st.total)}</td><td>${esc(st.ok)}</td><td>${esc(st.fp)}</td><td style="color:${p == null ? "var(--muted)" : p < 0.5 ? "var(--red)" : p < 0.8 ? "var(--amber)" : "var(--green)"}">${p == null ? "—" : Math.round(p * 100) + "%"}</td>${blindCell((blind[k] || {})[src])}<td class="muted"${why ? ` title="${esc(why)}"` : ""}>${esc(status)}</td></tr>`;
       })
       .join("") +
     (precEmpty ? `<tr><td colspan="${T("prec_hdr").length}" class="muted prec-empty">${esc(T("prec_empty"))}</td></tr>` : "");
+  for (const o of Array.from(/** @type {HTMLSelectElement} */ ($("#blind-share")).options)) o.textContent = blindLabel(Number(o.value));
+  $("#blind-share").value = String(blindShare());
+  $("#blind-sum").textContent = blindSum(blind);
   const min = +$("#min-count").value || 1,
     by = {};
   for (const c of confirmed) (by[c.f.check] = by[c.f.check] || []).push(c);
@@ -548,6 +553,29 @@ export function renderCalib() {
     );
 }
 
+/* The blind sample's column (0.8.14): the verdicts given with the suggestions hidden (Lens.blindOf), how many and the
+   share confirmed ("right, not the work" is confirmed: the check was right); on hover, the model's suggestions on them.
+   "—" for none. */
+const pct = (a, n) => Math.round((100 * a) / n) + "%";
+function blindCell(b) {
+  const n = b ? b.ok + b.fp : 0;
+  if (!n) return `<td class="muted">—</td>`;
+  const tip = T("prec_blind_tip", { ok: b.ok, fp: b.fp }) + (b.sg ? " " + T("prec_blind_sg", { first: b.first, any: b.any, n: b.sg }) : "");
+  return `<td title="${esc(tip)}">${esc(n)} · ${esc(pct(b.ok, n))}</td>`;
+}
+// under the table: all the blind verdicts, and how often the model's first suggestion, or one of them, was the verdict
+function blindSum(blind) {
+  const x = { n: 0, sg: 0, first: 0, any: 0 };
+  for (const per of Object.values(blind))
+    for (const b of Object.values(per)) {
+      x.n += b.ok + b.fp;
+      x.sg += b.sg;
+      x.first += b.first;
+      x.any += b.any;
+    }
+  if (!x.n) return T("blind_sum_none");
+  return T("blind_sum", { n: x.n }) + (x.sg ? " " + T("blind_sum_sg", { first: x.first, any: x.any, n: x.sg, p: pct(x.first, x.sg) }) : "");
+}
 /* Starter rules (Phase 12, 0.1.154): the rules of a profile's checks for an agent before it works, from the rule book
    with the Rules tab's edits and without the checks switched off there or by the verdicts (LensRules.presetRows), as
    SessionLens will check them. The topics of the rule go into a file the agent always reads, those of the skill into a
@@ -996,6 +1024,8 @@ export async function exportVerdicts() {
             at: vd.at,
             // taken from a model's suggestion (exp/verdict-suggest): the CLI's --verdicts does not calibrate with it either
             ...(vd.by ? { by: vd.by } : {}),
+            // the blind verdict (0.8.14), which calibrates in its place: the panel and the CLI's --verdicts read it
+            ...(Lens.blindOf(vd) ? { blind: Lens.blindOf(vd), blindAt: vd.blind.at } : {}),
             ...(hidden.has(f) ? { hidden: true } : {}),
           });
       }
@@ -1047,6 +1077,7 @@ export async function importVerdicts(text) {
           imported: true,
           ...(r.notWorker === true ? { notWorker: true } : {}), // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
           ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
+          ...(r.blind === "ok" || r.blind === "fp" ? { blind: { v: r.blind, at: r.blindAt || r.at || "" } } : {}),
         };
         (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
         merged++;
@@ -1060,6 +1091,7 @@ export async function importVerdicts(text) {
         source: r.source || "external",
         verdict: v,
         ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
+        ...(r.blind === "ok" || r.blind === "fp" ? { blind: r.blind } : {}),
       };
       if (known.has(extKey(row))) {
         dup++;

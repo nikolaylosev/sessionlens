@@ -37,6 +37,12 @@ export function initMain() {
     state.settings.calibPrecOpen = $("#calib-prec-d").open;
     await save();
   });
+  // the blind sample's share (0.8.14): what a session's tab hides from now on; a verdict given already stays as it is
+  $("#blind-share").addEventListener("change", async () => {
+    state.settings.blindShare = Number($("#blind-share").value);
+    await save();
+    if (state.current && curS()) renderReview();
+  });
   $("#calib-rules-d").addEventListener("toggle", async () => {
     state.settings.calibRulesOpen = $("#calib-rules-d").open;
     await save();

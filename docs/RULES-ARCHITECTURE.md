@@ -456,7 +456,17 @@ Walk-through:
   button drops it. A variant's quote is checked against the step it names (`quoteFound`; for the final code also the
   pieces of a file known only by its edits and its text at the end). One not there is looked for in the whole session
   (`quoteAt`, 0.8.13): the card names the nearest step that has it, or the final code, and says "not in the session"
-  only when no step has it. The card looks it up anew for a variant stored as not found, so older suggestions get it. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
+  only when no step has it. The card looks it up anew for a variant stored as not found, so older suggestions get it.
+  **The blind sample** (0.8.14): a finding with no verdict that decides, none taken from a suggestion and no blind one
+  hides its suggestions, the model's and the orchestrator's, when `Lens.blindPick(s.id, f, share)` picks it: FNV-1a of
+  the session's id, the check and the whole message (not the step, which Import again can renumber), below the share in
+  percent (`blindShare` in the panel's settings, one of `Lens.BLIND_SHARES`, 20 by default; never in the demo). The
+  first verdict that decides it is kept as `vd.blind { v, at }` (`setVerdict`), and every later verdict keeps it; Later
+  does not open the suggestions. `Lens.calibVerdict` counts `blindOf(vd)` in its place, even over a verdict taken from a
+  suggestion afterwards; the summary's `blindStats` count the blind verdicts per check and source and how the model's
+  suggestion did on them (`sg`, `first`, `any`; the orchestrator's left out), and the Calibration table's **blind**
+  column and the line under it show them (`blindStatsBySource()`). `verdicts.json` carries `blind` and `blindAt`, the
+  import puts them back, and the CLI's `--verdicts` counts `blind` over `by`. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
   in Statistics, its instructions on the Prompts tab) sends `LensSuggest.materials(s, findings)`: the person's messages
   whole, the specification, one line per step, the files the agent wrote at the findings' steps and their last
   versions, and the findings numbered `F1`, `F2`…, never a verdict or a note; over `MAX_CHARS` the versions of a step

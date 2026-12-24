@@ -8548,7 +8548,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.13";
+  const ANALYSIS_VERSION = "0.8.14";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -8695,7 +8695,7 @@
   }
   /* → { id, name, task, profile, created, started, reviewed, specN, verdict, findingsCount, hiddenCount, verdictsCount,
          openCount, agent, project, group, checkStats: { check: { total, ok, fp } }, sourceStats: { check: { source: { total, ok, fp } } },
-         confirmed: [{ key, check, seq, message, snippet, note }] }
+         blindStats: { check: { source: { ok, fp, sg, first, any } } }, confirmed: [{ key, check, seq, message, snippet, note }] }
      checkStats is calibStats() of this one session, over the findings shown and the ones an "off" check hides
      (calibHidden); sourceStats is the same split by the finding's source ("formal" when it has none: a regex
      finding of a session analyzed before 0.1.112), so an engine's bad record never counts against a regex check of
@@ -8707,7 +8707,11 @@
      before has neither and gets them from its kept text, or "" without one) and openCount, the findings shown that
      have no verdict yet. verdictsCount is no use for that: it also counts verdicts on findings that are gone. It also
      has group, the session's own group (cleanGroup), "" when it has none: summaries written before it was added have
-     none either, so they need no rebuild. */
+     none either, so they need no rebuild.
+     blindStats (0.8.14) are the blind verdicts (blindOf) per check and source: ok and fp; sg, how many of them had a
+     suggestion of the model's (the orchestrator's left out), first, how many of those had the person's verdict as
+     their first variant, any, as one of their variants. A summary written before has none, and no session had a blind
+     verdict then. calibVerdict() is what checkStats and sourceStats count. */
   /* A text cut to at most n characters at a word break, ending in "…" (0.1.121: a confirmed finding's message was cut
      at exactly 90 characters, mid-word, so the evidence on the Calibration tab read ".getByRole() o"). A text that
      fits stays as it is; a word longer than half of n is cut where it is. Since 0.1.124 every finding text that quotes
@@ -8740,20 +8744,57 @@
      for nothing). It is a decision and calibrates as confirmed, since the check was right; it is no confirmed finding
      for the rules, a skill or its examples, which tell the worker what to do, and in get_report it is a note, not red. */
   const notWorker = (vd) => !!vd && vd.v === "ok" && vd.notWorker === true;
+  /* The blind sample (0.8.14): of the findings with no verdict yet, one in five by default hides its suggested verdicts
+     until the person decides, so that some verdicts are given without a suggestion in sight. Nearly every verdict was
+     taken from one (711 of 732 in December 2026), and the precision of the checks had almost nothing to go by.
+     blindPick(sessionId, finding, share): whether a finding is in the sample, share in percent (BLIND_SHARES; 0 for
+     none). A hash of the session's id, the check and the whole message, not the step: the same pick after a reload, an
+     Import again that renumbers the steps, or another share and back, so the person cannot pick again. Two findings of
+     one session with the same check and message are picked together.
+     blindOf(vd): "ok" or "fp", the first verdict given while the suggestions were hidden (vd.blind, which stays when the
+     verdict is changed afterwards with the suggestions in sight; "right, not the work" is "ok"), or null.
+     calibVerdict(vd): what a verdict counts as for calibration, "ok", "fp" or null: the blind verdict when there is one,
+     even when the verdict now is one taken from a suggestion; else the verdict when it calibrates (calibrates()). */
+  const BLIND_SHARES = [0, 10, 20, 33];
+  const BLIND_SHARE = 20;
+  function blindPick(sessionId, f, share) {
+    if (!f) return false;
+    const t = `${sessionId}\n${f.check}\n${String(f.message || "")}`;
+    let h = 0x811c9dc5; // FNV-1a
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0;
+    return h % 100 < Number(share); // none for 0, below it or no number
+  }
+  const blindOf = (vd) => (!!vd && !!vd.blind && (vd.blind.v === "ok" || vd.blind.v === "fp") ? vd.blind.v : null);
+  const calibVerdict = (vd) => blindOf(vd) || (calibrates(vd) ? vd.v : null);
   function sessionSummary(s) {
     const findings = Array.isArray(s.findings) ? s.findings : [],
       verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
     const checkStats = {},
       sourceStats = {},
+      blindStats = {},
       confirmed = [];
     let open = 0;
+    const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : {};
     const count = (f, vd) => {
       const per = (sourceStats[f.check] = sourceStats[f.check] || {}),
-        src = f.source || "formal";
+        src = f.source || "formal",
+        c = calibVerdict(vd);
       for (const x of [(checkStats[f.check] = checkStats[f.check] || { total: 0, ok: 0, fp: 0 }), (per[src] = per[src] || { total: 0, ok: 0, fp: 0 })]) {
         x.total++;
-        if (calibrates(vd)) x[vd.v]++;
+        if (c) x[c]++;
       }
+      const b = blindOf(vd);
+      if (!b) return;
+      const bper = (blindStats[f.check] = blindStats[f.check] || {});
+      const x = (bper[src] = bper[src] || { ok: 0, fp: 0, sg: 0, first: 0, any: 0 });
+      x[b]++;
+      // the model's suggestion for it, shown after the verdict: was its first variant the person's verdict, or one of them
+      const it = items[fkey(f)];
+      const vs = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.by !== "orchestrator");
+      if (!vs.length) return;
+      x.sg++;
+      if (vs[0].v === b) x.first++;
+      if (vs.some((v) => v.v === b)) x.any++;
     };
     for (const f of findings) {
       const k = fkey(f),
@@ -8789,6 +8830,7 @@
       folder: cleanProject(s.folder), // the project it came in with, when the host knows one (0.8.5)
       checkStats,
       sourceStats,
+      blindStats,
       confirmed,
       usage: summaryUsage(s.usage),
     };
@@ -9007,6 +9049,11 @@
     decided,
     calibrates,
     notWorker,
+    BLIND_SHARES,
+    BLIND_SHARE,
+    blindPick,
+    blindOf,
+    calibVerdict,
     profileInfo,
     isValidated,
     VALIDATED_PROFILES,

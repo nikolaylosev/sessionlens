@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.14
+
+### Added
+- **A blind sample of verdicts.** One finding in five with no verdict yet hides its suggested verdicts, the model's and
+  the orchestrator's, until you decide it: "Hidden until your verdict: this finding is in the blind sample (1 in 5)."
+  Confirm, False or Not the work opens them, marked "opened after your verdict"; Later does not. Your first verdict on
+  such a finding is kept as its blind verdict and counts for calibration even if you change it afterwards. Nearly all
+  verdicts were taken from a suggestion (711 of 732), and those do not calibrate, so the precision of the checks had
+  almost nothing to go by. The Calibration table has a **blind** column: how many blind verdicts each check has and the
+  share confirmed, and on hover how often the model's first suggestion, or one of its variants, was the verdict. The
+  share is set under **Check precision** (off, 1 in 10, 1 in 5, 1 in 3). A verdict given before stays as it is. An
+  exported `verdicts.json` keeps the blind verdict, and the CLI's `--verdicts` counts it.
+
 ## 0.8.13
 
 ### Added

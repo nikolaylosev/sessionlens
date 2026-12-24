@@ -243,8 +243,24 @@ export function calibStatsBySource() {
   for (const f of state.external) {
     const x = at(f.check, f.source || "external");
     x.total++;
-    if ((f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion") x[f.verdict]++;
+    // a blind verdict (Lens.calibVerdict, 0.8.14) counts even when the row's verdict was taken from a suggestion after it
+    const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion" ? f.verdict : null;
+    if (v) x[v]++;
   }
+  return st;
+}
+/* The blind verdicts per check and source (0.8.14), from the summaries' blindStats: { check: { source: { ok, fp, sg,
+   first, any } } }, for the Calibration table's column. The demo's count nowhere, as above; an imported row that matched
+   no finding has no suggestion to go with it and is left out. */
+export function blindStatsBySource() {
+  const st = {};
+  for (const m of metas())
+    if (!isDemo(m))
+      for (const [check, per] of Object.entries(m.blindStats || {}))
+        for (const [src, c] of Object.entries(per)) {
+          const x = ((st[check] = st[check] || {})[src] = st[check][src] || { ok: 0, fp: 0, sg: 0, first: 0, any: 0 });
+          for (const k of Object.keys(x)) x[k] += Number(c[k]) || 0;
+        }
   return st;
 }
 
