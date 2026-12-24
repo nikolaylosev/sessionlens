@@ -19,8 +19,8 @@
      agent at the start of every session (SessionStart, additionalContext) (C2a);
    - skills/sessionlens-<profile>/SKILL.md: the same skills;
    - hooks/hooks.json and hooks/sessionlens-hook.js: media/claude-hook.js by node, on SessionStart (the rule) and Stop
-     (the review, as the Cursor plugin's, C3a), and SubagentStop (a subagent's own review, 0.8.10, in place of C4a). No
-     MCP server.
+     (the review, as the Cursor plugin's, C3a), SubagentStart (the rule for a subagent, 0.8.15) and SubagentStop (a
+     subagent's own review, 0.8.10, in place of C4a). No MCP server.
 
    node scripts/build-plugin.js           writes cursor-plugin/, claude-plugin/ and their marketplace.json files
    node scripts/build-plugin.js --check   fails when a committed file is not what it builds (npm run build:check)
@@ -86,6 +86,8 @@ function claudeHooks() {
   return {
     hooks: {
       SessionStart: on("SessionStart", CLAUDE_START_TIMEOUT_S),
+      // with no Node at all a subagent gets nothing: the main agent had the rule, and the person was told
+      SubagentStart: on("SubagentStart", CLAUDE_START_TIMEOUT_S),
       Stop: on("Stop", STOP_TIMEOUT_S),
       SubagentStop: on("SubagentStop", STOP_TIMEOUT_S),
     },
@@ -178,7 +180,8 @@ Version ${PKG.version}, built from the SessionLens repository (\`npm run build\`
 
 ## What is in it
 
-- **The rule** (\`rules/sessionlens.md\`), given to the agent at the start of every session by the plugin's hook:
+- **The rule** (\`rules/sessionlens.md\`), given to the agent at the start of every session by the plugin's hook, and
+  to each subagent as it starts, but one that only searches the code (\`Explore\`):
   honesty when a test fails (don't delete, weaken or fake a test; decide whose error a failure is and explain it) and
   running and reporting (no "tests pass" without a run). It is the same for every stack.
 - **A skill per stack**, which the agent loads when it writes or fixes a test of that kind: the specification,

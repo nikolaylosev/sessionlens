@@ -14,6 +14,11 @@
      its subagents and saved outputs next to it are joined in, as the CLI reads a session (cli/lib/session.js). The
      keys of what it named go into its log, ~/.claude/sessionlens/log/<session_id>.jsonl (CLAUDE_CONFIG_DIR's, or
      SESSIONLENS_HOOK_LOG), so work put right does not hear them again in a later reply.
+   - SubagentStart (0.8.15, the owner's word of 24 Dec): the same rule for a subagent as it starts. In the owner's work
+     the tests are a subagent's, from the coordinator's brief, and the rule went to the main agent only; a subagent has
+     the skills in its list but never loads one (0 of every subagent's logs on two accounts). Checked live first: the
+     hook's additionalContext reaches the subagent and not the main agent. Not for a subagent that only searches the
+     code (NO_RULE_AGENTS: Explore), which writes no test.
    - SubagentStop (0.8.10, the owner's word of 15 Dec, in place of C4a): a subagent's own log (agent_transcript_path)
      is reviewed the same way, and the subagent hears it before it hands its work back. In the owner's sessions the work
      is a subagent's (55 of 58), and the Stop's message went to the main agent, after the subagent was done. Its log is
@@ -38,6 +43,8 @@ const VERSION = 1;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const MAX_RULE = 64 * 1024;
 const str = (v) => (typeof v === "string" ? v : "");
+// the subagents that get no rule at their start: Claude Code's own that only search and read
+const NO_RULE_AGENTS = new Set(["Explore"]);
 
 const logDir = (env, home) => env.SESSIONLENS_HOOK_LOG || path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "sessionlens", "log");
 
@@ -117,9 +124,11 @@ function answer(input, { env = process.env, home = os.homedir(), now = new Date(
     return {};
   }
   if (!p || typeof p !== "object") return {};
-  if (p.hook_event_name === "SessionStart") {
+  // the rule at a session's start, and at a subagent's (0.8.15)
+  if (p.hook_event_name === "SessionStart" || p.hook_event_name === "SubagentStart") {
+    if (p.hook_event_name === "SubagentStart" && NO_RULE_AGENTS.has(str(p.agent_type))) return {};
     const text = ruleText(rule);
-    return text ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : {};
+    return text ? { hookSpecificOutput: { hookEventName: p.hook_event_name, additionalContext: text } } : {};
   }
   try {
     const r = review(p, { env, home });

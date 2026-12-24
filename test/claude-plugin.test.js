@@ -42,9 +42,9 @@ test("the rule is the Cursor plugin's, as Markdown; the skills are the Cursor pl
   for (const f of skills("claude-plugin")) assert.equal(text("claude-plugin" + f), text("cursor-plugin" + f), f);
 });
 
-test("the hooks: SessionStart, Stop and SubagentStop, each the plugin's own hook by node and by sh with no node; the stops with time to review", () => {
+test("the hooks: SessionStart, SubagentStart, Stop and SubagentStop, each the plugin's own hook by node and by sh with no node; the stops with time to review", () => {
   const h = JSON.parse(text("claude-plugin/hooks/hooks.json"));
-  assert.deepEqual(Object.keys(h.hooks), ["SessionStart", "Stop", "SubagentStop"]);
+  assert.deepEqual(Object.keys(h.hooks), ["SessionStart", "SubagentStart", "Stop", "SubagentStop"]);
   for (const [ev, list] of Object.entries(h.hooks)) {
     assert.equal(list.length, 1, ev);
     assert.deepEqual(
@@ -57,6 +57,11 @@ test("the hooks: SessionStart, Stop and SubagentStop, each the plugin's own hook
     );
   }
   for (const ev of ["Stop", "SubagentStop"]) for (const x of h.hooks[ev][0].hooks) assert.ok(x.timeout > 25, "longer than the script's own limit for a review");
+  assert.deepEqual(
+    h.hooks.SubagentStart[0].hooks.map((x) => x.timeout),
+    h.hooks.SessionStart[0].hooks.map((x) => x.timeout),
+    "a start reads one file",
+  );
   assert.equal(text("claude-plugin/hooks/sessionlens-hook.js"), fs.readFileSync(path.join(root, "media", "claude-hook.js"), "utf8"));
 });
 

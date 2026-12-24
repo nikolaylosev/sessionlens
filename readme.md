@@ -692,7 +692,8 @@ plugin or **Write to project**, not both: with both, the agent reads the rule tw
 
 Since 0.8.3 the repository has the same plugin for Claude Code: [claude-plugin/](claude-plugin/README.md). Add it with
 `/plugin marketplace add nikolaylosev/sessionlens` and `/plugin install sessionlens@sessionlens`. A Claude Code plugin
-has no rules, so its hook gives the agent the rule at the start of every session; the skills are the same. When the
+has no rules, so its hook gives the agent the rule at the start of every session, and since 0.8.15 to each subagent as
+it starts (not to `Explore`, which only searches the code); the skills are the same. When the
 agent stops, the hook reviews the session as the Cursor plugin's does, and the agent gets one message, a line per
 check, once per finding (`SESSIONLENS_HOOK=off`, `SESSIONLENS_PROFILE`; it needs Node 18 or later, and since 0.8.11 finds one
 that Homebrew, nvm, Volta or fnm installed when the editor's PATH does not have it). Since 0.8.10 a

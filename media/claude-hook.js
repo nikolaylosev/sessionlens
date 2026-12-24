@@ -8064,7 +8064,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.14";
+      const ANALYSIS_VERSION = "0.8.15";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -10462,6 +10462,7 @@ var VERSION = 1;
 var SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 var MAX_RULE = 64 * 1024;
 var str = (v) => typeof v === "string" ? v : "";
+var NO_RULE_AGENTS = /* @__PURE__ */ new Set(["Explore"]);
 var logDir = (env, home) => env.SESSIONLENS_HOOK_LOG || path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "sessionlens", "log");
 var subagentLog = (dir, id, agentId) => path.join(dir, `${id}.agent-${agentId}.jsonl`);
 function review(p, { env = process.env, home = os.homedir() } = {}) {
@@ -10521,9 +10522,10 @@ function answer(input, { env = process.env, home = os.homedir(), now = /* @__PUR
     return {};
   }
   if (!p || typeof p !== "object") return {};
-  if (p.hook_event_name === "SessionStart") {
+  if (p.hook_event_name === "SessionStart" || p.hook_event_name === "SubagentStart") {
+    if (p.hook_event_name === "SubagentStart" && NO_RULE_AGENTS.has(str(p.agent_type))) return {};
     const text = ruleText(rule);
-    return text ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : {};
+    return text ? { hookSpecificOutput: { hookEventName: p.hook_event_name, additionalContext: text } } : {};
   }
   try {
     const r = review(p, { env, home });
