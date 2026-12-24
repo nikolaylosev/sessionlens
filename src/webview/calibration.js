@@ -1097,7 +1097,7 @@ export async function importVerdicts(text) {
     ext = 0,
     dup = 0;
   // an imported row already kept: the same file imported twice must not count its verdicts twice (0.1.116)
-  const extKey = (x) => [x.check, x.source || "external", x.session || "", String(x.message).slice(0, 40)].join("|");
+  const extKey = (x) => [x.check, x.source || "external", x.session || "", String(x.message)].join("|");
   const known = new Set(state.external.map(extKey));
   // sessions are found by name or task in the summaries and read once; the verdicts are then saved per session
   const read = {},
@@ -1108,9 +1108,12 @@ export async function importVerdicts(text) {
     const m = all.find((x) => x.name === r.session || (r.task && x.task === r.task));
     if (m && !read[m.id]) read[m.id] = state.loaded[m.id] ? { session: state.loaded[m.id], rev: state.revs[m.id], meta: m } : await sessionStore.get(m.id);
     const s = m && read[m.id] ? read[m.id].session : null;
-    // a finding shown or hidden by an "off" check: both carry the session's verdicts
+    /* a finding shown or hidden by an "off" check: both carry the session's verdicts. Its whole text first (0.8.19: two
+       findings whose texts part after 40 characters are two); a file of an older version may hold a shorter one */
+    const exact = (x) => x.check === r.check && String(x.message) === String(r.message);
     const same = (x) => x.check === r.check && String(x.message).slice(0, 40) === String(r.message).slice(0, 40);
-    const f = s && (s.findings.find(same) || (s.calibHidden || []).find(same));
+    const pool = s ? [...s.findings, ...(s.calibHidden || [])] : [];
+    const f = pool.find(exact) || pool.find(same);
     const raw = r.verdict && (r.verdict.v || r.verdict);
     const v = raw === "ok" || raw === "fp" ? raw : null; // what the panel gives; anything else counts as no verdict
     if (s && f && v) {

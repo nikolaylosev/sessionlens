@@ -155,3 +155,18 @@ test("a verdict taken from a suggestion keeps its source through Export and Impo
   assert.deepEqual(q.errors, []);
   q.close();
 });
+
+test("two rows whose findings' texts part after 40 characters land on two findings (0.8.19)", async () => {
+  const P = "e2e/tests/site-panel/tmp-canary-session37.spec.ts";
+  const a = { check: "weak_assert", severity: "medium", seq: 1, message: `${P}:26 — a weak assertion: toBeTruthy()`, source: "formal" };
+  const b = { ...a, message: `${P}:35 — a weak assertion: toBeTruthy()` };
+  const s = Object.assign(session(false), { findings: [a, b], calibHidden: [] });
+  const { dir, p } = await host([s]);
+  const row = (x, verdict) => ({ session: "round trip", check: x.check, source: "formal", message: x.message, verdict });
+  assert.match(await importFile(p, [row(a, "ok"), row(b, "fp")]), /verdicts merged: 2, external findings added: 0$/);
+  const st = createStore({ dir: path.join(dir, "sessions") });
+  await st.open();
+  const got = (await st.get("rt1")).session.verdicts;
+  assert.deepEqual([got[Lens.fkey(a)].v, got[Lens.fkey(b)].v], ["ok", "fp"]);
+  p.close();
+});

@@ -1175,7 +1175,7 @@ ${en.raw}`).join("\n\n\n");
       return;
     }
     let merged = 0, ext = 0, dup = 0;
-    const extKey = (x) => [x.check, x.source || "external", x.session || "", String(x.message).slice(0, 40)].join("|");
+    const extKey = (x) => [x.check, x.source || "external", x.session || "", String(x.message)].join("|");
     const known = new Set(state.external.map(extKey));
     const read = {}, ops = {}, all = metas();
     for (const r of rows) {
@@ -1183,8 +1183,10 @@ ${en.raw}`).join("\n\n\n");
       const m = all.find((x) => x.name === r.session || r.task && x.task === r.task);
       if (m && !read[m.id]) read[m.id] = state.loaded[m.id] ? { session: state.loaded[m.id], rev: state.revs[m.id], meta: m } : await sessionStore.get(m.id);
       const s = m && read[m.id] ? read[m.id].session : null;
+      const exact = (x) => x.check === r.check && String(x.message) === String(r.message);
       const same = (x) => x.check === r.check && String(x.message).slice(0, 40) === String(r.message).slice(0, 40);
-      const f = s && (s.findings.find(same) || (s.calibHidden || []).find(same));
+      const pool = s ? [...s.findings, ...s.calibHidden || []] : [];
+      const f = pool.find(exact) || pool.find(same);
       const raw = r.verdict && (r.verdict.v || r.verdict);
       const v = raw === "ok" || raw === "fp" ? raw : null;
       if (s && f && v) {

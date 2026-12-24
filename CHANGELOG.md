@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.19
+
+### Fixed
+- **Two findings whose texts start alike have a verdict each.** A verdict was stored under the finding's check, step and
+  the first 40 characters of its message. Two findings of one check at one step whose messages part only after that,
+  as when a long file path comes first (`a.spec.ts:26 — Usage of raw locator…` and `a.spec.ts:35 — …`), had one key,
+  and with it one verdict, one suggested verdict and one key for an orchestrator: deciding one decided the other. In the
+  owner's sessions that was 17 pairs of 379 findings. Now a message longer than 40 characters adds a short hash of all
+  of it to the key. The verdicts stored before keep their findings: an old key goes to every finding it named, each
+  with its own copy, so the panel shows what it showed before and each can now be changed alone. A verdicts.json
+  import puts a row on the finding with its whole text, and `--verdicts` counts such two findings as two.
+
 ## 0.8.18
 
 ### Fixed

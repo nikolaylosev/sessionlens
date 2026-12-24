@@ -38,6 +38,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function createStore({ dir, fs = nodeFs, log = (message) => {}, summarize } = /** @type {any} */ ({})) {
   if (!dir) throw new Error("store: no directory");
   const summary = summarize || require("./media/lens.js").sessionSummary;
+  /* the keys an older version stored verdicts and suggestions under, moved to this version's (0.8.19, Lens.fkey) on
+     every session read: a summary or a panel then finds a verdict before the session is analyzed again */
+  const moveLegacyKeys = require("./media/lens.js").moveLegacyKeys;
   const P = fs.promises;
   const metas = new Map(); // id → meta
   const mtimes = new Map(); // meta file name → mtimeMs, for refreshIfChanged()
@@ -91,6 +94,7 @@ function createStore({ dir, fs = nodeFs, log = (message) => {}, summarize } = /*
   }
 
   function buildMeta(session, rev, extra) {
+    moveLegacyKeys(session);
     const m = summary(session);
     return Object.assign({ schema: META_SCHEMA }, m, { id: session.id, rev, order: extra.order, analyzedGen: extra.analyzedGen || "", size: extra.size });
   }
@@ -302,6 +306,7 @@ function createStore({ dir, fs = nodeFs, log = (message) => {}, summarize } = /*
     }
     const rev = Number.isInteger(s.__rev) ? s.__rev : 1;
     delete s.__rev;
+    moveLegacyKeys(s);
     return { session: s, rev, meta: copy(metas.get(id)) };
   }
 

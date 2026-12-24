@@ -8556,8 +8556,27 @@
   /* ---------- storage summaries (phase 4) ----------
      Shared by the host (store.js, the Sessions tree) and the page (calibration, rules): what the page needs about a
      session without loading its events. The host computes it from the stored session itself, never from a message. */
-  // the key a verdict is stored under
-  const fkey = (f) => `${f.check}@${f.seq}@${String(f.message || "").slice(0, 40)}`;
+  /* The key a verdict is stored under: check, step and the first 40 characters of the message, and since 0.8.19, for a
+     message longer than that, "#" and 8 hex characters of a hash of all of it (FNV-1a 32). Until then two findings of
+     one check at one step whose messages part after 40 characters (a long file path first: "a.spec.ts:26 — Usage of raw
+     locator" and "a.spec.ts:35 — …") had one key, and with it one verdict, one suggestion and one answer: 17 pairs in
+     the owner's 379 findings. A key without the hash (legacyKey) is moved to the new one by moveLegacyKeys. */
+  const KEY_TEXT = 40;
+  function textHash(t) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return ("0000000" + h.toString(16)).slice(-8);
+  }
+  const legacyKey = (f) => `${f.check}@${f.seq}@${String(f.message || "").slice(0, KEY_TEXT)}`;
+  const fkey = (f) => {
+    const m = String(f.message || "");
+    return legacyKey(f) + (m.length > KEY_TEXT ? "#" + textHash(m) : "");
+  };
+  // a key with the hash of 0.8.19, which a key of an older version cannot have (unless its text ends so by chance)
+  const HASHED = /#[0-9a-f]{8}$/;
   // one line of the code a finding points at, for the rule text and the evidence list
   function snippet(f) {
     const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
@@ -8568,7 +8587,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.18";
+  const ANALYSIS_VERSION = "0.8.19";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -8605,6 +8624,8 @@
      its check on that step, of its wording or the only one there, also when a verdict of a finding that is gone has the
      same wording; findings with one key are one finding, as they share its verdict. In the owner's sessions a fresh
      import that numbered the steps after 70 one lower lost 3 to 4 verdicts of 8 to 18 so.
+     Since 0.8.19 a verdict under a key of an older version (legacyKey: without the hash of the message) goes first to
+     every finding that key was, each with its own copy: the findings it named as one get the verdict they showed.
      → how many verdicts moved */
   function carryVerdicts(s) {
     if (!s) return 0;
@@ -8631,8 +8652,9 @@
      by default). → how many moved */
   function carryKeys(map, all, steps, remake) {
     const now = new Set(all.map(fkey));
-    let moved = 0;
-    const words = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
+    let moved = legacyPass(map, all, steps, remake, now);
+    // the wording a key keeps, its numbers aside: the start of the message, without the hash of all of it (0.8.19)
+    const words = (k) => k.split("@").slice(2).join("@").replace(HASHED, "").replace(/\d+/g, "#");
     // the findings with nothing under their key, one per key: findings with one key share its verdict
     const free = (pick) => {
       const seen = new Map();
@@ -8674,6 +8696,44 @@
       g.now.sort((a, b) => a.seq - b.seq);
       g.old.forEach((k, i) => move(k, g.now[i]));
     }
+    return moved;
+  }
+  /* 0.8.19: a key of an older version (no hash of the message) to every finding it was: of its check, at its step (or
+     the step it is now, steps), with that start of the message and a key of its own that holds nothing. Each gets a
+     copy (remake, or a shallow copy of an object), and the old key goes. Findings whose text is not longer than the
+     start keep the old key as it is, so it is never "loose". → how many findings got one */
+  function legacyPass(map, all, steps, remake, now) {
+    let moved = 0;
+    for (const k of Object.keys(map)) {
+      if (now.has(k) || HASHED.test(k)) continue;
+      const [check, seq] = k.split("@");
+      const at = steps ? steps[seq] : Number(seq);
+      if (at === undefined) continue;
+      const text = k.split("@").slice(2).join("@");
+      const hits = all.filter((f) => f.check === check && f.seq === at && legacyKey(f).split("@").slice(2).join("@") === text && !map[fkey(f)]);
+      const keys = [...new Set(hits.map(fkey))];
+      if (!keys.length) continue;
+      const value = map[k];
+      for (const nk of keys) {
+        const f = hits.find((x) => fkey(x) === nk);
+        map[nk] = remake ? remake(value, Number(seq), f) : value && typeof value === "object" ? Object.assign({}, value) : value;
+        now.add(nk);
+        moved++;
+      }
+      delete map[k];
+    }
+    return moved;
+  }
+  /* The keys of a stored session written by an older version, moved to this version's (0.8.19) in place: its verdicts
+     and its model's suggestions (s.suggest.items). The store calls it on every session it reads, so the panel, the
+     summaries and the reports find a verdict before the session is analyzed again. → how many moved */
+  function moveLegacyKeys(s) {
+    if (!s || typeof s !== "object") return 0;
+    const all = [...(Array.isArray(s.findings) ? s.findings : []), ...(Array.isArray(s.calibHidden) ? s.calibHidden : [])];
+    if (!all.length) return 0;
+    let moved = 0;
+    for (const map of [s.verdicts, s.suggest && s.suggest.items])
+      if (map && typeof map === "object") moved += legacyPass(map, all, null, null, new Set(all.map(fkey)));
     return moved;
   }
   /* Import again (0.8.11): which new step each old step is, for carryVerdicts. A step is known by its time, tool (or
@@ -9058,6 +9118,8 @@
     scriptReplacements,
     blocksByTest,
     fkey,
+    legacyKey,
+    moveLegacyKeys,
     carryVerdicts,
     stepMap,
     snippet,
