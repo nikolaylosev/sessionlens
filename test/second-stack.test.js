@@ -328,3 +328,32 @@ test("the panel loads the second stack's engine and analyzes again when it has c
   assert.deepEqual(sb.errors, []);
   sb.close();
 });
+
+/* 0.8.17: the engine settled before the import was saved. Its event came when no session waited for it, and nothing
+   analyzed the session again: the test above failed now and then on CI (an engine slower to boot than the import), and
+   every time with an engine that boots at once. pendingSaved (main.js) takes an engine settled already as its event. */
+test("an engine that has settled before the session is saved: the session is analyzed again all the same, once", async () => {
+  const host = bootHost({ globalState: { settings: { profile: "qa-python", rulesTarget: "claude", modelPool: [], defaultModelId: null } } });
+  const sb = await openPage(host, {
+    engines: {
+      "lint-python.js": fakeTreeSitterEngine("LensLintPython", "python/swallowed-exception"),
+      "lint-php.js": fakeTreeSitterEngine("LensLintPhp", "php/swallowed-exception", 0),
+    },
+  });
+  await sb.ready();
+  sb.document.querySelector("#paste").value = MIXED;
+  sb.document.querySelector("#paste-name").value = "mixed at once";
+  sb.document.querySelector("#paste-go").dispatchEvent(new sb.window.MouseEvent("click", { bubbles: true }));
+  const puts = () => sb.sent.filter((m) => m.type === "session:put" && m.payload.session.name === "mixed at once");
+  const found = () => puts().length && puts()[puts().length - 1].payload.session.findings.some((f) => f.rule === "php/swallowed-exception");
+  for (const t = Date.now(); !found() && Date.now() - t < 8000;) await new Promise((r) => setTimeout(r, 30));
+  await sb.idle();
+  await new Promise((r) => setTimeout(r, 300));
+  await sb.idle();
+  assert.ok(found(), "the PHP engine's finding is saved");
+  const s = puts()[puts().length - 1].payload.session;
+  assert.equal(s.lintPending, undefined);
+  assert.ok(puts().length <= 3, `saved ${puts().length} times: the import, its analysis again, and no more`);
+  assert.deepEqual(sb.errors, []);
+  sb.close();
+});

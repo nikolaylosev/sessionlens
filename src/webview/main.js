@@ -227,12 +227,13 @@ export async function boot() {
 /* An engine finished loading here (or gave up): a session analyzed while it was loading (lintPending) is analyzed
      again. In a tab that is its own session; in the sidebar the background pass picks up every
      session saved with analyzedGen "". Nothing is written when the result did not change. */
+// the session's own engine's language, and its second stack's (0.8.12)
+const langsOf = (s) => [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p)));
 export function onEngineSettled(ev) {
   const language = ev && ev.detail && ev.detail.language;
   booted.then(async () => {
     const s = curS();
-    // the session's own engine, or one of its second stack's (0.8.12)
-    const langs = s ? [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p))) : [];
+    const langs = s ? langsOf(s) : [];
     if (s && s.lintPending && langs.includes(language)) {
       try {
         if (await updateSession(state.current, (x) => analyze(x), { skipIfSame: true })) renderReview();
@@ -242,6 +243,30 @@ export function onEngineSettled(ev) {
     }
     if (!IS_TAB && metas().some((m) => m.analyzedGen === "")) startBackground();
   });
+}
+
+/* A session saved while an engine it waits for was loading (lintPending), when that engine has settled already
+   (0.8.17): an import slower than the engine, as a second stack's engine is on a slow machine. The engine's event came
+   before the session was saved, so onEngineSettled found nothing waiting and nothing analyzed it again: the second
+   stack's findings never came (a test that failed now and then on CI, and every time with an engine that loads at
+   once). Called by store.js after each save: an engine that has settled counts as its event. Not while one of its
+   engines is still loading (its event is to come), and nothing is written when the result is the same: either keeps it
+   from going round, as an analysis with every engine settled leaves no lintPending. */
+export function pendingSaved(s) {
+  if (!s || !s.lintPending) return;
+  const st = langsOf(s).map((l) => LensLint.engineState(l));
+  if (st.includes("loading") || !st.some((x) => x === "ready" || x === "failed")) return;
+  const id = s.id;
+  setTimeout(async () => {
+    try {
+      if (await updateSession(id, (x) => analyze(x), { skipIfSame: true })) {
+        if (id === state.current) renderReview();
+        else rerender();
+      }
+    } catch (e) {
+      /* the next analysis tries again */
+    }
+  }, 0);
 }
 
 export async function repairLint() {
