@@ -10,6 +10,13 @@
   finding stayed high. The message is now left out of that comparison; a change of the value itself, of a literal in
   it, of the matcher, or a message added or dropped still counts. In the owner's 80 sessions one finding changes, from
   high to low.
+- **`hardcoded_base_url` no longer takes three kinds of address that no server has for a base URL.** A host under
+  `.example`, which RFC 2606 reserves as it does `.test` and `.invalid` (already skipped): `https://qa-page.example/`,
+  chosen so that no request can reach anything. A host of one letter, a stand-in in made-up data
+  (`entry("https://h/a", …)`). And an address with a space in it (`'https://shop.io/a b'`), which no request can be sent
+  to: a value for a validator to refuse. A fresh import of the owner's sessions gave 10 new such findings, 9 of them
+  these. `.example` inside a host (`shop.example.io`), a host of two letters and a space in a template's `${ … }` still
+  count.
 
 ## 0.8.16
 

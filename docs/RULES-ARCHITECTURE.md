@@ -1909,4 +1909,6 @@ configs); retries on one test (`describe.configure({ retries })`, `@flaky`, `[Re
 `hardcoded_base_url` skips runner configs too: `baseURL` in `playwright.config.ts` is what its rule asks for.
 It reads a host in a regular expression with its escaped dots (``new RegExp(`^https://shop\\.io`)`` is `shop.io`, one
 finding with `https://shop.io` in the same file; until 0.1.125 it was also `shop`), and a bare `www` (`https://www` in a
-test title) is not a host.
+test title) is not a host. Since 0.8.17 no server's address either: a host under RFC 2606's `.example` (as `.test` and
+`.invalid`), a host of one letter (`https://h/a`, a stand-in in made-up data), and an address with a space in its string
+literal (`'https://shop.io/a b'`, a value for a validator to refuse; a space in a template's `${ … }` is code).
