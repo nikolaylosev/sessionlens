@@ -125,7 +125,7 @@ const TOOLS = [
     name: "get_report",
     title: "The person's review of a session handed to the panel",
     description:
-      "What became of a session submitted with toPanel, by the id in its answer's panel.inbox: state waiting (no editor has taken it yet), imported (not analyzed yet), open (the person has not marked it reviewed), reviewed or deleted, with the findings and the person's verdict on each. Once reviewed, a finding the person confirmed is a block for the worker, one they called false a note, and one they marked right but not the work's fault (person.notWorker) a note too.",
+      "What became of a session submitted with toPanel, by the id in its answer's panel.inbox: state waiting (no editor has taken it yet), imported (not analyzed yet), open (the person has not marked it reviewed), reviewed or deleted, with the findings and the person's verdict on each. Once reviewed, a finding the person confirmed is a block for the worker, one they called false a note, and one they marked right but not the work's fault (person.notWorker) a note too. person.blind, when there is one, is the verdict the person gave first with every suggestion, yours too, hidden.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string", description: "The id from submit_session's panel.inbox" } },
@@ -495,6 +495,10 @@ function createServer(opts) {
             ...(Lens.notWorker(f.verdict) ? { notWorker: true } : {}),
             note: String(f.verdict.note || ""),
             from: fromOf(f.verdict),
+            /* blind (0.8.17): the first verdict the person gave while the suggestions, the model's and the orchestrator's,
+               were hidden (the blind sample, 0.8.14; Lens.blindOf): what they decided with no suggestion in sight. It may
+               differ from verdict, if they changed it after the suggestions opened. Absent for any other finding */
+            ...(Lens.blindOf(f.verdict) ? { blind: Lens.blindOf(f.verdict) } : {}),
           }
         : null;
     const judged = (f) => {
@@ -525,6 +529,7 @@ function createServer(opts) {
         notWorker: findings.filter((f) => f.person && f.person.notWorker).length,
         false: by("fp"),
         open: findings.filter((f) => !f.person).length,
+        blind: findings.filter((f) => f.person && f.person.blind).length, // judged with the suggestions hidden (0.8.17)
       },
       findings,
       context: rep.findings.filter((f) => context.has(f.check)).map(aside),

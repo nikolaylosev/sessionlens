@@ -754,7 +754,10 @@ each has `person`: the person's verdict (`ok` or `fp`) and note, or `null`; sinc
 when they confirmed it as right but not the work's fault (the panel's **Not the work**: the brief, the task or the
 plan was wrong, or a later change fixed it). Since 0.1.148 `person.from` says whether
 they took it with **Use** from a suggestion, `orchestrator` (yours, `suggest_verdicts`) or `model`, or decided alone
-(`null`). The person's verdict decides the action:
+(`null`). Since 0.8.17 `person.blind` (`ok` or `fp`) is the verdict they gave first while every suggestion, yours
+too, was hidden (the panel's blind sample): what they decided with no suggestion in sight. It may differ from
+`person.verdict`, if they changed it once the suggestions opened; a finding outside the sample has none, and
+`counts.blind` says how many have one. The person's verdict decides the action:
 a finding they confirmed is a `block` with `who: "worker"`, so the work goes back to the agent, with their note as
 the reason; one they marked false is a `note`, and so is one with `person.notWorker`: do not return the work for it.
 `verdict` is the analysis's, `afterReview` the verdict without the findings marked false or right but not the work's,

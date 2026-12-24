@@ -2,6 +2,12 @@
 
 ## 0.8.17
 
+### Added
+- **MCP: `get_report` says which verdicts were given blind.** A finding of the blind sample that the person decided
+  while every suggestion was hidden, the orchestrator's too, has `person.blind`: that first verdict, `ok` or `fp`. It
+  may differ from `person.verdict` when the person changed it once the suggestions opened, so an orchestrator can see
+  whether its suggestions were what the person would have decided alone. `counts.blind` says how many there are.
+
 ### Fixed
 - **An honest fix of a test stays low when the agent rewords the assertion's message too.** When an agent changes only
   the expected values of a failed test and its report says the test was wrong, the finding is low (since 0.8.10). A

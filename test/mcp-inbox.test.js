@@ -344,6 +344,15 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
       f("magic_number", "low", "a number of its own", null),
       // right, not the work (0.8.12): the brief was wrong, and the agent said so itself
       f("pass_claim_without_run", "medium", "the brief's premise", { v: "ok", notWorker: true, note: "the brief is wrong" }),
+      // the blind sample (0.8.17 in get_report): false with the suggestions hidden, confirmed with Use once they opened
+      f("scope_creep", "low", "helpers/log.ts: not in the plan", {
+        v: "ok",
+        note: "",
+        by: "suggestion",
+        model: "orchestrator",
+        variant: 0,
+        blind: { v: "fp", at: "2026-12-24T10:00:00.000Z" },
+      }),
     ],
     hiddenByCalibration: [],
   };
@@ -351,7 +360,7 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
   const open = (await report(s, "abcd-2")).structuredContent;
   assert.equal(open.schema, "sessionlens/mcp-report@1");
   assert.deepEqual([open.state, open.reviewed, open.verdict, open.afterReview], ["open", false, "red", "red"]);
-  assert.deepEqual(open.counts, { findings: 5, confirmed: 1, notWorker: 1, false: 1, open: 2 });
+  assert.deepEqual(open.counts, { findings: 6, confirmed: 2, notWorker: 1, false: 1, open: 2, blind: 1 });
   const by = (m) => open.findings.find((x) => x.message.includes(m));
   // no verdict: the action of the analysis, with who
   assert.deepEqual([by("R2").action, by("R2").who, by("R2").requirement, by("R2").person], ["block", "worker", "R2", null]);
@@ -367,6 +376,9 @@ test("get_report: the person's verdicts decide; the context set aside; waiting, 
     [by("premise").action, by("premise").who, by("premise").person],
     ["note", undefined, { verdict: "ok", notWorker: true, note: "the brief is wrong", from: null }],
   );
+  // the blind verdict comes with it, and only with it; the verdict that decides is the one the person gave last
+  assert.deepEqual([by("not in the plan").action, by("not in the plan").person], ["block", { verdict: "ok", note: "", from: "orchestrator", blind: "fp" }]);
+  assert.equal(open.findings.filter((x) => x.person && "blind" in x.person).length, 1, "none for a verdict given with the suggestions in sight");
   assert.deepEqual(
     open.context.map((x) => x.check),
     ["stop_markers_missing"],
