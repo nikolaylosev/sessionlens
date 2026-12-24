@@ -861,47 +861,80 @@
     });
     return parts.join("\n");
   }
-  function effect(check, since) {
-    const before = [], after = [], at = Date.parse(since), can = /* @__PURE__ */ new Map();
+  var DAY = 864e5;
+  var GROUP_DAYS = 7;
+  var ENOUGH_AFTER = 5;
+  function aroundMove(checks, from, to) {
+    const before = [], after = [], can = /* @__PURE__ */ new Map();
     let late = 0;
     for (const m of shownMetas()) {
       if (isDemo(m)) continue;
-      if (!can.has(m.profile)) can.set(m.profile, profileChecks(m.profile).has(check));
-      if (!can.get(m.profile)) continue;
-      (Date.parse(m.started || m.created) >= at ? after : before).push(((m.checkStats || {})[check] || { total: 0 }).total);
-      if (m.started && Date.parse(m.started) < at && Date.parse(m.created) >= at) late++;
+      if (!can.has(m.profile)) {
+        const pc = profileChecks(m.profile);
+        can.set(
+          m.profile,
+          checks.filter((c) => pc.has(c))
+        );
+      }
+      const own = can.get(m.profile);
+      if (!own.length) continue;
+      const n = own.reduce((x, c) => x + ((m.checkStats || {})[c] || { total: 0 }).total, 0);
+      const t = Date.parse(m.started || m.created);
+      if (t >= to) after.push(n);
+      else if (!(t >= from)) before.push(n);
+      if (m.started && Date.parse(m.started) < from && Date.parse(m.created) >= from) late++;
     }
-    const avgNum = (a2) => a2.length ? a2.reduce((x, y) => x + y, 0) / a2.length : null;
-    const avg = (a2) => {
-      const v = avgNum(a2);
-      return v == null ? "—" : v.toFixed(2);
+    return { before, after, late };
+  }
+  var avgNum = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  var avgText = (a) => {
+    const v = avgNum(a);
+    return v == null ? "—" : v.toFixed(2);
+  };
+  var change = (before, after) => {
+    const b = +avgText(before), a = +avgText(after);
+    const d = before.length && b > 0 ? Math.round((1 - a / b) * 100) : null;
+    return d != null ? ` — ${d > 0 ? "−" : "+"}${Math.abs(d)}%` : "";
+  };
+  function effect(check, since) {
+    const at = Date.parse(since);
+    const { before, after, late } = aroundMove([check], at, at);
+    const group = Object.entries(state.rulesApplied || {}).filter(([k, d]) => k !== check && Math.abs(Date.parse(d) - at) <= GROUP_DAYS * DAY).map(([k]) => k).sort();
+    const list = group.slice(0, 3).join(", ") + (group.length > 3 ? ", …" : "");
+    const groupNote = group.length ? T("eff_conf_group", { n: group.length, list, days: GROUP_DAYS }) : "";
+    const together = () => {
+      if (!group.length) return "";
+      const days = [at, ...group.map((k) => Date.parse(state.rulesApplied[k]))];
+      const g = aroundMove([check, ...group], Math.min(...days), Math.max(...days));
+      return `<div class="eff-note eff-group">${esc(
+        T("eff_group", { n: group.length + 1, b: avgText(g.before), nb: g.before.length, a: avgText(g.after), na: g.after.length, d: change(g.before, g.after) })
+      )}</div>`;
     };
     const lateNote = late ? T("eff_late", { n: late }) : "";
     if (!after.length)
       return `<div class="eff-chart">
-      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${avgNum(before) ? 100 : 0}%"></div></div><span class="eff-val">${avg(before)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${avgNum(before) ? 100 : 0}%"></div></div><span class="eff-val">${avgText(before)}</span></div>
       <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"></div><span class="eff-val">—</span></div>
-    </div><div class="eff-note">${T("eff_no_after", { b: avg(before), n: before.length })}${lateNote}</div>`;
+    </div><div class="eff-note">${T("eff_no_after", { b: avgText(before), n: before.length })}${lateNote}${esc(groupNote)}</div>${together()}`;
     const bNum = avgNum(before), aNum = avgNum(after);
-    const b = +avg(before), a = +avg(after);
-    const d = before.length && b > 0 ? Math.round((1 - a / b) * 100) : null;
+    const fewNote = after.length < ENOUGH_AFTER ? T("eff_conf_few", { n: after.length, need: ENOUGH_AFTER }) : "";
     const note = T("eff", {
-      b: avg(before),
+      b: avgText(before),
       nb: before.length,
-      a: avg(after),
+      a: avgText(after),
       na: after.length,
-      d: d != null ? ` — ${d > 0 ? "−" : "+"}${Math.abs(d)}%` : "",
-      few: after.length < 5 ? T("eff_few") : ""
+      d: change(before, after),
+      few: fewNote + groupNote
     });
     const max = Math.max(bNum || 0, aNum, 0.01);
     const bw = bNum ? Math.max(3, Math.round(bNum / max * 100)) : 0;
     const aw = Math.max(3, Math.round(aNum / max * 100));
-    const dir = bNum == null ? "flat" : aNum < bNum ? "good" : aNum > bNum ? "bad" : "flat";
+    const dir = fewNote || groupNote ? "" : bNum == null ? "flat" : aNum < bNum ? "good" : aNum > bNum ? "bad" : "flat";
     const chart = `<div class="eff-chart">
-      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${bw}%"></div></div><span class="eff-val">${avg(before)}</span></div>
-      <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"><div class="eff-bar ${dir}" style="width:${aw}%"></div></div><span class="eff-val">${avg(after)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${bw}%"></div></div><span class="eff-val">${avgText(before)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"><div class="eff-bar${dir ? " " + dir : ""}" style="width:${aw}%"></div></div><span class="eff-val">${avgText(after)}</span></div>
     </div>`;
-    return chart + `<div class="eff-note">${note}</div>`;
+    return chart + `<div class="eff-note">${esc(note)}</div>${together()}`;
   }
   async function logCal(task, raw, error) {
     if (!raw) return;

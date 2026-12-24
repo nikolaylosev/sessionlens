@@ -721,25 +721,72 @@ export function pickedRulesMd() {
    0.1.116: a session counts when the agent ran it (Lens.sessionSummary's started; created, the time of the import,
    when the transcript has no times); only sessions of the profiles that can report the check, a session without the
    finding as 0; the demo session never. Every source together: the effect is about what the agent does, and a
-   finding an engine started to report is not the rule's failure. */
-export function effect(check, since) {
+   finding an engine started to report is not the rule's failure.
+   0.8.17, confounded (owner, 24.12): a change after the move is not this rule's alone when other rules were moved within
+   GROUP_DAYS of it, or when fewer than ENOUGH_AFTER sessions ran after it. All 11 of the owner's moved rules were marked
+   on one day, so each rule's bar showed what the eleven did together, and what else changed in the work then. Such a
+   chart is drawn in no colour of its own, the note says why, and with other rules moved then a second line gives their
+   effect together: their findings per session before the first of them was moved and after the last. */
+const DAY = 86400000,
+  GROUP_DAYS = 7,
+  ENOUGH_AFTER = 5;
+/* the sessions that can report any of the checks: the sum of their findings per session, before `from` and from `to`
+   on (a session between the two counts for neither); late, those imported after `from` that ran before it */
+function aroundMove(checks, from, to) {
   const before = [],
     after = [],
-    at = Date.parse(since),
-    can = new Map(); // profile → can it report the check
+    can = new Map(); // profile → the checks of these it can report
   let late = 0; // imported after the move, but the agent ran it before: the date may be later than the real move
   for (const m of shownMetas()) {
     if (isDemo(m)) continue;
-    if (!can.has(m.profile)) can.set(m.profile, profileChecks(m.profile).has(check));
-    if (!can.get(m.profile)) continue;
+    if (!can.has(m.profile)) {
+      const pc = profileChecks(m.profile);
+      can.set(
+        m.profile,
+        checks.filter((c) => pc.has(c)),
+      );
+    }
+    const own = can.get(m.profile);
+    if (!own.length) continue;
+    const n = own.reduce((x, c) => x + ((m.checkStats || {})[c] || { total: 0 }).total, 0);
+    const t = Date.parse(m.started || m.created);
     // a session without a readable time goes before, as it did when created was compared as text
-    (Date.parse(m.started || m.created) >= at ? after : before).push(((m.checkStats || {})[check] || { total: 0 }).total);
-    if (m.started && Date.parse(m.started) < at && Date.parse(m.created) >= at) late++;
+    if (t >= to) after.push(n);
+    else if (!(t >= from)) before.push(n);
+    if (m.started && Date.parse(m.started) < from && Date.parse(m.created) >= from) late++;
   }
-  const avgNum = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-  const avg = (a) => {
-    const v = avgNum(a);
-    return v == null ? "—" : v.toFixed(2);
+  return { before, after, late };
+}
+const avgNum = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+const avgText = (a) => {
+  const v = avgNum(a);
+  return v == null ? "—" : v.toFixed(2);
+};
+// " — −40%": how much fewer after than before, when there is a before to compare with
+const change = (before, after) => {
+  const b = +avgText(before),
+    a = +avgText(after);
+  const d = before.length && b > 0 ? Math.round((1 - a / b) * 100) : null;
+  return d != null ? ` — ${d > 0 ? "−" : "+"}${Math.abs(d)}%` : "";
+};
+export function effect(check, since) {
+  const at = Date.parse(since);
+  const { before, after, late } = aroundMove([check], at, at);
+  // the other rules moved within GROUP_DAYS of this one, by name
+  const group = Object.entries(state.rulesApplied || {})
+    .filter(([k, d]) => k !== check && Math.abs(Date.parse(d) - at) <= GROUP_DAYS * DAY)
+    .map(([k]) => k)
+    .sort();
+  const list = group.slice(0, 3).join(", ") + (group.length > 3 ? ", …" : "");
+  const groupNote = group.length ? T("eff_conf_group", { n: group.length, list, days: GROUP_DAYS }) : "";
+  // what the rules moved then did together: before the first of them, after the last
+  const together = () => {
+    if (!group.length) return "";
+    const days = [at, ...group.map((k) => Date.parse(state.rulesApplied[k]))];
+    const g = aroundMove([check, ...group], Math.min(...days), Math.max(...days));
+    return `<div class="eff-note eff-group">${esc(
+      T("eff_group", { n: group.length + 1, b: avgText(g.before), nb: g.before.length, a: avgText(g.after), na: g.after.length, d: change(g.before, g.after) }),
+    )}</div>`;
   };
   // only while the "after" row is empty: that is when a date later than the real move hides the effect
   const lateNote = late ? T("eff_late", { n: late }) : "";
@@ -748,31 +795,30 @@ export function effect(check, since) {
   // the "after" row, so a rule could show no chart for a long time.
   if (!after.length)
     return `<div class="eff-chart">
-      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${avgNum(before) ? 100 : 0}%"></div></div><span class="eff-val">${avg(before)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${avgNum(before) ? 100 : 0}%"></div></div><span class="eff-val">${avgText(before)}</span></div>
       <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"></div><span class="eff-val">—</span></div>
-    </div><div class="eff-note">${T("eff_no_after", { b: avg(before), n: before.length })}${lateNote}</div>`;
+    </div><div class="eff-note">${T("eff_no_after", { b: avgText(before), n: before.length })}${lateNote}${esc(groupNote)}</div>${together()}`;
   const bNum = avgNum(before),
     aNum = avgNum(after);
-  const b = +avg(before),
-    a = +avg(after);
-  const d = before.length && b > 0 ? Math.round((1 - a / b) * 100) : null;
+  const fewNote = after.length < ENOUGH_AFTER ? T("eff_conf_few", { n: after.length, need: ENOUGH_AFTER }) : "";
   const note = T("eff", {
-    b: avg(before),
+    b: avgText(before),
     nb: before.length,
-    a: avg(after),
+    a: avgText(after),
     na: after.length,
-    d: d != null ? ` — ${d > 0 ? "−" : "+"}${Math.abs(d)}%` : "",
-    few: after.length < 5 ? T("eff_few") : "",
+    d: change(before, after),
+    few: fewNote + groupNote,
   });
   const max = Math.max(bNum || 0, aNum, 0.01);
   const bw = bNum ? Math.max(3, Math.round((bNum / max) * 100)) : 0;
   const aw = Math.max(3, Math.round((aNum / max) * 100));
-  const dir = bNum == null ? "flat" : aNum < bNum ? "good" : aNum > bNum ? "bad" : "flat";
+  // confounded: no colour that says the rule helped or hurt
+  const dir = fewNote || groupNote ? "" : bNum == null ? "flat" : aNum < bNum ? "good" : aNum > bNum ? "bad" : "flat";
   const chart = `<div class="eff-chart">
-      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${bw}%"></div></div><span class="eff-val">${avg(before)}</span></div>
-      <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"><div class="eff-bar ${dir}" style="width:${aw}%"></div></div><span class="eff-val">${avg(after)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_before")}</span><div class="eff-track"><div class="eff-bar" style="width:${bw}%"></div></div><span class="eff-val">${avgText(before)}</span></div>
+      <div class="eff-row"><span class="eff-lbl">${T("eff_after")}</span><div class="eff-track"><div class="eff-bar${dir ? " " + dir : ""}" style="width:${aw}%"></div></div><span class="eff-val">${avgText(after)}</span></div>
     </div>`;
-  return chart + `<div class="eff-note">${note}</div>`;
+  return chart + `<div class="eff-note">${esc(note)}</div>${together()}`;
 }
 
 export async function logCal(task, raw, error) {

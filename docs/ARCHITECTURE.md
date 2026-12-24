@@ -1283,7 +1283,9 @@ flowchart TD
   while its source has fewer than 10 verdicts; the Calibration table says "on trial" (RA §5.2).
 - **Effect of a moved rule** (`effect()`): findings per session before and after the day the rule was marked
   Moved. A session counts by when the agent ran it (`started`, else `created`), only sessions of the profiles that
-  can report the check count, and the demo never does (0.1.116).
+  can report the check count, and the demo never does (0.1.116). Confounded (0.8.17): other rules moved within
+  `GROUP_DAYS` (7) of it, or fewer than `ENOUGH_AFTER` (5) sessions after; the bar has no colour of its own, the note
+  says why, and a group gets a line of its effect together (`aroundMove()` from the first move to the last).
 - **Rules tab:** the rule book — wording, severity and on/off of every check, grouped like the registry; changes
   re-analyze the sessions; the book exports and imports as a diff (`rules.json`, RA §4). **Show checks for** narrows
   the list to one profile's checks (a view only, since 0.1.114).
