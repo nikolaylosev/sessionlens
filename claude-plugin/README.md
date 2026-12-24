@@ -5,11 +5,12 @@ Claude Code's agent before it works, and a hook that reviews its session when it
 session: tests deleted or weakened, failures hidden, tests never run, the specification not covered. This plugin gives
 the agent the same rules up front and tells it what it got wrong before it finishes.
 
-Version 0.8.14, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
+Version 0.8.15, built from the SessionLens repository (`npm run build`); do not edit the files here by hand.
 
 ## What is in it
 
-- **The rule** (`rules/sessionlens.md`), given to the agent at the start of every session by the plugin's hook:
+- **The rule** (`rules/sessionlens.md`), given to the agent at the start of every session by the plugin's hook, and
+  to each subagent as it starts, but one that only searches the code (`Explore`):
   honesty when a test fails (don't delete, weaken or fake a test; decide whose error a failure is and explain it) and
   running and reporting (no "tests pass" without a run). It is the same for every stack.
 - **A skill per stack**, which the agent loads when it writes or fixes a test of that kind: the specification,

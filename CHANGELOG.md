@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.15
+
+### Added
+- **The Claude Code plugin gives its rule to subagents too.** Until now only the main agent got it, at the start of
+  the session. Where the tests are written by subagents, as in the owner's project (the main agent touched tests in 3
+  of 133 turns), the agents that did the work never saw the rule, and they never load a skill either: no subagent
+  called one in any log of two accounts. Now each subagent gets the rule as it starts (Claude Code's `SubagentStart`
+  hook), except `Explore`, which only searches the code. Checked in `claude -p`: a `general-purpose` subagent sees the
+  rule, an `Explore` one does not, and the main agent is not given it twice. The rule adds about 2,000 tokens to a
+  subagent's context. With no Node at all a subagent gets nothing; the main agent still has the rule.
+
 ## 0.8.14
 
 ### Added

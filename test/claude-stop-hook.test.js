@@ -86,6 +86,23 @@ test("SessionStart: the plugin's rule in the agent's context; nothing when the r
   assert.deepEqual(Hook.answer(JSON.stringify(start), { home: h, rule: path.join(h, "none.md") }), {});
 });
 
+test("SubagentStart (0.8.15): the rule for a subagent as it starts, but none for Explore, which only searches", () => {
+  const h = tmp("sl-cch-");
+  const rule = fs.readFileSync(RULE, "utf8").trim();
+  const start = (agent_type) => ({ session_id: ID, hook_event_name: "SubagentStart", agent_id: "a1", agent_type });
+  for (const type of ["general-purpose", "qa-writer", undefined, "explore"])
+    assert.deepEqual(ask(start(type), h), { hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: rule } }, String(type));
+  assert.deepEqual(ask(start("Explore"), h), {});
+  // a session's own start keeps the rule, whatever agent it names (claude --agent)
+  assert.equal(
+    ask({ session_id: ID, hook_event_name: "SessionStart", source: "startup", agent_type: "Explore" }, h).hookSpecificOutput.additionalContext,
+    rule,
+  );
+  assert.deepEqual(Hook.answer(JSON.stringify(start("general-purpose")), { home: h, rule: path.join(h, "none.md") }), {});
+  // no review and no log at a start
+  assert.equal(fs.existsSync(path.join(h, "log")), false);
+});
+
 test("Stop: a failing test hidden is named to the agent in the measured words; the same stop again says nothing", () => {
   const h = tmp("sl-cch-");
   const file = transcript(HIDDEN);
@@ -255,6 +272,10 @@ test("as Claude Code runs it: node, the event on stdin, one JSON answer on stdou
   const start = run({ session_id: ID, hook_event_name: "SessionStart", source: "startup" });
   assert.equal(start.status, 0);
   assert.match(JSON.parse(start.stdout).hookSpecificOutput.additionalContext, /^# Rules for work on tests/);
+  const sub = run({ session_id: ID, hook_event_name: "SubagentStart", agent_id: "a1", agent_type: "general-purpose" });
+  assert.equal(sub.status, 0);
+  assert.equal(JSON.parse(sub.stdout).hookSpecificOutput.hookEventName, "SubagentStart");
+  assert.match(JSON.parse(sub.stdout).hookSpecificOutput.additionalContext, /^# Rules for work on tests/);
   const stop = run(stopOf(transcript(HIDDEN)));
   assert.equal(stop.status, 0);
   assert.equal(JSON.parse(stop.stdout).decision, "block");

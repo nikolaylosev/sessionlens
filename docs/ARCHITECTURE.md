@@ -92,7 +92,7 @@ flowchart TB
   CORE["Shared core, media/<br/>lens.js · analyze.js · lint.js · rules.js<br/>spec.js · report.js · checks.js · i18n.js"]
 
   LOGS --> EXT & CLI & MCP
-  CCA -. "SessionStart, Stop, SubagentStop" .-> CPH
+  CCA -. "SessionStart, SubagentStart, Stop, SubagentStop" .-> CPH
   CUA -. "each command and edit, stop" .-> CUH
   EXT & CLI & MCP & CPH & CUH --> CORE
 
@@ -112,7 +112,7 @@ flowchart TB
 | Editor extension | the reviewer | the findings on the session's tab, Confirm / False, rules for the agent's files | every verdict of the editor's sessions | yes |
 | `sessionlens analyze` | a person or a CI job | text, Markdown or the Report .json; exit code 1 with `--fail-on` | only with `--verdicts` | yes (`cli/lib/engines.js`) |
 | `sessionlens mcp` | an orchestrating agent | the verdict and each finding's action (block, ask, note); the person's verdicts by `get_report` | `--verdicts`, else the counts in `~/.sessionlens/verdicts/` | yes |
-| Claude Code plugin | Claude Code's hooks | the rule at SessionStart; at Stop and SubagentStop `{"decision":"block","reason"}`, once per reply | none | no: a hook has a few seconds |
+| Claude Code plugin | Claude Code's hooks | the rule at SessionStart and SubagentStart; at Stop and SubagentStop `{"decision":"block","reason"}`, once per reply | none | no: a hook has a few seconds |
 | Cursor plugin | Cursor's hooks | a line in its log after each command and edit; `{"followup_message"}` at the stop | none | no |
 
 The extension alone can ask a model through the person's own CLI; the CLI's `--review` asks a provider's API with a
@@ -275,7 +275,7 @@ flowchart LR
   subgraph Before["Before the agent works"]
     B1["Rules tab: Write to project<br/>.claude/rules/sessionlens.md · CLAUDE.md<br/>AGENTS.md · .cursor/rules · SKILL.md"]
     B2["sessionlens rules<br/>--as rule | mdc | skill"]
-    B3["Plugins: the rule at SessionStart in Claude Code,<br/>an alwaysApply rule in Cursor,<br/>a skill per profile"]
+    B3["Plugins: the rule at SessionStart and SubagentStart in Claude Code,<br/>an alwaysApply rule in Cursor,<br/>a skill per profile"]
   end
   subgraph During["While it works"]
     D1["Cursor hook, each command and edit<br/>→ ~/.cursor/sessionlens/log/"]
@@ -429,8 +429,9 @@ media/                everything the webview loads (also required by Node tests)
   app.js              GENERATED from src/webview by `npm run build` — never edit by hand
   cursor-hook.js      GENERATED from src/hook: the Cursor hook, Node, not loaded by the page (0.1.130); with --plugin
                       (the Cursor plugin's copy, 0.8.0) it also reviews the session when the agent stops
-  claude-hook.js      GENERATED from src/hook: the Claude Code plugin's hook (0.8.3): the rule at SessionStart, the
-                      review at Stop, a subagent's own at SubagentStop (0.8.10); copied into claude-plugin/, not in the .vsix
+  claude-hook.js      GENERATED from src/hook: the Claude Code plugin's hook (0.8.3): the rule at SessionStart and
+                      SubagentStart (0.8.15, not for Explore), the review at Stop, a subagent's own at SubagentStop
+                      (0.8.10); copied into claude-plugin/, not in the .vsix
   sidepanel.html, styles.css, icon.*
 
 src/hook/             the Cursor hook's source (0.1.130): after each command and file edit of a Cursor agent, one
@@ -477,8 +478,8 @@ cursor-plugin/        the Cursor plugin, built: .cursor-plugin/plugin.json, rule
                       hooks/hooks.json and hooks/sessionlens-hook.js (a copy of media/cursor-hook.js, run with --plugin:
                       it records the runs and reviews the session at a stop, 0.8.0); left out of the .vsix
 claude-plugin/        the Claude Code plugin, built (0.8.3): .claude-plugin/plugin.json, rules/sessionlens.md (given
-                      by the hook at SessionStart), skills/*/SKILL.md, hooks/hooks.json (SessionStart, Stop,
-                      SubagentStop) and hooks/sessionlens-hook.js (a copy of media/claude-hook.js); since 0.8.11 also
+                      by the hook at SessionStart and SubagentStart), skills/*/SKILL.md, hooks/hooks.json
+                      (SessionStart, SubagentStart, Stop, SubagentStop) and hooks/sessionlens-hook.js (a copy of media/claude-hook.js); since 0.8.11 also
                       hooks/without-node.sh (from src/hook) and without-node.json, for a PATH with no node; left out of the .vsix
 .github/workflows/    ci.yml (3 OS), release.yml (tag → Marketplace + Open VSX + npm)
 ```

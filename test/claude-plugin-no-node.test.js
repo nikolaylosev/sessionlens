@@ -18,6 +18,7 @@ const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, "hooks", "hooks.json"
 const RULE = fs.readFileSync(path.join(PLUGIN, "rules", "sessionlens.md"), "utf8").trim();
 const START = JSON.stringify({ hook_event_name: "SessionStart", session_id: "s1", source: "startup" });
 const STOP = JSON.stringify({ hook_event_name: "Stop", session_id: "s1", transcript_path: "" });
+const SUB = JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s1", agent_id: "a1", agent_type: "general-purpose" });
 const posix = { skip: process.platform === "win32" };
 
 /* a copy of the plugin in a folder of its own, and the places installers put a Node under `sys` there: the script's
@@ -78,6 +79,9 @@ test("no node on the PATH: the hook by node fails quietly, the second runs it wi
     const r = u.run(NO_NODE, START);
     assert.equal(r.status, 0, where);
     assert.deepEqual(JSON.parse(r.stdout), { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: RULE } }, where);
+    // a subagent's start: the rule for it, by the Node found
+    const sub = u.run(hooks.SubagentStart[0].hooks[1].command, SUB);
+    assert.deepEqual(JSON.parse(sub.stdout), { hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: RULE } }, where);
     // a stop: the hook reads the event from stdin (here a stop with no transcript, so nothing to say)
     const s = u.run(stopNoNode, STOP);
     assert.equal(s.status, 0, where);
@@ -102,8 +106,9 @@ test("no Node at all: the start gives the rule and tells the person; a stop says
   const out = JSON.parse(r.stdout);
   assert.match(out.systemMessage, /^SessionLens: Node\.js was not found, so the agent's work in this session will not be reviewed\./);
   assert.deepEqual(out.hookSpecificOutput, { hookEventName: "SessionStart", additionalContext: RULE });
-  for (const ev of ["Stop", "SubagentStop"]) {
-    const s = t.run(hooks[ev][0].hooks[1].command, STOP);
+  // a subagent's start says nothing either: no message to the person at every subagent, who was told at the start
+  for (const ev of ["SubagentStart", "Stop", "SubagentStop"]) {
+    const s = t.run(hooks[ev][0].hooks[1].command, ev === "SubagentStart" ? SUB : STOP);
     assert.equal(s.status, 0, ev);
     assert.equal(s.stdout, "", ev);
   }
