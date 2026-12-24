@@ -5,7 +5,7 @@ import { state, T } from "./common.js";
 import { analyze } from "./analysis.js";
 import { renderReview } from "./review.js";
 import { rulesTimer } from "./rules.js";
-import { rerender } from "./main.js";
+import { pendingSaved, rerender } from "./main.js";
 
 // set in initStore(), in the order the single app.js ran its statements
 export let IS_TAB, BATCH, BG_PAUSE_MS, BG_AFTER_CHANGE_MS, sessionStore, genNow, needEngine, metas, shownMetas, curS, bgRun, bgTimer;
@@ -134,6 +134,7 @@ export async function updateSession(id, fn, opts = {}) {
     if (r && r.ok) {
       if (state.loaded[id] === s) state.revs[id] = r.rev;
       if (r.meta) state.index[id] = r.meta;
+      pendingSaved(s); // an engine it waits for may have settled before this save (0.8.17)
       return true;
     }
     if (r && r.skipped) return false;
@@ -156,6 +157,7 @@ export async function putNew(s) {
   const r = await sessionStore.put(s, { analyzedGen: state.gens[s.id] || "" });
   if (!r || !r.ok) throw new Error((r && r.error) || "could not save the session");
   if (r.meta) state.index[s.id] = r.meta;
+  pendingSaved(s); // an engine it waits for may have settled before this save (0.8.17)
   return r;
 }
 

@@ -755,7 +755,10 @@ as "not analysed with the current rules", and it will be picked up by
 a tab re-analyses its session if it has `lintPending`
 (`updateSession(..., { skipIfSame: true })` — no write if nothing
 changed), and the sidebar restarts the background pass if the index has
-sessions with `analyzedGen === ""`.
+sessions with `analyzedGen === ""`. Since 0.8.18 an engine that settled before such a
+session was saved counts as its event: after each save of a session with `lintPending`, `pendingSaved()`
+(main.js) analyses it again once none of its engines is loading any more and one is ready or failed (an
+import slower than a second stack's engine missed the event, and its findings never came).
 
 The three notes differ: `lint_loading` — the engine is loading;
 `lint_missing` — the engine file failed to load (or does not exist); `lint_failed` —

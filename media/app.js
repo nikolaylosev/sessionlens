@@ -3016,11 +3016,12 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
         });
       }, LINT_REPAIR_DELAY_MS);
   }
+  var langsOf = (s) => [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p)));
   function onEngineSettled(ev) {
     const language = ev && ev.detail && ev.detail.language;
     booted.then(async () => {
       const s = curS();
-      const langs = s ? [s.profile, ...(s.stacks || []).map((x) => x.profile)].map((p) => Lens.lintLanguage(Lens.profile(p))) : [];
+      const langs = s ? langsOf(s) : [];
       if (s && s.lintPending && langs.includes(language)) {
         try {
           if (await updateSession(state.current, (x) => analyze(x), { skipIfSame: true })) renderReview();
@@ -3029,6 +3030,21 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       }
       if (!IS_TAB && metas().some((m) => m.analyzedGen === "")) startBackground();
     });
+  }
+  function pendingSaved(s) {
+    if (!s || !s.lintPending) return;
+    const st = langsOf(s).map((l) => LensLint.engineState(l));
+    if (st.includes("loading") || !st.some((x) => x === "ready" || x === "failed")) return;
+    const id = s.id;
+    setTimeout(async () => {
+      try {
+        if (await updateSession(id, (x) => analyze(x), { skipIfSame: true })) {
+          if (id === state.current) renderReview();
+          else rerender();
+        }
+      } catch (e) {
+      }
+    }, 0);
   }
   async function repairLint() {
     if (IS_TAB || state.lintRepair >= LINT_REPAIR_VERSION || state.settings.lint === false) return;
@@ -3176,6 +3192,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       if (r && r.ok) {
         if (state.loaded[id] === s) state.revs[id] = r.rev;
         if (r.meta) state.index[id] = r.meta;
+        pendingSaved(s);
         return true;
       }
       if (r && r.skipped) return false;
@@ -3196,6 +3213,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const r = await sessionStore.put(s, { analyzedGen: state.gens[s.id] || "" });
     if (!r || !r.ok) throw new Error(r && r.error || "could not save the session");
     if (r.meta) state.index[s.id] = r.meta;
+    pendingSaved(s);
     return r;
   }
   async function ensureFresh(id, after) {

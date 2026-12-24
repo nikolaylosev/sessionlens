@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.18
+
+### Fixed
+- **A second stack's findings come after an import that took longer than its engine.** When a session's code is in two
+  languages, the panel loads the second language's engine and analyzes the session again once it has come. If the
+  engine came while the import was still saving the session, the panel heard of it before any session was waiting, and
+  the session kept its first analysis without that engine's findings until something else analyzed it again. Now a
+  session saved while it waits for an engine is analyzed again at once when that engine is ready already. The test of
+  this failed now and then on CI, and every time with an engine that loads at once.
+
 ## 0.8.17
 
 ### Added
