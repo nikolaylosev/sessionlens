@@ -449,6 +449,7 @@ Walk-through:
   rule, Starter count or skill example comes from it (`confirmedFor`); a skill's `reviews.md` and the review's .md list
   it apart. `verdicts.json` keeps the mark both ways, and the CLI's `--verdicts` counts it as `ok`. In `get_report` it is
   a `note` with `person.notWorker`, `afterReview` leaves it out like a false one, and `counts.notWorker` says how many.
+  Since 0.8.17 `get_report` also gives `person.blind`, the blind verdict (`Lens.blindOf`), and `counts.blind`.
 - **A verdict taken from a suggestion does not calibrate** (`Lens.calibrates`, exp/verdict-suggest). A model's variants
   of a verdict for a finding are kept on the session as `s.suggest` (`media/suggest.js`: `fromAnswer`, `itemFor`); the
   finding's card shows each in a block of its own (reason, quote, note; a drop-down until 0.1.150), and its **Use** saves it as the person's verdict with `by: "suggestion"`, the
