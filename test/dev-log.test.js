@@ -383,7 +383,7 @@ test("in the real panel: a tab's view, the analysis and a verdict go to the log;
   assert.equal(v.fkey, row.dataset.k);
   assert.equal(v.before, null);
   assert.deepEqual([v.after.v, v.after.note], ["fp", "a role exists"]);
-  assert.equal(`${v.finding.check}@${v.finding.seq}@${v.finding.message.slice(0, 40)}`, row.dataset.k);
+  assert.equal(require("../media/lens.js").fkey(v.finding), row.dataset.k);
   const e = got.find((l) => l.kind === "error");
   assert.deepEqual([e.page, e.message, e.source, e.line], ["tab", "boom", "app.js", 7]);
   assert.deepEqual(tab.errors, ["boom"]);

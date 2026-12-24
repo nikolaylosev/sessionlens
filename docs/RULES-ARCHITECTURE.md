@@ -838,8 +838,9 @@ summary stores the `analyzedGen` its findings were computed with.
   kept the findings of the version that analyzed it, and the new checks of 0.1.113 and 0.1.114 did not show up in it
   until a Rules edit.
 - **Verdicts across a rewording.** `LensAnalyze.analyze()` ends with `Lens.carryVerdicts(s)`: a verdict whose key (`fkey`:
-  check, step, the first 40 characters of the message) no longer matches a finding moves to the finding of the same
-  check and step, if exactly one such finding has no verdict of its own (shown or in `calibHidden`). So a finding a new
+  check, step, the first 40 characters of the message, and since 0.8.19 a hash of a longer message) no longer matches a
+  finding moves to the finding of the same check and step, if exactly one such finding has no verdict of its own (shown
+  or in `calibHidden`). A key of an older version, without the hash, goes first to every finding it was, a copy each. So a finding a new
   version words differently keeps its verdict and its weight in calibration; a finding that is gone keeps nothing.
   Since 0.1.127 a second pass follows a finding to another step: the import of 0.1.127 reads more steps (a subagent's,
   a file a command wrote) and fewer (Claude Code's own text in the person's turn), so the steps are numbered anew. A

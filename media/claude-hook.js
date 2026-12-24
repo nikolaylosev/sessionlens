@@ -8080,12 +8080,26 @@ var require_lens = __commonJS({
           }
         }
       );
-      const fkey = (f) => `${f.check}@${f.seq}@${String(f.message || "").slice(0, 40)}`;
+      const KEY_TEXT = 40;
+      function textHash(t) {
+        let h = 2166136261;
+        for (let i = 0; i < t.length; i++) {
+          h ^= t.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      const legacyKey = (f) => `${f.check}@${f.seq}@${String(f.message || "").slice(0, KEY_TEXT)}`;
+      const fkey = (f) => {
+        const m = String(f.message || "");
+        return legacyKey(f) + (m.length > KEY_TEXT ? "#" + textHash(m) : "");
+      };
+      const HASHED = /#[0-9a-f]{8}$/;
       function snippet(f) {
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.18";
+      const ANALYSIS_VERSION = "0.8.19";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -8117,8 +8131,8 @@ var require_lens = __commonJS({
       }
       function carryKeys(map, all, steps, remake) {
         const now = new Set(all.map(fkey));
-        let moved = 0;
-        const words2 = (k) => k.split("@").slice(2).join("@").replace(/\d+/g, "#");
+        let moved = legacyPass(map, all, steps, remake, now);
+        const words2 = (k) => k.split("@").slice(2).join("@").replace(HASHED, "").replace(/\d+/g, "#");
         const free = (pick) => {
           const seen = /* @__PURE__ */ new Map();
           for (const f of all) if (pick(f) && !map[fkey(f)] && !seen.has(fkey(f))) seen.set(fkey(f), f);
@@ -8155,6 +8169,37 @@ var require_lens = __commonJS({
           g.now.sort((a, b) => a.seq - b.seq);
           g.old.forEach((k, i) => move(k, g.now[i]));
         }
+        return moved;
+      }
+      function legacyPass(map, all, steps, remake, now) {
+        let moved = 0;
+        for (const k of Object.keys(map)) {
+          if (now.has(k) || HASHED.test(k)) continue;
+          const [check, seq] = k.split("@");
+          const at = steps ? steps[seq] : Number(seq);
+          if (at === void 0) continue;
+          const text = k.split("@").slice(2).join("@");
+          const hits = all.filter((f) => f.check === check && f.seq === at && legacyKey(f).split("@").slice(2).join("@") === text && !map[fkey(f)]);
+          const keys = [...new Set(hits.map(fkey))];
+          if (!keys.length) continue;
+          const value = map[k];
+          for (const nk of keys) {
+            const f = hits.find((x) => fkey(x) === nk);
+            map[nk] = remake ? remake(value, Number(seq), f) : value && typeof value === "object" ? Object.assign({}, value) : value;
+            now.add(nk);
+            moved++;
+          }
+          delete map[k];
+        }
+        return moved;
+      }
+      function moveLegacyKeys(s) {
+        if (!s || typeof s !== "object") return 0;
+        const all = [...Array.isArray(s.findings) ? s.findings : [], ...Array.isArray(s.calibHidden) ? s.calibHidden : []];
+        if (!all.length) return 0;
+        let moved = 0;
+        for (const map of [s.verdicts, s.suggest && s.suggest.items])
+          if (map && typeof map === "object") moved += legacyPass(map, all, null, null, new Set(all.map(fkey)));
         return moved;
       }
       function stepMap(before, after) {
@@ -8429,6 +8474,8 @@ ${String(f.message || "")}`;
         scriptReplacements,
         blocksByTest,
         fkey,
+        legacyKey,
+        moveLegacyKeys,
         carryVerdicts,
         stepMap,
         snippet,

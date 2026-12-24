@@ -104,7 +104,7 @@ test("carryVerdicts: a verdict follows its finding to another step, by its check
 
 /* 0.8.11: in the owner's sessions a fresh import numbered the steps after 70 one lower and lost 3 to 4 verdicts of 8 to
    18: a verdict of a finding that is gone had the same wording as a moved one, or two findings of a step had one key. */
-test("carryVerdicts with the steps of Import again: by its step, past a gone finding's verdict; two findings of one key are one", () => {
+test("carryVerdicts with the steps of Import again: by its step, past a gone finding's verdict; two findings an old key named as one get its verdict each", () => {
   const f = (check, seq, message) => ({ check, seq, message, severity: "high", source: "formal" });
   const v = (note) => ({ v: "ok", note, at });
   const E = (seq) => `Edited e2e/a.spec.ts right after a failure (seq ${seq})`;
@@ -147,17 +147,27 @@ test("carryVerdicts with the steps of Import again: by its step, past a gone fin
   assert.equal(Lens.carryVerdicts(gone), 0, "step 41 is no step now: the finding there is another one");
   // without the steps, the same number is the same step, as before
   assert.equal(Lens.carryVerdicts({ findings: gone.findings, verdicts: { ...gone.verdicts } }), 1);
-  // two findings of one key (their first 40 characters) share one verdict: it moves to them
+  /* two findings whose first 40 characters are the same are two keys since 0.8.19; the key of an older version (no hash
+     of the message, Lens.legacyKey) named them as one, and each gets that verdict, on its step or the step it is now */
   const M = "e2e/unit/menu.spec.ts: the menu never opens and an error is thrown";
   const two = {
     findings: [f("magic_number", 228, M + " (1500)"), f("magic_number", 228, M + " (2000)")],
-    verdicts: { [Lens.fkey(f("magic_number", 229, M))]: v("both") },
+    verdicts: { [Lens.legacyKey(f("magic_number", 228, M))]: v("both") },
   };
-  assert.equal(Lens.fkey(two.findings[0]), Lens.fkey(two.findings[1]));
-  assert.equal(Lens.carryVerdicts(two), 1);
-  assert.equal(two.verdicts[Lens.fkey(two.findings[0])].note, "both");
-  const pinned = Object.assign({}, two, { verdicts: { [Lens.fkey(f("magic_number", 229, M))]: v("both") }, renumbered: { 229: 228 } });
-  assert.equal(Lens.carryVerdicts(pinned), 1);
+  assert.notEqual(Lens.fkey(two.findings[0]), Lens.fkey(two.findings[1]));
+  assert.equal(Lens.legacyKey(two.findings[0]), Lens.legacyKey(two.findings[1]));
+  assert.equal(Lens.carryVerdicts(two), 2);
+  assert.deepEqual(
+    two.findings.map((x) => two.verdicts[Lens.fkey(x)].note),
+    ["both", "both"],
+  );
+  assert.notEqual(two.verdicts[Lens.fkey(two.findings[0])], two.verdicts[Lens.fkey(two.findings[1])], "a copy each");
+  assert.equal(Object.keys(two.verdicts).length, 2, "the old key is gone");
+  const pinned = Object.assign({}, two, { verdicts: { [Lens.legacyKey(f("magic_number", 229, M))]: v("both") }, renumbered: { 229: 228 } });
+  assert.equal(Lens.carryVerdicts(pinned), 2);
+  // a verdict of this version for a finding that is gone, and two findings of its wording elsewhere: not one of them
+  const gone2 = { findings: two.findings, verdicts: { [Lens.fkey(f("magic_number", 229, M))]: v("which") } };
+  assert.equal(Lens.carryVerdicts(gone2), 0);
 });
 
 test("stepMap: the old steps and the new ones paired by time, tool, file and command, in order", () => {

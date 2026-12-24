@@ -37,7 +37,7 @@ function fixture(P) {
   const f1 = { check: P, severity: P, seq: P, message: P, evidence: P, code: P, source: "ai", why: P, model_why: P };
   const f2 = { check: P, severity: "high", seq: 3, message: P + " 2", evidence: P, source: "formal" };
   const f3 = { check: "fixed_sleep", severity: "medium", seq: 3, message: P + " 3", source: "formal" };
-  const fkey = (f) => `${f.check}@${f.seq}@${f.message.slice(0, 40)}`;
+  const fkey = require("../media/lens.js").fkey;
   const verdicts = { [fkey(f1)]: { v: "ok", note: P, at: P }, [fkey(f2)]: { v: "ok", note: P, at: P }, [fkey(f3)]: { v: "fp", note: P, at: P } };
   const session = {
     id,

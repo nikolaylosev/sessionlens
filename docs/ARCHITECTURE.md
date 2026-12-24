@@ -740,7 +740,11 @@ Key points:
   assert through a page object (`Lens.poAssertions`): each test of the last version of a test file that calls an
   `expect…()` method, its own assertions, and each method's in the last version of the file that defines it (a file
   with no test, read by `helperBlocks`); a method no file of the session defines is "not in this session".
-- **Verdict key** is `check@seq@first 40 characters of the message`. Renaming a check detaches old verdicts: the
+- **Verdict key** is `check@seq@first 40 characters of the message`, and since 0.8.19, for a longer message, `#` and 8 hex
+  characters of an FNV-1a hash of all of it (`Lens.fkey`): two findings of one check at one step whose messages part
+  after 40 characters (a long file path first) were one key, one verdict and one suggestion until then. A key of an
+  older version (`Lens.legacyKey`) moves to every finding it was, a copy each: `store.js` does it on every session it
+  reads (`Lens.moveLegacyKeys`), `Lens.carryVerdicts` after each analysis. Renaming a check detaches old verdicts: the
   CHANGELOG says so whenever it happens. A message a new version words differently keeps its verdict since 0.1.116:
   after each analysis `Lens.carryVerdicts` moves a verdict whose key matches no finding to the one finding of the
   same check and step that has none. Since 0.1.127 it also follows a finding to another step (an import that numbers

@@ -164,8 +164,9 @@ test("a verdict set while another window saved the same session: both survive (c
   const other = createStore({ dir: path.join(host.context.globalStorageUri.fsPath, "sessions") });
   await other.open();
   const g = await other.get(id);
-  const theirs = g.session.findings.find((f) => !g.session.verdicts[`${f.check}@${f.seq}@${f.message.slice(0, 40)}`]);
-  const theirKey = `${theirs.check}@${theirs.seq}@${theirs.message.slice(0, 40)}`;
+  const { fkey } = require("../media/lens.js");
+  const theirs = g.session.findings.find((f) => !g.session.verdicts[fkey(f)]);
+  const theirKey = fkey(theirs);
   g.session.verdicts[theirKey] = { v: "ok", note: "other window", at: "2026-01-01" };
   assert.equal((await other.put(g.session, { baseRev: 1 })).rev, 2);
   // this tab sets a verdict on a different finding

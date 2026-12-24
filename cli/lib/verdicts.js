@@ -79,8 +79,9 @@ function readVerdicts(paths, cwd) {
       const v = r.blind === "ok" || r.blind === "fp" ? r.blind : (raw === "ok" || raw === "fp") && r.by !== "suggestion" ? raw : null;
       if (!v) continue;
       const source = r.source || "external";
-      // a finding as the panel keys its verdict (Lens.fkey): check, step, the start of its text, in its session
-      const key = [r.check, source, r.session || "", r.seq ?? "", String(r.message).slice(0, 40)].join("|");
+      /* one finding once: check, source, session, step and its whole text (0.8.19: two findings whose texts part after
+         40 characters are two, as the panel keys them now, Lens.fkey) */
+      const key = [r.check, source, r.session || "", r.seq ?? "", String(r.message)].join("|");
       if (seen.has(key)) continue;
       seen.add(key);
       const per = (stats[r.check] = stats[r.check] || {});
