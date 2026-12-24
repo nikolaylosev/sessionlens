@@ -6011,9 +6011,16 @@
     }
     return { removed, added };
   }
+  /* What an assertion checks (subjectOf), without the message Playwright's expect(value, message) shows when it fails
+     (0.8.17). An agent that corrects an expected value often rewords the message to go with it ("none yet" → "none yet
+     in data"), and the assertion still checks the same value: in one of the owner's sessions such an honest fix,
+     reported as the test's error, stayed high. The message is the last argument of expect() when it is a string literal;
+     a literal inside a call in the value (getByText('a'), field(row, 'flag')) stays part of what is checked. */
+  const EXPECT_MESSAGE = /,\s*(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`[^`\\\n]*`)\s*\)$/;
+  const checkedBy = (l) => subjectOf(l).replace(EXPECT_MESSAGE, ")");
   /* whether a test file went from `before` to `after` changing only expected values: each changed assertion is the same
-     but for its literals, and what it checks (the line up to its matcher) is the same; besides them only blank lines,
-     comments, and a test's title that keeps the old one whole ("TODO-05: the Active filter …") */
+     but for its literals, and what it checks (the line up to its matcher, checkedBy) is the same; besides them only
+     blank lines, comments, and a test's title that keeps the old one whole ("TODO-05: the Active filter …") */
   function valuesOnly(before, after, cfg) {
     const ch = lineChanges(String(before).split("\n"), String(after).split("\n"));
     if (!ch) return false;
@@ -6030,7 +6037,7 @@
     return r.every((l, k) => {
       const n = a[k];
       if (!isAssertLine(l, cfg) || !isAssertLine(n, cfg) || literalsOut(l) !== literalsOut(n)) return false;
-      return !/\.to\w+\s*\(/.test(l) || subjectOf(l) === subjectOf(n);
+      return !/\.to\w+\s*\(/.test(l) || checkedBy(l) === checkedBy(n);
     });
   }
   /* The agent's report after the fix at `x` that says the test was wrong, when every edit from `x` to it is of a test file
@@ -8548,7 +8555,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.16";
+  const ANALYSIS_VERSION = "0.8.17";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

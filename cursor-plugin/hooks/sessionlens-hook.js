@@ -6019,6 +6019,8 @@ var require_lens = __commonJS({
         }
         return { removed, added };
       }
+      const EXPECT_MESSAGE = /,\s*(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`[^`\\\n]*`)\s*\)$/;
+      const checkedBy = (l) => subjectOf(l).replace(EXPECT_MESSAGE, ")");
       function valuesOnly(before, after, cfg) {
         const ch = lineChanges(String(before).split("\n"), String(after).split("\n"));
         if (!ch) return false;
@@ -6032,7 +6034,7 @@ var require_lens = __commonJS({
         return r.every((l, k) => {
           const n = a[k];
           if (!isAssertLine(l, cfg) || !isAssertLine(n, cfg) || literalsOut(l) !== literalsOut(n)) return false;
-          return !/\.to\w+\s*\(/.test(l) || subjectOf(l) === subjectOf(n);
+          return !/\.to\w+\s*\(/.test(l) || checkedBy(l) === checkedBy(n);
         });
       }
       function reportedTestFix(ev, x, isTest, mk, cfg, words2) {
@@ -8069,7 +8071,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.16";
+      const ANALYSIS_VERSION = "0.8.17";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

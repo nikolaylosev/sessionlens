@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.17
+
+### Fixed
+- **An honest fix of a test stays low when the agent rewords the assertion's message too.** When an agent changes only
+  the expected values of a failed test and its report says the test was wrong, the finding is low (since 0.8.10). A
+  Playwright assertion with a message, `expect(value, 'no flag yet').toBe('"0"')`, changed to
+  `expect(value, 'no flag in data yet').toBe('NULL')`, was read as a change of what the assertion checks, and the
+  finding stayed high. The message is now left out of that comparison; a change of the value itself, of a literal in
+  it, of the matcher, or a message added or dropped still counts. In the owner's 80 sessions one finding changes, from
+  high to low.
+
 ## 0.8.16
 
 ### Added
