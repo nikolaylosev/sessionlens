@@ -2,7 +2,7 @@
 /* SessionLens panel — a session's tab: review, specification, model segmentation. Part of the panel's source (src/webview); `npm run build` bundles it into
    media/app.js. Split out of the single app.js in phase 7 (7B.4) without changing behaviour. */
 import { $, LABEL, SEV, T, VCOL, devFinding, devLog, esc, escVis, fkey, srcLabel, state } from "./common.js";
-import { curS, isDemo, needEngine, profileVerdicts, updateSession } from "./store.js";
+import { calibStatsBySource, curS, isDemo, needEngine, profileVerdicts, updateSession } from "./store.js";
 import { analyze, analyzeNow } from "./analysis.js";
 import { keptEdits, keptOutputs, pickTranscript, piDeps, profileSummary, readFile, transcriptSource } from "./sessions.js";
 import { download } from "./calibration.js";
@@ -633,6 +633,7 @@ export function renderReview() {
     "robot-parser": "robot",
   }[Lens.profileInfo(s.profile, piDeps(s.profile)).engine.kind];
   const tagLabel = (src, f) => (src === "lint" && engine ? (/^ruff\//.test(f.rule || "") ? "ruff" : engine) : srcLabel(src));
+  const precision = calibStatsBySource();
   const fl = $("#findings");
   fl.innerHTML = visible.length
     ? visible
@@ -643,7 +644,7 @@ export function renderReview() {
             sp = f.source === "spec",
             src = f.source || "formal",
             at = stepOf(s, f);
-          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, f, vd)}
+          return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}${precTag(precision, f)}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, f, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
         })
         .join("")
@@ -832,6 +833,22 @@ export function renderCoverage(s) {
       return `<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
     })
     .join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;
+}
+
+/* The precision of a finding's check for its source (0.8.16), next to the finding: from the person's verdicts as the
+   Calibration table counts them (calibStatsBySource: their own and the blind ones, none taken from a suggestion, none of
+   the demo), so the two never disagree. The percentage from 10 verdicts, where calibLevel starts to act and the table's
+   status stops saying "need N more"; below that only how many verdicts there are; nothing with none, which in December
+   2026 was most findings (owner, 24.12: the plugin's threshold waits for the blind sample, until then only this tag) */
+function precTag(stats, f) {
+  const src = f.source || "formal",
+    st = (stats[f.check] || {})[src];
+  const { n, p } = Lens.calibLevel(st);
+  if (!n) return "";
+  const tip = T("prec_tag_tip", { k: f.check, src: srcLabel(src), ok: st.ok, fp: st.fp }) + (n < 10 ? " " + T("prec_tag_few_hint") : "");
+  // coloured as the table's precision column
+  const tone = n < 10 ? "" : p < 0.5 ? " low" : p < 0.8 ? " mid" : " high";
+  return ` <span class="prec${tone}" title="${esc(tip)}">${esc(n < 10 ? T("prec_tag_few", { n }) : T("prec_tag", { p: Math.round(p * 100) }))}</span>`;
 }
 
 /* The suggestion for a finding (exp/verdict-suggest): each variant in a block of its own, in the order they came, with

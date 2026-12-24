@@ -416,6 +416,11 @@ Walk-through:
   verdicts must not hide a leaked token; unticking it on the Rules tab still switches it off). `hardcoded_base_url`
   is calibrated as before. The thresholds are the same for every source. Imported findings count under their own
   source and are not calibrated.
+- **A finding's precision tag** (since 0.8.16, decided 24.12.2026: the plugin's threshold waits for the blind sample,
+  until then only the tag): each finding in a session's tab shows `calibLevel()` of its check and source from
+  `calibStatsBySource()`, what the Calibration table counts (own and blind verdicts, none taken from a suggestion, none
+  of the demo). "precision N%" from 10 verdicts, coloured as the table's column (< 50% red, < 80% amber); below 10
+  "N verdicts"; with none, no tag. It changes nothing in what calibration does.
 - **A new check on trial** (since v0.1.130, decided 21.10.2026, option A of the "shadow mode"): the registry marks
   it `trial: true` when it is added. While its source has fewer than 10 verdicts (`calibLevel` "need"),
   `calibrate()` shows its findings as low with `trial: true`, so a check nobody has judged yet makes no session red;

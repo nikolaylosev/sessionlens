@@ -1271,6 +1271,9 @@ flowchart TD
 - **Target file** (`rulesTarget`): `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/sessionlens.mdc` (0.1.121), or both
   Markdown files. `both` does not include the Cursor file. The `.mdc` file is written with frontmatter
   (`alwaysApply: true`); without it Cursor skips the rule. The other targets are plain Markdown.
+- **A finding's precision tag** (0.8.16): next to the severity, the precision of its check for its source from
+  `calibStatsBySource()`, the same counts as the table (`precTag` in `src/webview/review.js`): the percentage from 10
+  verdicts, how many below, nothing with none.
 - **Calibration tab:** the precision table per check and source, the proposed rules, export and import of
   verdicts (`verdicts.json`, with the verdicts of hidden findings marked `hidden: true`; an import skips rows it
   already has), the calibration log (RA §5.2).
