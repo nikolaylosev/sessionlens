@@ -7480,7 +7480,12 @@
       return out;
     },
     /* the second argument of new URL(…, 'https://x') is no server's address (0.8.13): a stand-in base, to parse a
-       relative Location header; in the owner's sessions both such findings were on it, marked false */
+       relative Location header; in the owner's sessions both such findings were on it, marked false.
+       0.8.17, three more that no server has, each a new finding of a fresh import of the owner's sessions: a host under
+       RFC 2606's .example, as .test and .invalid already were ('https://qa-page.example/', chosen so that no request
+       can reach anything); a host of one letter, a stand-in in made-up data (the entries of a sitemap, 'https://h/a');
+       and an address with a space in it ('https://shop.io/a b'), which no request can be sent to: a value for a
+       validator to refuse */
     hardcoded_base_url(ev) {
       const urlBase = (/** @type {string} */ line, /** @type {number} */ at) => {
         const before = line.slice(0, at);
@@ -7491,8 +7496,16 @@
           depth += c === "(" ? 1 : c === ")" ? -1 : 0;
         return depth === 1;
       };
+      // the address is a string literal (the quote before it) with a space before that quote closes; not one in a
+      // template's ${ … }, which is code
+      const spaced = (/** @type {string} */ line, /** @type {number} */ at) => {
+        const q = line[at - 1];
+        if (!q || !"'\"`".includes(q)) return false;
+        const end = line.indexOf(q, at);
+        return end > at && /\s/.test(line.slice(at, end).replace(/\$\{[^}]*\}/g, ""));
+      };
       const SKIP =
-        /^(?:localhost|www|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|(?:[\w-]+\.)*(?:example\.(?:com|org|net)|test|invalid|local|localhost)|(?:www\.)?(?:w3\.org|json-schema\.org|swagger\.io|openapis\.org|github\.com|githubusercontent\.com|npmjs\.com|mozilla\.org|wikipedia\.org|apache\.org|postman\.com|getpostman\.com|schemas\.microsoft\.com))$/i;
+        /^(?:localhost|www|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|[a-z]|(?:[\w-]+\.)*(?:example(?:\.(?:com|org|net))?|test|invalid|local|localhost)|(?:www\.)?(?:w3\.org|json-schema\.org|swagger\.io|openapis\.org|github\.com|githubusercontent\.com|npmjs\.com|mozilla\.org|wikipedia\.org|apache\.org|postman\.com|getpostman\.com|schemas\.microsoft\.com))$/i;
       const out = [],
         seen = new Set();
       // a runner's config file is where the base URL belongs (baseURL in playwright.config.ts): what the rule asks for
@@ -7503,7 +7516,7 @@
           // a dot escaped for a regular expression (`^https://shop\\.io`) is part of the host (0.1.125)
           for (const m of line.matchAll(/https?:\/\/((?:[A-Za-z0-9-]|\\{0,2}\.)+|\[[0-9a-f:]+\])(?::\d+)?/gi)) {
             const host = m[1].replace(/\\/g, "");
-            if (SKIP.test(host) || urlBase(line, m.index)) continue;
+            if (SKIP.test(host) || urlBase(line, m.index) || spaced(line, m.index)) continue;
             const k = `${e.file || ""}|${host}`;
             if (seen.has(k)) continue;
             seen.add(k);
