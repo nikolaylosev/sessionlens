@@ -298,6 +298,12 @@
       src_external: "imported",
       demoted: "demoted for precision",
       trial: "new check, on trial",
+      // 0.8.16: the precision of a finding's check, next to it
+      prec_tag: "precision {p}%",
+      prec_tag_few: "{n} {n|verdict|verdicts}",
+      prec_tag_tip:
+        "Precision of {k} ({src}) from your verdicts, as the Calibration tab counts them: {ok} confirmed, {fp} false. A verdict taken from a suggestion does not count; one given in the blind sample does.",
+      prec_tag_few_hint: "The percentage is shown from 10 verdicts.",
       trial_hint:
         "A new check: its findings are shown as low until it has 10 verdicts. Mark them True or False: with 10, it gets its own severity, or calibration demotes it or switches it off.",
       btn_ok: "Confirm",

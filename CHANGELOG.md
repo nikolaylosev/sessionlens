@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.16
+
+### Added
+- **A finding shows the precision of its check.** Next to the severity and the source: "precision 64%" once the check
+  has 10 verdicts for that source, coloured as in the Calibration table; with fewer, how many it has ("3 verdicts");
+  with none, nothing. On hover, how many you confirmed and how many you called false. It counts what the Calibration
+  table counts, so the two always agree: your own verdicts and those of the blind sample, not one taken from a
+  suggestion, and none of the demo's. Since nearly every verdict so far was taken from a suggestion, most findings show
+  no tag yet; the numbers come with the blind sample.
+
 ## 0.8.15
 
 ### Added
