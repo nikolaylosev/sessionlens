@@ -186,7 +186,11 @@ test("suggest_verdicts: for a session handed to the panel, checked, kept for its
 
 async function host(home) {
   const h = bootHost({
-    globalState: { settings: { profile: "qa-ts", rulesTarget: "claude", provider: "local", model: "m", modelPool: [], defaultModelId: null, lint: false } },
+    /* no blind sample (0.8.14): the session's id comes from the inbox, a new one each run, and the sample would hide the
+       suggestions of one run in five (test/blind-sample.test.js tests it) */
+    globalState: {
+      settings: { profile: "qa-ts", rulesTarget: "claude", provider: "local", model: "m", modelPool: [], defaultModelId: null, lint: false, blindShare: 0 },
+    },
     // the project's folder, where the orchestrator's server runs, is open in the window
     vscode: { workspaceFolders: [{ uri: { scheme: "file", fsPath: home } }], config: { global: { "sessionlens.minGapMs": 0 } } },
     beforeActivate: (ext) => ext._test.setInboxHome(() => home),

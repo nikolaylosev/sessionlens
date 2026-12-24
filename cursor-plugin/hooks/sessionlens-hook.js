@@ -287,6 +287,9 @@ var require_i18n = __commonJS({
           sg_label: "Suggested",
           sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
           sg_label_hint_orch: "Variants of a verdict for this finding: the orchestrator's first (the agent that gave the task), then a model's ({m}). Read the reason and the quote: the decision is yours.",
+          sg_blind: "Hidden until your verdict: this finding is in the blind sample ({n}).",
+          sg_blind_hint: "Of the findings with no verdict yet, {n} hides its suggested verdicts, the model's and the orchestrator's, until you decide it, so that the precision of the checks is measured on verdicts given without a suggestion in sight. Later does not open them. The share is set under Check precision on the Calibration tab.",
+          sg_blind_opened: "opened after your verdict",
           sg_by_orch: "Orchestrator",
           sg_status_orch: "the orchestrator's for {n} of {total} {total|finding|findings} · {at}",
           sg_note: "Note",
@@ -374,7 +377,16 @@ var require_i18n = __commonJS({
           md_copied: "Copied to clipboard",
           md_btn: "PR report (.md)",
           del_confirm: "Delete the session and its verdicts?",
-          prec_hdr: ["check", "source", "total", "confirmed", "false", "precision", "status"],
+          prec_hdr: ["check", "source", "total", "confirmed", "false", "precision", "blind", "status"],
+          prec_blind_tip: "Verdicts given with the suggestions hidden: {ok} confirmed, {fp} false. They count for calibration in place of a later verdict.",
+          prec_blind_sg: "The model's suggestion on them: the first variant was the verdict for {first} of {n}, one of the variants for {any} of {n}.",
+          blind_lbl: "Blind sample:",
+          blind_sub: "of the findings with no verdict hide their suggested verdicts until you decide them; the blind column counts those verdicts.",
+          blind_off: "off",
+          blind_one_in: "1 in {n}",
+          blind_sum_none: "No blind verdicts yet.",
+          blind_sum: "Blind verdicts: {n}.",
+          blind_sum_sg: "The model's first suggestion was your verdict for {first} of {n} ({p}), one of its variants for {any} of {n}.",
           prec_empty: "No sessions of your own yet. The demo session's verdicts do not count here: they are about a made-up session.",
           st_off: "disabled",
           st_demoted: "demoted",
@@ -8052,7 +8064,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.13";
+      const ANALYSIS_VERSION = "0.8.14";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -8162,16 +8174,41 @@ var require_lens = __commonJS({
       const decided = (vd) => !!vd && (vd.v === "ok" || vd.v === "fp");
       const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
       const notWorker = (vd) => !!vd && vd.v === "ok" && vd.notWorker === true;
+      const BLIND_SHARES = [0, 10, 20, 33];
+      const BLIND_SHARE = 20;
+      function blindPick(sessionId, f, share) {
+        if (!f) return false;
+        const t = `${sessionId}
+${f.check}
+${String(f.message || "")}`;
+        let h = 2166136261;
+        for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0;
+        return h % 100 < Number(share);
+      }
+      const blindOf = (vd) => !!vd && !!vd.blind && (vd.blind.v === "ok" || vd.blind.v === "fp") ? vd.blind.v : null;
+      const calibVerdict = (vd) => blindOf(vd) || (calibrates(vd) ? vd.v : null);
       function sessionSummary(s) {
         const findings = Array.isArray(s.findings) ? s.findings : [], verdicts = s.verdicts && typeof s.verdicts === "object" ? s.verdicts : {};
-        const checkStats = {}, sourceStats = {}, confirmed = [];
+        const checkStats = {}, sourceStats = {}, blindStats = {}, confirmed = [];
         let open = 0;
+        const items = s.suggest && s.suggest.items && typeof s.suggest.items === "object" ? s.suggest.items : {};
         const count = (f, vd) => {
-          const per = sourceStats[f.check] = sourceStats[f.check] || {}, src = f.source || "formal";
-          for (const x of [checkStats[f.check] = checkStats[f.check] || { total: 0, ok: 0, fp: 0 }, per[src] = per[src] || { total: 0, ok: 0, fp: 0 }]) {
-            x.total++;
-            if (calibrates(vd)) x[vd.v]++;
+          const per = sourceStats[f.check] = sourceStats[f.check] || {}, src = f.source || "formal", c = calibVerdict(vd);
+          for (const x2 of [checkStats[f.check] = checkStats[f.check] || { total: 0, ok: 0, fp: 0 }, per[src] = per[src] || { total: 0, ok: 0, fp: 0 }]) {
+            x2.total++;
+            if (c) x2[c]++;
           }
+          const b = blindOf(vd);
+          if (!b) return;
+          const bper = blindStats[f.check] = blindStats[f.check] || {};
+          const x = bper[src] = bper[src] || { ok: 0, fp: 0, sg: 0, first: 0, any: 0 };
+          x[b]++;
+          const it = items[fkey(f)];
+          const vs = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.by !== "orchestrator");
+          if (!vs.length) return;
+          x.sg++;
+          if (vs[0].v === b) x.first++;
+          if (vs.some((v) => v.v === b)) x.any++;
         };
         for (const f of findings) {
           const k = fkey(f), vd = verdicts[k];
@@ -8205,6 +8242,7 @@ var require_lens = __commonJS({
           // the project it came in with, when the host knows one (0.8.5)
           checkStats,
           sourceStats,
+          blindStats,
           confirmed,
           usage: summaryUsage(s.usage)
         };
@@ -8381,6 +8419,11 @@ var require_lens = __commonJS({
         decided,
         calibrates,
         notWorker,
+        BLIND_SHARES,
+        BLIND_SHARE,
+        blindPick,
+        blindOf,
+        calibVerdict,
         profileInfo,
         isValidated,
         VALIDATED_PROFILES,

@@ -70,8 +70,8 @@ test("the Calibration table: one row per check and source, with the status calib
   await sb.ready();
   await show(sb, "calib");
   const [head, ...rows] = [...sb.document.querySelectorAll("#precision tr")].map((tr) => [...tr.children].map((td) => td.textContent));
-  assert.deepEqual(head, ["check", "source", "total", "confirmed", "false", "precision", "status"]);
-  const status = Object.fromEntries(rows.map((r) => [`${r[0]}/${r[1]}`, r[6]]));
+  assert.deepEqual(head, ["check", "source", "total", "confirmed", "false", "precision", "blind", "status"]);
+  const status = Object.fromEntries(rows.map((r) => [`${r[0]}/${r[1]}`, r[7]]));
   assert.deepEqual(status, {
     "weak_assert/regex": "ok",
     "weak_assert/lint": "disabled",

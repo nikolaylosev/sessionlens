@@ -122,7 +122,7 @@ test("the demo does not count for calibration: its checks are not in the precisi
     "No sessions of your own yet. The demo session's verdicts do not count here: they are about a made-up session.",
     "until 0.1.121 the table had only its header",
   );
-  assert.equal(note.colSpan, 7);
+  assert.equal(note.colSpan, 8);
   sb.close();
 });
 

@@ -73,9 +73,11 @@ function readVerdicts(paths, cwd) {
     for (const r of rows || []) {
       if (!r || !r.check || !r.message) continue;
       const raw = r.verdict && (r.verdict.v || r.verdict);
-      if (raw !== "ok" && raw !== "fp") continue; // what the panel gives; anything else is no verdict
-      // taken from a model's suggestion (exp/verdict-suggest): the person's verdict, but no calibration (Lens.calibrates)
-      if (r.by === "suggestion") continue;
+      /* what the panel gives; anything else is no verdict. One taken from a model's suggestion (exp/verdict-suggest) is the
+         person's verdict, but no calibration (Lens.calibrates), unless the row has the blind verdict given before it,
+         with the suggestions hidden (0.8.14, Lens.calibVerdict): that one counts */
+      const v = r.blind === "ok" || r.blind === "fp" ? r.blind : (raw === "ok" || raw === "fp") && r.by !== "suggestion" ? raw : null;
+      if (!v) continue;
       const source = r.source || "external";
       // a finding as the panel keys its verdict (Lens.fkey): check, step, the start of its text, in its session
       const key = [r.check, source, r.session || "", r.seq ?? "", String(r.message).slice(0, 40)].join("|");
@@ -84,7 +86,7 @@ function readVerdicts(paths, cwd) {
       const per = (stats[r.check] = stats[r.check] || {});
       const c = (per[source] = per[source] || { total: 0, ok: 0, fp: 0 });
       c.total++;
-      c[raw]++;
+      c[v]++;
       verdicts++;
     }
   }
