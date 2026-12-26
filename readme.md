@@ -390,6 +390,21 @@ Coverage links a requirement to a test when the test's name, the comment above i
 
 **OpenSpec** (since 0.8.20): in a specification of [OpenSpec](https://openspec.dev), each `#### Scenario: …` is a row of the coverage table under the name of its `### Requirement: …`, and a requirement with no scenario is a row itself. What a change lists under `## REMOVED Requirements` or `## RENAMED Requirements` is left out. OpenSpec gives no IDs, so a scenario counts as covered only when a test has the scenario's name as its title, and it is no finding when none has. To have one checked, start its name with an ID (`### Requirement: AUTH-01. Two factors`, `#### Scenario: AUTH-11. Wrong code`) and name the ID in the test as above. A test of a scenario covers its requirement too. When the agent read or wrote the spec files of a change (`openspec/changes/<name>/specs/…/spec.md`) and the session has no specification, the **Specification** section offers them, all files of the change together. That works for Claude Code sessions and Cursor Agent CLI logs, and since 0.8.22 also when the agent printed them with other files in one shell command, in Claude Code and Codex. An archived change and the main specs in `openspec/specs/` are not offered, but you can paste them. The change's `tasks.md` counts as the session's plan (since 0.8.22): see `stop_markers_missing`. A task ticked in it that says the tests pass is checked against the test runs: see `pass_claim_without_run`. A scenario removed or changed after a failing run is reported: see `snapshot_overwritten`.
 
+**IDs in OpenSpec without writing them by hand.** Put this into `openspec/config.yaml`, and OpenSpec gives the rules to the agent when it writes a change's specs and when it applies the change:
+
+```yaml
+rules:
+  specs:
+    - "Start the name of every scenario with an ID of its own: a key for the capability in capital letters, a hyphen and a number, then a period, as in `#### Scenario: CART-01. Unknown code is refused`"
+    - "Never reuse or renumber an ID: look in openspec/specs/ and openspec/changes/ for the last one of the key and go on from it"
+operations:
+  apply:
+    guidance:
+      - "Start the title of each test with the ID of the scenario it checks, as in `CART-01. Unknown code is refused`"
+```
+
+A scenario with no test is then a `spec_uncovered` finding. Tried with OpenSpec 2.4 and Claude Code on two small changes: every scenario and every new test had its ID. The rules are advice to the agent, so look at the IDs when you read the change. Changes written before keep their names, and their scenarios are not checked until you add IDs to them.
+
 #### Model findings
 
 From the semantic review.

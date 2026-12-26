@@ -16,6 +16,9 @@
   spec files: after a red run the agent drops the scenario its code does not meet, or writes the value the code gives into
   THEN. High; low when the agent says that the specification was wrong or was changed. No finding before a red run, after
   you wrote to the agent since that run, for a new name or other words with the same values, or for anything added.
+- **A recipe for IDs in OpenSpec** in the readme, under [Specification](readme.md#specification): rules for
+  `openspec/config.yaml` with which the agent gives each scenario an ID and names it in the test, so that a scenario with no
+  test is found.
 - **`--spec` takes the folder of an OpenSpec change** (`--spec openspec/changes/add-2fa`), and so does `specPath` of the MCP
   server's `submit_session`: every `spec.md` of the change together.
 
