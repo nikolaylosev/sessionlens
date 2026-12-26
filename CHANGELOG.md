@@ -2,6 +2,14 @@
 
 ## 0.8.21
 
+### Added
+- **A Playwright check with no `await` is found.** `expect(page.getByText('Saved')).toHaveText('Saved')` without `await`
+  starts the check and goes on, so the test can end green before the check has run. In `qa-ts` this is now `weak_assert`,
+  high (ESLint `missing-playwright-await`), also for `expect.poll`, `expect(…).toPass` and `test.step`. No finding in a
+  Jest or Vitest file, where `toBeVisible()` of jest-dom needs no `await`, for a check put in a list for a later
+  `await Promise.all(…)`, or in code shown in part. In the Playwright tests of six public projects it shows 24 findings, in
+  two of them, and in each of the 24 the `await` is missing.
+
 ### Fixed
 - **A Vitest run is counted by its tests, not by its files.** Vitest prints ` Test Files  1 passed (1)` above
   `      Tests  2 passed (2)`, and SessionLens read the first line: two tests in one file were "1 passed". After a run
