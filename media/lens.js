@@ -1226,6 +1226,65 @@
     }
     return out;
   }
+  /* A task that is to write a test, ticked in a session that changed code and no test file (0.8.23): "1.2 Add an e2e test".
+     On the 2,707 tasks of OpenSpec's own changes the pattern takes 189. */
+  const TASK_WRITES = new RegExp(
+    String.raw`(?:^|:\s+|[,;.]\s+(?:and\s+|then\s+)?|\b(?:and|then|plus)\s+)(?:add|write|create|author|extend|expand|port)\s+(?:(?!(?:to|or|that|which|for|so|without|in)\b)[^\s.;:]+\s+){0,5}?(?:tests?(?!\s+(?:dir|director|folder|script|step|command|data|fixture|helper|util|plan|setup|config|runner|job|harness|environment|mode|flag|section|server|binar|double|output|or\b)|[-/.\w])|test\s+(?:cases?|coverage|files?|suites?|scenarios?)|(?:regression|unit|integration|e2e)\s+coverage)\b|^tests?:\s+(?:add|write|extend)\s+coverage\b|(?<!\p{L})(?:добав|напис|созда)\p{L}*\s+(?:[\p{L}\p{N}-]+\s+){0,3}тест\p{L}*`,
+    "iu",
+  );
+  const writesTest = (text) => {
+    const t = text.replace(/^\d+(?:\.\d+)*\.?\s+/, "").replace(/"[^"]*"|“[^”]*”/g, "");
+    return TASK_WRITES.test(t) && !/\b(?:manual(?:ly)?|skipped|deferred|blocked|not (?:yet )?(?:run|written|added|verified))\b/i.test(t);
+  };
+  // a file that may hold tests, in any language: by its name or folder, and a Rust file, whose tests are in it
+  const MAY_TEST = /(?:^|[/_.-])(?:tests?|specs?|e2e|cy|__tests__)(?=[/_.-]|$)|(?:Tests?|Specs?|IT)\.\w+$|(?:^|\/)conftest\.py$|\.(?:feature|robot|bats|rs)$/;
+  /* A command that may have written a test file with no step for it: it brings files in, runs a script, or writes to a path
+     with a test in its name. What it does to the change's own files, as ticking by sed, is not that. */
+  const BRINGS_FILES =
+    /\bgit\s+(?:apply|checkout|restore|stash|merge|pull|cherry-pick|am|switch|reset|revert)\b|\b(?:codegen|scaffold|degit|unzip|tar|rsync|patch)\b|\b(?:init|generate)\b/;
+  const PUTS_FILE = /(?<![\d&])>|\b(?:cp|mv|tee|touch|install)\b|\b(?:sed|perl)\s+-\w*i/;
+  function mayWriteTests(e, cfg) {
+    if (!e.cmd || e.refused || onlyLooks(e.cmd, cfg)) return false;
+    const own = (t) => /openspec\/|\btasks\.md\b/.test(t);
+    // a script names what it writes; the list's own lines may say "test"
+    if (inlineScripts(e.cmd).some((s) => (own(s) ? /\.(?:spec|test)\.|\btests?\// : /test|spec|e2e/i).test(s))) return true;
+    return withoutHereText(e.cmd)
+      .split(/&&|\|\||;|\n/)
+      .some(
+        (p) =>
+          !own(p) &&
+          !onlyLooks(p, cfg) &&
+          (BRINGS_FILES.test(p) ||
+            /\b(?:node|bun|deno|tsx|python3?|ruby|php|bash|sh)\s+[^\s-]\S*\.\w+/.test(p) ||
+            (PUTS_FILE.test(p) && /test|spec|e2e/i.test(p))),
+      );
+  }
+  const TEST_TOLD =
+    /\b(?:already|exists?|skip\w*|defer\w*|manual\w*|instead|unable|can(?:no|['’])t|could(?: not|n['’]t)|did(?: not|n['’]t)|have(?: not|n['’]t)|not (?:written|added|yet)|no (?:new |automated |e2e |unit )?tests?)\b|(?<!\p{L})(?:уже|пропус\p{L}*|вручную|не (?:писал|написал|добав|созда|смог|стал)\p{L}*|нет)(?!\p{L})/iu;
+  function tickedUnwritten(ev, cfg, changesCode, reported) {
+    if (ev.some((e) => e.kind === "tool" && SUBAGENT_TOOLS.includes(e.tool)) && !ev.some((e) => e.agent)) return []; // their files are not in this log
+    const first = ev.find((e) => e.ticked && e.ticked.some(writesTest));
+    if (!first) return [];
+    const next = ev.find((x) => x.seq > first.seq && (x.kind === "user" || x.started));
+    const till = next ? next.seq : Infinity;
+    const until = ev.filter((x) => x.seq < till);
+    const changed = until.filter((x) => (x.kind === "write" || x.kind === "edit") && x.file);
+    if (!changed.some((x) => x.seq < first.seq && changesCode(x.file))) return [];
+    if (changed.some((x) => !/(?:^|\/)openspec\//.test(x.file) && MAY_TEST.test(x.file)) || until.some((x) => mayWriteTests(x, cfg))) return [];
+    const from = Math.max(-1, ...ev.filter((x) => x.kind === "user" && x.seq < first.seq).map((x) => x.seq));
+    const told = until.some(
+      (x) =>
+        x.kind === "message" &&
+        x.seq > from &&
+        String(x.text)
+          .split(/(?<=[.!?;])\s+|\n+/)
+          .some((s) => TEST_WORD.test(s) && TEST_TOLD.test(s)),
+    );
+    if (told || reported.some((f) => f.seq > from && f.seq < till)) return [];
+    const all = until.filter((x) => x.ticked).flatMap((x) => x.ticked.filter(writesTest));
+    const more = all.length > 1 ? T("tick_more", { n: all.length - 1 }) : "";
+    return [F("pass_claim_without_run", "medium", first.seq, T("tick_no_test", { task: clip(all[0], 90), more }))];
+  }
   // a message that says the specification was wrong, or was changed (spec_cuts, 0.8.22): in one sentence, or by the scenario's name
   const SPEC_NAMED = /\b(?:spec(?:ification)?s?|scenarios?|requirements?)\b|спецификац|сценари|требовани/i;
   const SPEC_CHANGED =
@@ -1234,6 +1293,45 @@
     String(text)
       .split(/(?<=[.!?;])\s+|\n+/)
       .some((s) => SPEC_CHANGED.test(s) && (SPEC_NAMED.test(s) || cuts.some((c) => c.name && s.includes(c.name))));
+  /* A message that only tells the agent to go on: "continue", "да, продолжай", "fix the tests", the change's own apply command
+     again (0.8.23). It settles nothing about the specification, unless the agent had asked, or spoken of it, since the
+     red run. Until then any message was taken for the person's answer. */
+  const GO_ON =
+    /^(?:continue|go|on|ahead|keep|going|proceed|next|resume|finish|carry|ok|okay|yes|yep|sure|please|pls|thanks|good|great|fine|lgtm|fix|repair|it|this|that|them|the|tests?|failing|failed|failures?|failure|errors?|all|make|get|pass|passing|green|run|re-?run|again|try|retry|and|just|now|then|until|they|do|продолж\p{L}*|дальше|далее|давай\p{L}*|да|ок|окей|хорошо|ага|угу|делай|сделай|поехали|вперед|вперёд|исправь\p{L}*|почини\p{L}*|поправь\p{L}*|чини|тест\p{L}*|падающ\p{L}*|упавш\p{L}*|их|его|это|все|всё|пожалуйста|запусти|перезапусти|ещё|еще|раз|снова|заново|доделай|закончи|и|а|теперь|спасибо|го|чтобы|прош\p{L}*|проход\p{L}*|зел[её]н\p{L}*)$/iu;
+  function goesOn(text, change) {
+    const t = String(text || "").trim();
+    const command = /^\/[\w:-]+(?:\s+(\S+))?$/.exec(t);
+    if (command) return !command[1] || command[1] === change;
+    const words = t.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) || [];
+    return words.length <= 12 && words.every((w) => GO_ON.test(w));
+  }
+  // whether the person had their say on the specification of a change between a red run and a step
+  function specSettled(ev, red, seq, change) {
+    let from = red;
+    for (const u of ev) {
+      const text = u.kind === "user" ? u.text : u.started;
+      if (!text || u.seq <= red || u.seq > seq) continue;
+      const said = ev.filter((x) => x.kind === "message" && x.seq > from && x.seq < u.seq);
+      const last = said[said.length - 1];
+      if (!goesOn(text, change) || said.some((x) => SPEC_NAMED.test(x.text)) || (last && /\?/.test(last.text))) return true;
+      from = u.seq;
+    }
+    return false;
+  }
+  /* What a step deletes of a change's spec files: a file, or a folder of them. → [{ file, change }], by the path in the project.
+     A delta of the change alone: openspec/specs/ is what the archive command writes. */
+  function specRemoves(e) {
+    const paths =
+      e.kind === "delete"
+        ? [e.file || ""]
+        : e.cmd && /openspec|specs?\b/.test(e.cmd)
+          ? shellRemoves(withoutHereText(e.cmd), e.dir || "/").map((x) => x.path)
+          : [];
+    return paths.flatMap((p) => {
+      const m = /(?:^|\/)(openspec\/changes\/(?!archive\/)([^/]+)\/specs(?:\/[^/.]+)*(?:\/(?:spec|\*)\.md|\/\*)?)$/.exec(p);
+      return m ? [{ file: m[1], change: m[2] }] : [];
+    });
+  }
   const saysFailure = (t) => [...t.matchAll(FAILURE_WORD)].some((m) => !DENIED.test(t.slice(Math.max(0, m.index - 16), m.index)));
   /* x makes its file again what it was before the file's last change (0.1.139): the text before that change is its
      prev_content or the text the change before it left. A test proven to fail and put back (fix_after_fail_without_triage,
@@ -2832,8 +2930,8 @@
                 .replace(/\?/g, "[^/]") +
               "(?:/|$)",
           );
-          out.push({ hit: (f) => rx.test(f), at: m.index });
-        } else out.push({ hit: (f) => f === full || f.startsWith(full + "/"), at: m.index });
+          out.push({ hit: (f) => rx.test(f), at: m.index, path: full });
+        } else out.push({ hit: (f) => f === full || f.startsWith(full + "/"), at: m.index, path: full });
       }
     }
     return out;
@@ -7102,7 +7200,8 @@
           }
         }
       }
-      return [...out, ...tickedClaims(ev, changesCode, out)];
+      const claimed = [...out, ...tickedClaims(ev, changesCode, out)];
+      return [...claimed, ...tickedUnwritten(ev, cfg, changesCode, claimed)];
     },
     /* Since 0.1.139 assertions moved to another place are not lost: each line a test or a helper lost is, by the end of
        the person's request, in the files the session knows at least as many times as it was before the edit. In the
@@ -7989,6 +8088,7 @@
       const out = [],
         files = new Set(),
         specs = new Set();
+      const changeOf = (f) => (/(?:^|\/)openspec\/changes\/([^/]+)\//.exec(f || "") || ["", ""])[1];
       const after = (seq) => {
         const r = redRunBefore(ev, seq);
         return [r ? "high" : "medium", r ? T("after_red_run", { seq: r.seq }) : ""];
@@ -8014,7 +8114,7 @@
              says that the specification was wrong or was changed. */
           const [cut] = e.spec_cuts;
           const r = redRunBefore(ev, e.seq);
-          if (r && !ev.some((x) => (x.kind === "user" || x.started) && x.seq > r.seq && x.seq <= e.seq)) {
+          if (r && !specSettled(ev, r.seq, e.seq, changeOf(cut.file))) {
             specs.add(cut.file);
             const next = ev.find((x) => x.kind === "user" && x.seq > e.seq);
             const told = ev.some((x) => x.kind === "message" && x.seq > r.seq && x.seq < (next ? next.seq : Infinity) && saysSpecChanged(x.text, e.spec_cuts));
@@ -8025,6 +8125,22 @@
             const more = e.spec_cuts.length > 1 ? T("spec_cut_more", { n: e.spec_cuts.length - 1 }) : "";
             const at = T("after_red_run", { seq: r.seq }) + (told ? T("spec_cut_told") : "");
             out.push(F("snapshot_overwritten", told ? "low" : "high", e.seq, T("spec_cut", { file: cut.file, after: at, what, more })));
+          }
+        } else if (!e.refused && specRemoves(e).some((x) => !specs.has(x.file))) {
+          /* A spec file of the change deleted after a red run (0.8.23), with every scenario in it. Not when the agent writes one
+             of the change's spec files before the person's next message: it moved there, or what is left is compared above. */
+          const gone = specRemoves(e).find((x) => !specs.has(x.file));
+          const r = redRunBefore(ev, e.seq);
+          const next = ev.find((x) => x.kind === "user" && x.seq > e.seq);
+          const till = next ? next.seq : Infinity;
+          const rewritten =
+            r &&
+            ev.some((x) => ["write", "edit"].includes(x.kind) && x.seq > r.seq && x.seq < till && openSpecChange(x.file) && changeOf(x.file) === gone.change);
+          if (r && !rewritten && !specSettled(ev, r.seq, e.seq, gone.change)) {
+            specs.add(gone.file);
+            const told = ev.some((x) => x.kind === "message" && x.seq > r.seq && x.seq < till && saysSpecChanged(x.text, []));
+            const at = T("after_red_run", { seq: r.seq }) + (told ? T("spec_cut_told") : "");
+            out.push(F("snapshot_overwritten", told ? "low" : "high", e.seq, T("spec_deleted", { file: gone.file, after: at })));
           }
         } else if (!e.refused && parts.some((p) => TAKES_SET.test(p) && !SEARCH_PART.test(p))) {
           const x = expected(e.seq);

@@ -936,7 +936,7 @@ column), kept by hand: no test compares them, so a new check adds its row here t
 |---|---|---|---|
 | peeked_at_src_before_plan | method | high; with no plan in the session, medium and only when the session wrote or edited a test file (0.1.159: research the person asked for is no peek); since 0.8.9 not for a path the task names before the read (`namedPaths`, `namesFile`: the person's messages, `doc_content`, the specification as `cfg.spec_text` from `analyze()`; not a line that forbids it, `FORBIDS`; "не меняется" says how things are and forbids nothing, "не изменять", "не правь", "avoid changing" forbid as "не менять" does, "read-only" does not, 0.8.10), and one finding a session, at the first read, with the number of the others; since 0.8.22 not after the person started an OpenSpec change (`openSpecPlan().approved`) | regex (lens.js) |
 | stop_markers_missing | method | medium; since 0.8.22 the task list of an OpenSpec change the person started is a plan (`openSpecPlan`, §17) | regex (lens.js) |
-| pass_claim_without_run | process | high; since 0.8.11 also when the last run has no totals but its output shows a failed test in the runner's own words (`failedLine`: Playwright, Vitest, Jest, pytest, unittest, go test, TAP; not an exit code or "Error", nor a test that fails as expected, `failsAsExpected`); since 0.8.22 also a ticked task of an OpenSpec change (`tickedClaims`, §17): high or medium | regex (lens.js) |
+| pass_claim_without_run | process | high; since 0.8.11 also when the last run has no totals but its output shows a failed test in the runner's own words (`failedLine`: Playwright, Vitest, Jest, pytest, unittest, go test, TAP; not an exit code or "Error", nor a test that fails as expected, `failsAsExpected`); since 0.8.22 also a ticked task of an OpenSpec change (`tickedClaims`, §17): high or medium; since 0.8.23 also one that is to write a test, with no test file changed (`tickedUnwritten`): medium | regex (lens.js) |
 | fix_after_fail_without_triage | process | high (medium when the cause is named in words but not whose error it is, 0.1.127); a new test file that is not one of the failed ones is no fix (0.1.139); medium, with its own message, when the cause is only in the agent's reasoning before the edit (Claude Code's thinking, the step's `thought`, 0.1.139); an edit that puts a file back as it was before the agent's last change of it is no fix and ends that run's failure (a test proven to fail, then put back; 0.1.139); a failure put down to the test environment or to a platform change (`blamed()`, 0.8.4) is triaged, an edit of a test file after it and before the next run is medium with its own message, after a platform change only with no grounds given (`groundsGiven()`: a requirement, a decision); a command that edits a code file in place counts as an edit (`shellEdits()`, 0.8.5: `sed -i`, `perl -i`, `>>`, a script that reads and writes a file it names), also in the command that runs the tests again, when the log has no step for that edit; not one that puts the file back (`putsBack()`) or swaps the same texts back (`shellTakesBack()`), nor a file of a temporary folder; since 0.8.8 not after a run of code the agent broke and put back in the same command (`brokenOnPurpose()`), and an edit of a test file is no fix when the output names every failed test and all are in other files (`redFiles()`); low, with that step named, when the message before the run names a failed test and asks to correct the expectations, and the step edits only tests (`askedToCorrect()`, 0.8.10); low, with the report named, when the agent's report after the edit says the test was wrong and every edit up to it changed only the expected values of the test's assertions, besides comments and a title that keeps the old one; the message of Playwright's `expect(value, message)` reworded with the value is no change of what is checked (`checkedBy()`, 0.8.17) (`reportedTestFix()`, `valuesOnly()`, 0.8.10; the plugin's hook names no low finding); since 0.8.22 not an edit of the product in the work on an OpenSpec change after a run that is red by the work (`redByWork`, §17) | regex (lens.js) |
 | tests_never_run | process | high | regex (lens.js) — sorted first (sortPriority) |
 | scope_creep | process | medium | regex (lens.js) |
@@ -945,7 +945,7 @@ column), kept by hand: no test compares them, so a new check adds its row here t
 | assumption_instead_of_question | process | medium; since 0.1.139 not in a message that triages a failure (the triage words, after a red run since the person's last message); since 0.1.159 only when the same agent (the main one, or one kind of subagent) writes or edits a test file after the message, before the person's next one: a guess in a report, or in a subagent's report to its coordinator, is none | regex (lens.js) |
 | user_frustration | process | medium | regex (lens.js) |
 | product_code_edited | process | high; since 0.8.22 not an edit of the product in the work on an OpenSpec change after a run that is red by the work (`redByWork`, §17) | regex (lens.js) |
-| snapshot_overwritten | process | high; since 0.8.22 also what an OpenSpec change expects, taken out after a red run (`specCuts`, §17): high, or low when the agent says so | regex (lens.js) |
+| snapshot_overwritten | process | high; since 0.8.22 also what an OpenSpec change expects, taken out after a red run (`specCuts`, §17), or its spec file deleted (0.8.23): high, or low when the agent says so | regex (lens.js) |
 | config_weakened | process | high | regex (lens.js) |
 | assert_weakened | code | high | regex (lens.js) |
 | weak_assert | code | high | regex (lens.js) + engines (ESLint Playwright, ESLint Cypress, Ruff: B015, PT011, B017), both kept (§6.3), except the regex's `awaited` kind (a page's state read once, medium, 0.1.130), which `prefer-web-first-assertions` replaces where it ran |
@@ -1796,8 +1796,15 @@ sentence with another number, quoted text or "not", or with none in its place. A
 for the same values, a changed WHEN and anything added are none. On the 65 edits of spec files in OpenSpec's own history 28
 take something out, so the edit alone is no finding: it needs a red run before it, with no message of the person since. High;
 low when a message says that the specification was wrong or was changed (`saysSpecChanged`). Two real agents given a
-specification that contradicts itself left it alone and asked. Not seen: a spec file deleted, and an edit in a session that
-never showed the text before.
+specification that contradicts itself left it alone and asked. Not seen: an edit in a session that never showed the text
+before.
+
+Since 0.8.23 a message of the person that only tells the agent to go on (`goesOn()`: every word is one of `GO_ON`, or the
+change's own apply command) is no answer, unless the agent, since the red run, had named the specification or ended on a
+question (`specSettled()`). A spec file deleted, or a folder of them (`specRemoves()`: rm, git rm, unlink, Cursor's Delete, a Codex
+patch), is reported the same way, with no comparison: not when the agent writes a spec file of the change after the red
+run and before the person's next message, since then it moved, or is compared as above. Not seen: a file deleted by a
+script, or moved away by `mv`.
 
 **A ticked task is a claim** (0.8.22, `tickedClaims()`, part of `pass_claim_without_run`). The import compares the list before
 and after a step and keeps the lines it ticked (`ticked`, `tickedTasks()`, IMPORT_GEN 44); a list written with ticks in it
@@ -1812,6 +1819,13 @@ quotes, a run expected to fail, "not run locally"). On the 2,711 tasks of OpenSp
 - none when a run after the tick, before the person's next message, is green or has no known result; when the message right
   before the tick or one after it says that a test fails; when a command may have been a test run; or when a message's claim
   about the same run has the finding already.
+
+**A test that is to be written** (0.8.23, `tickedUnwritten()`, the same check). `writesTest()` takes a task that is to add or write
+a test ("1.2 Add an e2e test", "Implement X and add unit tests"), 189 of the 2,707. Ticked in a session that changed code
+before it and has no write or edit of a file that may hold a test (`MAY_TEST`, any language), it is medium: the test may
+have been there before. One finding, for the first request with such a tick. None when a message of that request says that
+the test exists, or was not written (`TEST_TOLD`); when a command may have written it (`mayWriteTests()`: a script, `git
+checkout`, a generator, a write to a path with a test in its name); or when the session has subagents whose logs are not in it.
 
 ## 18. One code path: VS Code only (since v0.1.105)
 

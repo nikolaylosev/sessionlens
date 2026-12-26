@@ -7,6 +7,16 @@
   it came after a newer change, the older value was back for a moment, and anything saved at that moment made it stay. It
   took three saves within half a second, and it could reach the panel's settings, the rule overrides and the imported
   verdicts, never the sessions. The newest value is kept now.
+- **A specification cut down after "continue" is reported.** `snapshot_overwritten` took any message of yours after a red run
+  for your answer about the specification of an OpenSpec change. "continue", "yes, go on", "fix the tests" or the apply
+  command again is one now only when the agent had asked, or had spoken of the specification.
+
+### Added
+- **A deleted spec file of an OpenSpec change is reported** by `snapshot_overwritten`, after a red run: high, low when the agent
+  says so. Not when the agent writes the change's specification again, or under another name.
+- **A task such as "Add an e2e test" ticked with no test written** is a `pass_claim_without_run` finding, medium: the session
+  changed code and no test file. No finding when the agent says that the test exists already or was not written, or when a
+  command may have written it.
 
 ## 0.8.22
 
