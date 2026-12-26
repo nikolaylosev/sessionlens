@@ -111,7 +111,7 @@ test("a rewrite through cat > shows a weakened assertion; >> adds to the file th
   ]);
   assert.equal(added[3].kind, "edit");
   assert.equal(added[3].new_content, strong + "// the end\n");
-  // >> to a file this session never saw: a piece of it (0.8.22; no step before)
+  // >> to a file this session never saw: a piece of it (0.9.0; no step before)
   assert.deepEqual(
     run(bash("c", "cat >> tests/other.spec.ts <<'EOF'\nx\nEOF", "")).map((e) => e.kind),
     ["user", "edit", "run_other"],

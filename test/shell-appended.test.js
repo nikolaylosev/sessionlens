@@ -1,5 +1,5 @@
 "use strict";
-/* Code added to a file by the shell, `cat >> tests/cart.test.ts <<EOF`, when the session does not know the file (0.8.22). The
+/* Code added to a file by the shell, `cat >> tests/cart.test.ts <<EOF`, when the session does not know the file (0.9.0). The
    step was left out, so no check saw those tests, and with a specification no requirement was looked for in them: in the
    first real sessions of OpenSpec an agent that worked by Bash alone was Green with nothing read. Now it is a piece of the
    file, as an Edit of such a file is (editPart). A file printed in a loop over the files is known whole. Made-up content only. */

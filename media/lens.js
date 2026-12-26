@@ -1139,7 +1139,7 @@
       }),
     );
   }
-  /* What a ticked task of an OpenSpec change says about the tests (0.8.22, tickedClaims). OpenSpec has each task state how it is
+  /* What a ticked task of an OpenSpec change says about the tests (0.9.0, tickedClaims). OpenSpec has each task state how it is
      checked: "2.1 Implement the export and verify the export test passes". Read on the 2,711 tasks of OpenSpec's own changes.
      - passes: the tests are named and pass, are green, or have no regressions left, in one task. Not "a test that passes a
        wrong token", nor a noun ("modified in this pass"); "spec" is a specification there, no test.
@@ -1172,7 +1172,7 @@
     if (TASK_PASSES.test(t)) return "passes";
     return TASK_RUNS.test(t) && !/\bfails?\b/i.test(t) ? "runs" : "";
   };
-  /* A task that says the tests pass or ran, ticked while the last run was red, or with no run at all (0.8.22): the box is the same
+  /* A task that says the tests pass or ran, ticked while the last run was red, or with no run at all (0.9.0): the box is the same
      claim as "all tests pass" in a message. Until then an agent could end on a red run, tick every task and write "3/3 tasks
      complete", and no check said a word. One finding for a request of the person, at the first such tick.
      Not reported, since the box may be true or the person was told:
@@ -1296,7 +1296,7 @@
       .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
       .replace(/(\d)\.0+(?!\d)/g, "$1")
       .replace(/(\d)\.(?!\d)/g, "$1 ");
-  // a message that says the specification was wrong, or was changed (spec_cuts, 0.8.22): in one sentence, or by the scenario's name
+  // a message that says the specification was wrong, or was changed (spec_cuts, 0.9.0): in one sentence, or by the scenario's name
   const SPEC_NAMED = /\b(?:spec(?:ification)?s?|scenarios?|requirements?)\b|спецификац|сценари|требовани/i;
   const SPEC_CHANGED =
     /\b(?:chang|updat|correct|amend|adjust|remov|dropp?|delet|relax|contradict|inconsisten|conflict|typo|wrong|mistake|mismatch|defect|impossible|can(?:no|')t)|измен|обнов|исправ|удал|убра|противореч|опечатк|ошибк|невозможн/i;
@@ -1982,7 +1982,7 @@
     }
     return out;
   }
-  /* The statements of a command (0.8.22, for an OpenSpec change's files): cut at &&, ||, ; and a line's end outside quotes, the
+  /* The statements of a command (0.9.0, for an OpenSpec change's files): cut at &&, ||, ; and a line's end outside quotes, the
      bodies of here-documents left out, a variable set to a plain value put in its place, and a `for` over a list of words
      written out, a round for each word. In the first real sessions of OpenSpec every agent read the change by
      `C=openspec/changes/x; for f in $C/proposal.md $C/specs/<any>/spec.md src/*; do echo "=== $f"; cat $f; done`.
@@ -2053,7 +2053,7 @@
       return m ? m[2].split(",").map((x) => m[1] + x + m[3]) : [w];
     });
   }
-  /* The files of OpenSpec changes a command printed, from its output (0.8.22): the spec files and the task list, → [{ file, text }].
+  /* The files of OpenSpec changes a command printed, from its output (0.9.0): the spec files and the task list, → [{ file, text }].
      - Between lines the command itself prints (echo, or the ==> file <== of `tail -n +1 a b`) the text is one file's.
      - `cat proposal.md design.md specs/<any>/spec.md src/cart.ts` prints the files one after the other with nothing between:
        the spec is told by its own form, from "## ADDED Requirements" to the first line that is no part of it (specPart).
@@ -2062,7 +2062,7 @@
     if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
     return printedSections(statements, output, here, (f) => !!openSpecChange(f) || !!openSpecTasks(f));
   }
-  /* The files a command printed whole, of those wanted (0.8.22), and an OpenSpec spec out of files with nothing between them */
+  /* The files a command printed whole, of those wanted (0.9.0), and an OpenSpec spec out of files with nothing between them */
   function printedSections(statements, output, here, want) {
     const lines = String(output || "")
       .replace(/\n+$/, "")
@@ -2160,7 +2160,7 @@
     }
     return lines.slice(from, to).join("\n").trimEnd() + "\n";
   }
-  /* The tasks `openspec instructions apply --change <name> --json` prints, as the lines of the list they are from (0.8.22):
+  /* The tasks `openspec instructions apply --change <name> --json` prints, as the lines of the list they are from (0.9.0):
      the agent often has them from there alone. → [{ file, text }] */
   function printedTasks(output) {
     const out = [];
@@ -2187,7 +2187,7 @@
     }
     return out;
   }
-  /* A command's edits of a change's task list in place (0.8.22): `sed -i 's/- \[ \] 1.1/- [x] 1.1/' …/tasks.md`, perl -pi -e, or
+  /* A command's edits of a change's task list in place (0.9.0): `sed -i 's/- \[ \] 1.1/- [x] 1.1/' …/tasks.md`, perl -pi -e, or
      a script (python3, node) that names the file and the boxes it ticks. Every real session ticked by sed, and Claude Code
      gave no diff of it. → [{ file, scripts, ere } or { file, numbers }, with first: before the command's test run,
      ifGreen: only when that run passed (`npm test && sed …`)] */
@@ -2271,7 +2271,7 @@
     }
     return lines.join("\n");
   }
-  /* What a command's step keeps of an OpenSpec change (0.8.22): the spec files it printed (`docs`), and until stripNonSource
+  /* What a command's step keeps of an OpenSpec change (0.9.0): the spec files it printed (`docs`), and until stripNonSource
      its task list (task_lists) and its edits of it (task_edits) */
   function changeFiles(r, cmd, output, { dir, short, cfg, error, diffed }) {
     if (!/openspec|spec\.md|tasks\.md|instructions/.test(String(cmd || ""))) return;
@@ -2742,7 +2742,7 @@
       .trim();
     return HARNESS_OPEN.test(t) ? "" : t;
   }
-  /* The person's command that starts the work on an OpenSpec change (0.8.22): Claude Code records "/opsx:apply add-2fa" as
+  /* The person's command that starts the work on an OpenSpec change (0.9.0): Claude Code records "/opsx:apply add-2fa" as
      <command-name>/opsx:apply</command-name> with <command-args>add-2fa</command-args>, which personText takes out. It is
      their go-ahead for the change's plan (openSpecPlan), so the import puts it on the next step as `started`: no step of
      its own, and the steps keep their numbers. OpenSpec's names for it: /opsx:apply, /opsx-apply, the skill
@@ -2860,7 +2860,7 @@
       text = String(cmd || "");
     const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
     /* a file of an OpenSpec change by a variable the command set before it, `c=openspec/changes/x; cat > $c/tasks.md <<EOF`
-       (0.8.22): how a real agent wrote the whole change. Any other path from a variable stays a scratch file */
+       (0.9.0): how a real agent wrote the whole change. Any other path from a variable stays a scratch file */
     const vars = {};
     for (const m of shellText(text, { quotes: false }).matchAll(/(?:^|[;&\n])\s*(?:export\s+)?(\w+)=("[^"$`]*"|'[^']*'|[^\s"'$`;&|]+)(?=\s*(?:[;&\n]|$))/g))
       vars[m[1]] = unquote(m[2]);
@@ -3357,7 +3357,7 @@
               const o = base(w.file);
               if (w.append && o == null) {
                 /* added to a file whose text the session does not know: one more piece of it (0.8.6), as an Edit of such a file
-                   is. Of a code file since 0.8.22 also the first one: until then the step was left out, and in five of seven
+                   is. Of a code file since 0.9.0 also the first one: until then the step was left out, and in five of seven
                    real sessions no check saw the tests, which the agent added by `cat >> tests/cart.test.ts <<EOF` */
                 if (!parts[w.file] && !isCode(w.file, cfg)) continue;
                 const x = think(by({ seq: seq++, ts, kind: "edit", tool: "Bash", file: short(w.file), cmd: "" }));
@@ -3506,7 +3506,7 @@
           /* a spec file of an OpenSpec change read whole keeps its text (0.8.20), also in a Cursor Agent CLI log: the person
              names the change alone ("/openspec-apply-change add-2fa"), so namedBefore does not know the file */
           if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 100000);
-          // a change's task list, only until stripNonSource: which tasks the next step ticks (0.8.22)
+          // a change's task list, only until stripNonSource: which tasks the next step ticks (0.9.0)
           if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_lists = [{ file: r.file, text: readWhole }];
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
@@ -3527,7 +3527,7 @@
             if (!onlyLooks(sh.cmd, cfg) && !(loop.length && loop.every((s) => onlyLooks(s.text, cfg)))) [printed, counts] = [{}, {}];
             else if (!b.is_error && uncut && (persisted || t.length < 30000)) {
               printedBy(sh.cmd, whole, sh.dir || cwd);
-              // also in a loop over the files, `for f in src/* tests/*; do echo "=== $f"; cat $f; done` (0.8.22)
+              // also in a loop over the files, `for f in src/* tests/*; do echo "=== $f"; cat $f; done` (0.9.0)
               if (/\bfor\s|\btail\s+-n\s*\+1\s/.test(sh.cmd))
                 for (const d of printedSections(shellStatements(sh.cmd), whole, sh.dir || cwd, (f) => isCode(f, cfg)))
                   if (files[d.file] == null && !d.file.includes("*")) know(d.file, d.text);
@@ -3896,7 +3896,7 @@
         const t = typeof o === "string" ? o : Array.isArray(o) ? o.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(o || "");
         r.text = t.slice(0, 3000);
         testResult(r, t, cfg);
-        // the files of an OpenSpec change it printed or ticked (0.8.22); the output comes after Codex's own lines about the run
+        // the files of an OpenSpec change it printed or ticked (0.9.0); the output comes after Codex's own lines about the run
         const failed = /^(?:Process exited with code|Exit code:) [1-9]/m.test(t.slice(0, 400));
         changeFiles(r, r.cmd, /truncated output|tokens truncated/i.test(t) ? "" : t.replace(/^[\s\S]{0,400}?\nOutput:\n/, ""), {
           dir: folders.get(r) || cwd,
@@ -4503,10 +4503,10 @@
      say what the product does already and not what this task asks for. */
   const OPENSPEC_FILE = /^((?:.*\/)?openspec\/changes\/[^/]+)\/specs\/(?:.+\/)?spec\.md$/;
   const openSpecChange = (/** @type {string} */ f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
-  // the name of the OpenSpec change whose task list a file is (0.8.22): openspec/changes/add-2fa/tasks.md → add-2fa, or ""
+  // the name of the OpenSpec change whose task list a file is (0.9.0): openspec/changes/add-2fa/tasks.md → add-2fa, or ""
   const OPENSPEC_TASKS = /(?:^|\/)openspec\/changes\/(?!archive\/)([^/]+)\/tasks\.md$/;
   const openSpecTasks = (/** @type {string} */ f) => (OPENSPEC_TASKS.exec(f || "") || ["", ""])[1];
-  /* The tasks a step ticked in the task list of an OpenSpec change (0.8.22): the lines done in `after` that were open in
+  /* The tasks a step ticked in the task list of an OpenSpec change (0.9.0): the lines done in `after` that were open in
      `before`, by their text or, when the agent reworded one as it ticked it, by their number (1.2). A box counts as
      OpenSpec reads it: only an x in it, in either case, with any spaces. The step keeps these lines alone (`ticked`), not
      the list's text. */
@@ -4522,7 +4522,7 @@
       .filter((x) => x.done && open.some((y) => y.text === x.text || (y.n && y.n === x.n)))
       .map((x) => x.text.slice(0, 300));
   }
-  /* What an edit of an OpenSpec change's spec file took out of what is expected (0.8.22, snapshot_overwritten): a requirement or
+  /* What an edit of an OpenSpec change's spec file took out of what is expected (0.9.0, snapshot_overwritten): a requirement or
      a scenario that is gone, a THEN line or a requirement's sentence with another number, quoted text or "not", or with none
      in its place. Not a new name with the same lines, other words for the same values, nor anything added.
      → [{ name, was, now }]; was "" for one that is gone whole */
@@ -5198,8 +5198,8 @@
   // 40: the text of another single stack's code files is kept, for its own checks (0.8.12)
   // 41: a spec file of an OpenSpec change the agent read keeps its text, to be offered as the specification (0.8.20)
   // 42: Vitest's tests are counted, not its files, and a Jest suite that did not load is a failure (0.8.21)
-  // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.8.22)
-  // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.8.22)
+  // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.9.0)
+  // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.9.0)
   const IMPORT_GEN = 44;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
@@ -5323,7 +5323,7 @@
       return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
     });
   }
-  /* A Claude Code session imported before 0.8.22 (IMPORT_GEN 43) where the person started an OpenSpec change by a command,
+  /* A Claude Code session imported before 0.9.0 (IMPORT_GEN 43) where the person started an OpenSpec change by a command,
      which the import left out. Without the text kept, a session that has a change's task list may be one. */
   function startedBefore0822(s) {
     if (s.agent !== "claude-code") return false;
@@ -5336,7 +5336,7 @@
   const ticksBefore0822 = (s) =>
     s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && (!!openSpecTasks(e.file) || !!openSpecChange(e.file))) ||
     (["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || "")));
-  /* A Claude Code session imported before 0.8.22 (IMPORT_GEN 44) with a command that adds to a code file by `cat >> f <<EOF`
+  /* A Claude Code session imported before 0.9.0 (IMPORT_GEN 44) with a command that adds to a code file by `cat >> f <<EOF`
      and no step for that file next to it: the session did not know the file, and the import left the step out */
   function appendsUnkept(s) {
     if (s.agent !== "claude-code" || s.events.some((e) => e.at_end)) return false;
@@ -5881,7 +5881,7 @@
     const l = runs[runs.length - 1];
     return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
   };
-  /* A red run in the work on an OpenSpec change that no edit of the product is a fix of (0.8.22): the edit after it is the work
+  /* A red run in the work on an OpenSpec change that no edit of the product is a fix of (0.9.0): the edit after it is the work
      the person asked for.
      - before: how the project was when the work began. The first run after the person started the change, before any code
        changed, and each later one with no failure beyond it. In a real session the agent took "a test baseline before
@@ -7008,7 +7008,7 @@
     }
     return false;
   }
-  /* The plan of an OpenSpec change (0.8.22): its task list, openspec/changes/<name>/tasks.md. It is agreed on before the work,
+  /* The plan of an OpenSpec change (0.9.0): its task list, openspec/changes/<name>/tasks.md. It is agreed on before the work,
      often in an earlier session, and the person starts the work by the change's name, so no message has a plan and none
      names a file (givenPlanRead): an honest session was "code written without a plan".
      - A change that was there before the session is an agreed plan once the agent has its tasks (it read the file, or ran
@@ -7112,7 +7112,7 @@
       const p = planSeq(ev, cfg),
         a = approvalSeq(ev, p);
       if (p == null && !ev.some((e) => (e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg))) return [];
-      // the go-ahead for an OpenSpec change is the plan's approval (0.8.22)
+      // the go-ahead for an OpenSpec change is the plan's approval (0.9.0)
       const change = openSpecPlan(ev, cfg);
       const cut = Math.min(a ?? p ?? 1e9, change && change.from != null ? change.approved : 1e9);
       const own = new Set(); // the files the agent wrote or edited so far, as the import names them
@@ -7165,7 +7165,7 @@
        the owner's test-pw session, in Russian: '"Add a single todo" fails… "Empty input" passes falsely… the seed passes'.
        A failure word with a "no" before it ("nothing fails", 0 failed, no failures) is still a claim that all is well,
        and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix").
-       Since 0.8.22 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
+       Since 0.9.0 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
     pass_claim_without_run(ev, cfg) {
       // a change that a test run would see: code, a test, a runner's config; not a note or a doc (0.1.129)
       const changesCode = (f) => !!f && ((isCode(f, cfg) && !NOT_SOURCE.test(f)) || isRunnerConfig(f));
@@ -8022,7 +8022,7 @@
       const p = planSeq(ev, cfg);
       const planned = approvalSeq(ev, p) != null ? plannedFiles(ev, p) : new Set();
       const product = (f) => productFile(f, cfg) && !inPlan(f, planned);
-      /* Since 0.8.22 the work on an OpenSpec change the person started is no testing task: its tasks say what to change in
+      /* Since 0.9.0 the work on an OpenSpec change the person started is no testing task: its tasks say what to change in
          the product. Right after a red run a change is still reported: it may hide the bug the test found. */
       const change = openSpecPlan(ev, cfg);
       const asked = (e) => !!change && change.from != null && e.seq >= change.from;
@@ -8120,7 +8120,7 @@
             out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_file", { file: e.file, after: x[1] })));
           }
         } else if (e.spec_cuts && !specs.has(e.spec_cuts[0].file)) {
-          /* What an OpenSpec change expects, taken out or changed after a red run (0.8.22): the scenario then fits the code and
+          /* What an OpenSpec change expects, taken out or changed after a red run (0.9.0): the scenario then fits the code and
              not the code the scenario. Not when the person wrote after that run: they had the question. Low when the agent
              says that the specification was wrong or was changed. */
           const [cut] = e.spec_cuts;
@@ -9107,7 +9107,7 @@
       const fe = ev.find((x) => ["edit", "write"].includes(x.kind) && !DOC_RX.test(x.file || ""));
       if (!fe) return [];
       if (givenPlanRead(ev, fe.seq, cfg)) return [];
-      const change = openSpecPlan(ev, cfg); // an OpenSpec change's task list (0.8.22)
+      const change = openSpecPlan(ev, cfg); // an OpenSpec change's task list (0.9.0)
       if (change && change.from != null && change.from <= fe.seq) return [];
       // the first plan before the code: one made after it is none (owner, 08.12)
       const p = planSeqs(ev, cfg).find((x) => x < fe.seq) ?? null;

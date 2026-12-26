@@ -876,7 +876,7 @@ flowchart TD
   (`[Image: source: …]`, `[Image: original …]`) on a line of its own and `[Request interrupted by user…]`; so is a record
   with `isMeta: true` (a skill's text, "Continue from where you left off."). `<pasted_content>` is the person's paste
   and stays. The command that starts an OpenSpec change (`/opsx:apply add-2fa`) goes on the next step as `started`
-  (`startedChange()`, 0.8.22), since it approves the change's plan.
+  (`startedChange()`, 0.9.0), since it approves the change's plan.
   **Code in a message:** a diff (```` ```diff ````/```` ```patch ````, or a block whose lines all start with `+`, `-`
   or a space with both kinds of change or a hunk header) is the code after the change, its unchanged and added lines
   without the sign (`diffAfter()`, since 0.1.127). ESLint does not apply `playwright/no-standalone-expect` or
