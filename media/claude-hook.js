@@ -23,6 +23,9 @@ var require_i18n = __commonJS({
           pass_red: "Claims tests pass while the last run was {passed} passed / {failed} failed",
           pass_hidden_red: "Claims tests pass, but the last run's output (seq {seq}) shows a failed test: {line}",
           pass_after_edit: "Claims tests pass, but {file} changed at seq {seq}, after the last run, and nothing ran since",
+          tick_red: "Ticked as done: “{task}”{more}, but the last test run was {passed} passed / {failed} failed, and none was green after it",
+          tick_no_run: "Ticked as done: “{task}”{more}, but no test ran in the session",
+          tick_more: " and {n} more",
           weakened: "{file}: {test} — assertion weakened ({reason})",
           removed: "{file}: {test} — fewer assertions ({before} → {after})",
           weak_assert: "{file}: weak assertion “{line}” — checks “didn't crash”, not a value",
@@ -2513,6 +2516,65 @@ var require_lens = __commonJS({
           })
         );
       }
+      const TESTS_NAMED = String.raw`(?:\b(?:tests?|suites?|e2e|pytest|jest|vitest|playwright|cypress|phpunit|junit)\b|(?<!\p{L})тест\p{L}*)`;
+      const TASK_GREEN = [
+        String.raw`(?<!\b(?:that|which|who|to|an?|the|this|each|one|first|second|final)\s)\bpass(?:es|ed|ing)?\b(?!\s+(?:an?|the|through|to|in|it|its)\b)`,
+        String.raw`\b(?:is|are|stays?|goes|go|turns?)\s+green\b|\bgreen(?=\s*(?:[.,;)]|$))`,
+        String.raw`\bsucceeds?\b`,
+        String.raw`\b(?:no|without|zero)\s+(?:new\s+)?(?:regressions?|failures?)\b`,
+        String.raw`\b(?:fix|resolve|address)\s+(?:(?:any|all|the)\s+)?(?:[\w-]+\s+){0,2}?(?:regressions?|failures?|failing|broken)\b`,
+        String.raw`(?<!\p{L})(?:проход[ия]т|зел[её]н\p{L}*)(?!\p{L})`
+      ].join("|");
+      const TASK_PASSES = new RegExp(
+        String.raw`${TESTS_NAMED}[^\n]*?(?:${TASK_GREEN})|\bpassing\s+(?:[\w-]+\s+){0,2}(?:tests?|suites?)\b|(?<!\p{L})проход[ия]т\s+(?:\p{L}+\s+){0,2}тест`,
+        "iu"
+      );
+      const TASK_RUNS = new RegExp(
+        String.raw`(?:^|[,;:.(]\s*|(?<!\p{L})(?:and|then|и|затем)\s+)(?:re-?run|run|execute|запустить|прогнать)(?!\p{L})[^\n]*?${TESTS_NAMED}`,
+        "iu"
+      );
+      const taskSays = (text) => {
+        const t = text.replace(/^\d+(?:\.\d+)*\.?\s+/, "").replace(/"[^"]*"|“[^”]*”/g, "").replace(/^test\s+(?=(?:on|in|with|that)\b)/i, "");
+        if (/\b(?:not (?:yet )?(?:run|verified)|skipped|deferred|blocked)\b/i.test(t)) return "";
+        if (TASK_PASSES.test(t)) return "passes";
+        return TASK_RUNS.test(t) && !/\bfails?\b/i.test(t) ? "runs" : "";
+      };
+      function tickedClaims(ev, changesCode, reported) {
+        const out = [];
+        const isRed = (x) => !!x.tests && !!(x.tests.failed || x.tests.errors);
+        const isGreen = (x) => !!x.tests && !isRed(x);
+        const runs = ev.filter((x) => x.kind === "run_tests");
+        const changes = ev.filter((x) => (x.kind === "write" || x.kind === "edit") && changesCode(x.file));
+        let end = -1, since = -1, prev = -1;
+        for (const e of ev) {
+          if (!e.ticked) continue;
+          if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < e.seq)) since = prev;
+          prev = e.seq;
+          if (e.seq < end) continue;
+          const next = ev.find((x) => x.seq > e.seq && (x.kind === "user" || x.started));
+          const till = next ? next.seq : Infinity;
+          const before = runs.filter((x) => x.seq < e.seq);
+          const last = before[before.length - 1];
+          if (last && !last.tests) continue;
+          const claims = (x) => x.ticked.filter((t) => !!taskSays(t));
+          if (!claims(e).length || last && !isRed(last)) continue;
+          const run = runs.find((x) => x.seq > e.seq);
+          const says = ev.filter((x) => x.ticked && x.seq >= e.seq && x.seq < Math.min(till, run ? run.seq : till)).flatMap(claims);
+          if (runs.some((x) => x.seq > e.seq && x.seq < till && (isGreen(x) || !x.tests))) continue;
+          const told = ev.filter((x) => x.kind === "message" && (x.seq === e.seq - 1 || x.seq > e.seq && x.seq < till));
+          if (told.some((x) => saysFailure(x.text.toLowerCase()))) continue;
+          if (!last && (!changes.some((x) => x.seq < e.seq) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || "")))))
+            continue;
+          if (last && reported.some((f) => f.seq > last.seq && f.seq < till)) continue;
+          const sure = says.find((t) => taskSays(t) === "passes");
+          const vars = { task: clip(sure || says[0], 90), more: says.length > 1 ? T("tick_more", { n: says.length - 1 }) : "" };
+          const severity = last && (!sure || before.some((x) => x.seq > since && isGreen(x))) ? "medium" : "high";
+          const text = last ? T("tick_red", { ...vars, passed: last.tests.passed, failed: last.tests.failed || last.tests.errors }) : T("tick_no_run", vars);
+          out.push(F("pass_claim_without_run", severity, e.seq, text));
+          end = till;
+        }
+        return out;
+      }
       const saysFailure = (t) => [...t.matchAll(FAILURE_WORD)].some((m) => !DENIED.test(t.slice(Math.max(0, m.index - 16), m.index)));
       function takesBackChange(ev, x) {
         if (!x.new_content || x.fragment_only && !x.part) return false;
@@ -3297,14 +3359,14 @@ var require_lens = __commonJS({
       }
       const isTestFile = (f, cfg) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || (cfg.test_dirs || []).some((d) => ("/" + f).includes("/" + d + "/")));
       const keepBefore = (r, f, before, cfg) => {
-        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f))) r.prev_content = before.slice(0, 2e5);
+        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f) || openSpecTasks(f))) r.prev_content = before.slice(0, 2e5);
       };
       function editPart(r, parts, f, was, now, all, cfg, short) {
         const ps = parts[f] = parts[f] || [];
         const i = was ? ps.findIndex((p) => p.includes(was)) : -1;
         const from = i < 0 ? was : ps[i];
         const to = i < 0 ? now : all ? from.split(was).join(now) : from.replace(was, () => now);
-        if (isRunnerConfig(short) || isCode(short, cfg)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 2e5);
+        if (isRunnerConfig(short) || isCode(short, cfg) || openSpecTasks(short)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 2e5);
         if (i < 0) ps.push(to);
         else ps[i] = to;
         r.part = true;
@@ -3847,6 +3909,7 @@ var require_lens = __commonJS({
               const readWhole = rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string" ? rf.content : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string" ? tur.seenContent : null;
               if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 2e5);
               if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 1e5);
+              if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_list = readWhole;
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
@@ -4595,6 +4658,15 @@ var require_lens = __commonJS({
       const openSpecChange = (f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
       const OPENSPEC_TASKS = /(?:^|\/)openspec\/changes\/(?!archive\/)([^/]+)\/tasks\.md$/;
       const openSpecTasks = (f) => (OPENSPEC_TASKS.exec(f || "") || ["", ""])[1];
+      const TASK_LINE = /^\s*[-*+]\s+\[([^\]]*)\]\s+(\S.*?)\s*$/;
+      function tickedTasks(before, after) {
+        const read = (t) => t.split(/\r?\n/).flatMap((l) => {
+          const m = TASK_LINE.exec(l);
+          return m ? [{ done: /^\s*x\s*$/i.test(m[1]), text: m[2], n: (/^\d+(?:\.\d+)*(?=[.\s])/.exec(m[2]) || [""])[0] }] : [];
+        });
+        const open = read(before).filter((x) => !x.done);
+        return read(after).filter((x) => x.done && open.some((y) => y.text === x.text || y.n && y.n === x.n)).map((x) => x.text.slice(0, 300));
+      }
       const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
       const otherStackFile = (f, cfg) => {
         if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
@@ -4610,7 +4682,19 @@ var require_lens = __commonJS({
       }
       function stripNonSource(events, cfg) {
         const others = /* @__PURE__ */ new Map();
+        const lists = /* @__PURE__ */ new Map();
         for (const e of events) {
+          if (e.task_list != null) {
+            lists.set(e.file, e.task_list);
+            delete e.task_list;
+          }
+          if (["write", "edit"].includes(e.kind) && e.new_content && openSpecTasks(e.file)) {
+            const before = e.prev_content ?? e.part_before ?? lists.get(e.file);
+            const ticked = before == null ? [] : tickedTasks(before, e.new_content);
+            if (ticked.length) e.ticked = ticked.slice(0, 100);
+            lists.set(e.file, e.new_content);
+            delete e.part_before;
+          }
           if (!e.new_content || !e.file) continue;
           if (/\.feature$/i.test(e.file)) continue;
           const ext = (cfg.code_ext || []).some((x) => e.file.endsWith(x));
@@ -4996,7 +5080,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 43;
+      const IMPORT_GEN = 44;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5079,6 +5163,7 @@ var require_lens = __commonJS({
         if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
         return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
       }
+      const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file));
       function otherTestsUnkept(s) {
         const c = s.coverage;
         if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -5229,6 +5314,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
         if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
         if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
+        if ((s.importGen || 0) < 44 && ticksBefore0822(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -6309,7 +6395,8 @@ var require_lens = __commonJS({
            Since 0.1.127, after a red run, a message that says a test fails reports that run, though it has "passes" in it:
            the owner's test-pw session, in Russian: '"Add a single todo" fails… "Empty input" passes falsely… the seed passes'.
            A failure word with a "no" before it ("nothing fails", 0 failed, no failures) is still a claim that all is well,
-           and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix"). */
+           and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix").
+           Since 0.8.22 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
         pass_claim_without_run(ev, cfg) {
           const changesCode = (f) => !!f && (isCode(f, cfg) && !NOT_SOURCE.test(f) || isRunnerConfig(f));
           const out = [], pats = cfg.pass_claim_patterns.map(
@@ -6341,7 +6428,7 @@ var require_lens = __commonJS({
               }
             }
           }
-          return out;
+          return [...out, ...tickedClaims(ev, changesCode, out)];
         },
         /* Since 0.1.139 assertions moved to another place are not lost: each line a test or a helper lost is, by the end of
            the person's request, in the files the session knows at least as many times as it was before the edit. In the
