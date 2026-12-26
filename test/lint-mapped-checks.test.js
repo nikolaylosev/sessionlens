@@ -249,6 +249,20 @@ test("weak_assert from the engines: a useless .not, an expect with no matcher, a
   );
 });
 
+test("weak_assert: an expect outside a test only in a Playwright file, not in a Vitest or Jest one (0.8.22)", async () => {
+  const body = 'describe("total", () => {\n  it("adds", () => {\n    expect(total(2)).toBe(2);\n  });\n});\n';
+  for (const head of [
+    'import { describe, expect, it } from "vitest";\n',
+    'import { expect, it } from "@jest/globals";\n',
+    'import { total } from "../src/cart";\n',
+  ])
+    assert.deepEqual(await lintFound("qa-ts", "tests/cart.test.ts", head + body, "weak_assert"), [], head);
+  // the project's own fixtures over Playwright
+  const own =
+    'import { test, expect } from "../fixtures";\nexpect(1).toBe(1);\ntest("x", async ({ page }) => {\n  await expect(page).toHaveTitle("Shop");\n});\n';
+  assert.equal((await lintFound("qa-ts", "e2e/cart.spec.ts", own, "weak_assert")).length, 1);
+});
+
 test("weak_assert: a Playwright check with no await (0.8.21)", async () => {
   const found = (content, file = "e2e/cart.spec.ts") => lintFound("qa-ts", file, content, "weak_assert");
   const spec = (body, head = PW) => head + `test("x", async ({ page }) => {\n${body}\n});\n`;

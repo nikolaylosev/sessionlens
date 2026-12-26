@@ -43,6 +43,8 @@
 - **`/opsx:apply` typed in Claude Code is seen.** Claude Code records a command you type in a form the import leaves out.
   The one that starts an OpenSpec change is now kept with the step after it. **Import again** is shown on a session
   imported before that has such a command.
+- **`weak_assert`:** in a Vitest or Jest file every `expect()` inside an `it()` was "Expect must be inside of a test block",
+  medium, with the qa-ts profile. The rule is Playwright's and now counts only in a Playwright file.
 
 ## 0.8.21
 

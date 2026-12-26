@@ -690,6 +690,8 @@
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
         if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
         if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
+        // the rule knows Playwright's test() alone: in a Jest or Vitest file every expect() in an it() was "outside a test" (0.8.22)
+        if (m.ruleId === "playwright/no-standalone-expect" && !playwrightFile(b.code)) continue;
         if (m.ruleId === "playwright/missing-playwright-await" && (!playwrightFile(b.code) || collected(lines, m.line))) continue;
         // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151); PT018 too (0.8.13)
         if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;

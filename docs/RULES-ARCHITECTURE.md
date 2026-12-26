@@ -624,7 +624,9 @@ function run(session, cfg, settings) {
   plain call. So the rule counts only in a Playwright file (`playwrightFile`): one that imports from `@playwright/…`, or
   imports `expect` or `test` from any other module (the project's own fixtures) and no other test library. Left out
   too: a check given to `.push(…)` (`collected`), which a later `await Promise.all(list)` waits for and the rule cannot
-  follow, and a fragment (`FRAGMENT_SKIP`), whose `await Promise.all([` may be on a line it leaves out.
+  follow, and a fragment (`FRAGMENT_SKIP`), whose `await Promise.all([` may be on a line it leaves out. Since 0.8.22
+  `playwright/no-standalone-expect` counts only in a Playwright file too: the rule knows Playwright's `test()` alone, so in
+  a Vitest or Jest file each `expect()` in an `it()` was "outside a test".
 - The message cap (`CAP = 3`) works **within one call of
   `run()`**, per `(check, seq)` pair, that is per file — if one file gives
   30 identical findings of one check in one analysis, the first 3 are shown
