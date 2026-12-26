@@ -70,6 +70,25 @@ it("migrates sessions from globalState (the 0.1.100 format) into files", async (
   );
 });
 
+// 0.8.23: VS Code's late copy of an older write (latest-state.js), which made the case above fail once
+it("a write keeps what was written just before it", async () => {
+  const gs = api.context.globalState;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(500);
+  await gs.update("itestKey", "older");
+  await wait(150);
+  await gs.update("itestKey", undefined);
+  for (let i = 0; i < 20; i++) {
+    assert.strictEqual(gs.get("itestKey"), undefined);
+    if (i === 8) await gs.update("itestOther", 1);
+    await wait(10);
+  }
+  await wait(600);
+  assert.strictEqual(gs.get("itestKey"), undefined);
+  assert.strictEqual(gs.get("itestOther"), 1);
+  await gs.update("itestOther", undefined);
+});
+
 it("moves the five panel settings into VS Code settings (the 0.1.102 format)", async () => {
   const gs = api.context.globalState;
   await gs.update("settings", Object.assign({}, gs.get("settings") || {}, { minGapMs: 4321 }));

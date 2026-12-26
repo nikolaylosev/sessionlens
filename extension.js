@@ -23,6 +23,7 @@ const PresetWrite = require("./presetwrite.js");
 const LensLint = require("./media/lint.js"); // its rule maps: an editor diagnostic → a check (0.1.158)
 const LensChecks = require("./media/checks.js");
 const { createStores, storeDir } = require("./stores.js");
+const { withLatestState } = require("./latest-state.js");
 const DevLog = require("./devlog.js");
 const { createUsageLog, summarize: summarizeUsage, KEEP_MONTHS } = require("./usage.js");
 
@@ -3368,6 +3369,8 @@ function activate(context) {
       devWrite("host", { text: String(m) });
     };
   }
+  // from here on a write to globalState does not bring back an older value of another key (0.8.23)
+  context = withLatestState(context, { log: (m) => host.log("globalState: " + m) });
   dev.context = context;
   sourceKey = context.globalState.get(SOURCE_KEY) || null;
   if (!sourceKey) {

@@ -1430,6 +1430,17 @@ file already exists with `rev > 1` (changed after an interrupted migration) is n
 After the migration, versions ≤ 0.1.100 see no sessions (they are in files). There is no backup copy in `globalState`: its size
 was the problem in the first place.
 
+#### 15.6.1 globalState and VS Code's late copy (since v0.8.23)
+
+VS Code sends each write of `globalState` back to the extension about 0.2 s later, and the extension takes the copy without
+a check. After two writes 100-200 ms apart the copy of the first arrives after the second: for up to 0.2 s `get()` gives the
+older value, and a write of any key at that time stores the whole object as it was, so the second write is lost. Measured in
+VS Code 1.151.1; the integration case of the migration failed once on it. `latest-state.js` (`withLatestState`, applied at
+the start of `activate()`, so every later use of the context has it) remembers for 2 s what was written and what it was
+written over. A value written over is the late copy: `get()` gives the newest one and the next write puts it back in the same
+go. Any other value came from another window and is taken. Two windows that write at the same time still store the whole
+object each, as VS Code does. `workspaceState` has no such copy.
+
 ### 15.7 Paths in the home folder (since v0.1.124)
 
 `importAny` ends with `fromHome()`: every step's `file` and `cmd` get `Lens.homeless`, which writes the home folder at
