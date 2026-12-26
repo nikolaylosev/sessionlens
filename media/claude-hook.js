@@ -8160,7 +8160,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.20";
+      const ANALYSIS_VERSION = "0.8.21";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -9341,6 +9341,8 @@ var require_lint = __commonJS({
         "playwright/no-useless-not": ["weak_assert", "low"],
         "playwright/valid-expect": ["weak_assert", "medium"],
         "playwright/no-standalone-expect": ["weak_assert", "medium"],
+        // expect(locator).toBeVisible() with no await: the test goes on, and can end green before the check has run (0.8.21)
+        "playwright/missing-playwright-await": ["weak_assert", "high"],
         // expect(await x.isVisible()).toBeTruthy() reads the page once and never retries: toBeVisible() does (0.1.125)
         "playwright/prefer-web-first-assertions": ["weak_assert", "medium"],
         "playwright/no-conditional-in-test": ["conditional_logic", "low"],
@@ -9473,6 +9475,7 @@ var require_lint = __commonJS({
         "playwright/no-useless-not": [],
         "playwright/valid-expect": [],
         "playwright/no-standalone-expect": [],
+        "playwright/missing-playwright-await": [],
         "cypress/assertion-before-screenshot": [],
         "ruff/B015": [],
         "ruff/PT011": [],
@@ -9767,7 +9770,11 @@ var require_lint = __commonJS({
         if (!names.length) return rules;
         return { ...rules, "playwright/expect-expect": [ee[0], { ...ee[1], assertFunctionNames: names }] };
       }
-      const FRAGMENT_SKIP = /* @__PURE__ */ new Set(["playwright/no-standalone-expect"]);
+      const FRAGMENT_SKIP = /* @__PURE__ */ new Set(["playwright/no-standalone-expect", "playwright/missing-playwright-await"]);
+      const OTHER_RUNNER = /['"](?:vitest|jest|@jest\/[^'"]+|@testing-library\/[^'"]+|@storybook\/[^'"]+|storybook\/[^'"]+|bun:test|node:test|chai)['"]/;
+      const TEST_IMPORT = /\bimport\s+(?:[\w$]+\s*,\s*)?\{[^}]*\b(?:expect|test)\b[^}]*\}\s*from\s*['"]|\b(?:const|let|var)\s+\{[^}]*\b(?:expect|test)\b[^}]*\}\s*=\s*require\s*\(/;
+      const playwrightFile = (code) => /['"]@playwright\/[^'"]+['"]/.test(code) || TEST_IMPORT.test(code) && !OTHER_RUNNER.test(code);
+      const collected = (lines, n) => /\.push\(\s*$/.test(lines[n - 2] || "") || /\.push\(\s*(?:expect|test\.step)\b/.test(lines[n - 1] || "");
       function codeBlocks(session, cfg) {
         const isSource = (name) => {
           const ext = (cfg.code_ext || []).find((x) => name.endsWith(x));
@@ -9860,6 +9867,7 @@ var require_lint = __commonJS({
             }
             if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
             if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
+            if (m.ruleId === "playwright/missing-playwright-await" && (!playwrightFile(b.code) || collected(lines, m.line))) continue;
             if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
             const key = `${m.ruleId}|${m.line}|${m.message}`;
             if (same.has(key)) continue;

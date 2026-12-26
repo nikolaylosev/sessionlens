@@ -875,8 +875,9 @@ flowchart TD
   and stays.
   **Code in a message:** a diff (```` ```diff ````/```` ```patch ````, or a block whose lines all start with `+`, `-`
   or a space with both kinds of change or a hunk header) is the code after the change, its unchanged and added lines
-  without the sign (`diffAfter()`, since 0.1.127). ESLint does not apply `playwright/no-standalone-expect` to code from a
-  message (`FRAGMENT_SKIP` in `lint.js`): a fragment's test is left out of the message.
+  without the sign (`diffAfter()`, since 0.1.127). ESLint does not apply `playwright/no-standalone-expect` or
+  `playwright/missing-playwright-await` to code from a message (`FRAGMENT_SKIP` in `lint.js`): a fragment's test, or the
+  line with its `await`, is left out of the message.
   **A file a shell command writes from a here-document** (since 0.1.127; `heredocWrites()` in `lens.js`): `cat > f
   <<'EOF' … EOF`, `cat <<EOF > f`, `cat >> f` and `tee [-a] f` become a `write` (an `edit` for `>>`, only of a file the
   session saw) before the command's own step, the path resolved from the `cd`s before it in the command (each from the
