@@ -169,6 +169,23 @@ test("offers: a change's spec files together, the last version of each; not the 
   );
 });
 
+test("no_spec is low while a change is offered, and names it; high for a plan's or a document's own cases", () => {
+  const code = { seq: 9, kind: "write", file: "tests/auth.spec.ts", new_content: pw("x") };
+  const noSpec = (...ev) => LensSpec.checks(LensSpec.parse(""), [...ev, code], "typescript").findings.map((f) => `${f.severity}: ${f.message}`);
+  const HIGH = ["high: No specification: impossible to tell which checks are requirements and which are the agent's guesses"];
+  const read = { seq: 1, kind: "read", file: `${DIR}/specs/cart/spec.md`, doc_content: CART };
+  const low = [
+    `low: The session has a change of OpenSpec (${DIR}), but the review does not have it: take it under Specification to check which tests cover its scenarios`,
+  ];
+  assert.deepEqual(noSpec(read), low);
+  assert.deepEqual(noSpec({ ...read, kind: "write" }), low, "written by the agent");
+  assert.deepEqual(noSpec({ ...read, file: "openspec/specs/cart/spec.md" }), HIGH, "the main specs are not offered");
+  assert.deepEqual(noSpec({ ...read, doc_content: undefined }), HIGH, "no text: nothing to offer");
+  assert.deepEqual(noSpec({ ...read, file: "docs/cases.md", doc_content: "### CART-01. One\n### CART-02. Two\n" }), HIGH, "the agent's own cases");
+  const ask = { seq: 0, kind: "user", text: "Specification: docs/spec.md" };
+  assert.match(noSpec(ask, read)[0], /^low: The task names a specification \(docs\/spec\.md\)/, "the one the person named comes first");
+});
+
 const line = (o) => JSON.stringify({ cwd: "/w/shop", ...o });
 const use = (id, name, input) => line({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
 const result = (id, content, toolUseResult) =>

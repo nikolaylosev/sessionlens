@@ -87,6 +87,7 @@ var require_i18n = __commonJS({
           no_spec: "No specification: impossible to tell which checks are requirements and which are the agent's guesses",
           no_spec_named: "The task names a specification ({file}), but the review does not have it: add it to check which tests cover the requirements",
           no_spec_named_here: "The task names a specification ({file}), and the session has its text, but the review does not have it: take it under Specification to check which tests cover the requirements",
+          no_spec_openspec: "The session has a change of OpenSpec ({file}), but the review does not have it: take it under Specification to check which tests cover its scenarios",
           uncovered: "Requirement {id} has no test: “{text}”",
           unlinked: "Test {name} references no requirement — what does it check?",
           unlinked_file: "{file}: its {n} tests reference no requirement, while the other files' tests do — tests outside the specification, such as a helper's?",
@@ -9249,8 +9250,10 @@ var require_spec = __commonJS({
         if (!lastCode) return { findings: [], coverage: null };
         if (!spec || !spec.requirements.length && !spec.openspec) {
           const named = specNamed(events);
-          const here = named && offers(events).some((o) => o.kind === "named");
-          const f = named ? F("no_spec", "low", lastCode.seq, T(here ? "no_spec_named_here" : "no_spec_named", { file: named })) : F("no_spec", "high", lastCode.seq, T("no_spec"));
+          const offered = offers(events);
+          const here = named && offered.some((o) => o.kind === "named");
+          const change = offered.find((o) => o.kind === "openspec");
+          const f = named ? F("no_spec", "low", lastCode.seq, T(here ? "no_spec_named_here" : "no_spec_named", { file: named })) : change ? F("no_spec", "low", lastCode.seq, T("no_spec_openspec", { file: change.file })) : F("no_spec", "high", lastCode.seq, T("no_spec"));
           return { findings: [f], coverage: null };
         }
         const cov = coverage(spec, events, language);

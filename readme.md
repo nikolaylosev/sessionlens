@@ -381,7 +381,7 @@ Needs a specification on the Review tab.
 
 | Check | Default | Raised when |
 |---|---|---|
-| `no_spec` | High | There is no specification, so requirements and guesses cannot be told apart (low when your message names it: a word for a specification on the same line as its path, or since 0.1.142 a word for test cases next to the path, such as "test cases", or "scenarios" of a file in a test folder; when the session has that file's text, the Specification section offers it) |
+| `no_spec` | High | There is no specification, so requirements and guesses cannot be told apart (low when your message names it: a word for a specification on the same line as its path, or since 0.1.142 a word for test cases next to the path, such as "test cases", or "scenarios" of a file in a test folder; when the session has that file's text, the Specification section offers it; low too, since 0.8.20, when the section offers a change of OpenSpec) |
 | `spec_uncovered` | High | A requirement has no test (since 0.1.142, when your messages name some of the specification's IDs, only those) |
 | `test_without_requirement` | Medium | A test references no requirement (since 0.1.142 low, once for the file, when two or more tests of a file and none of its others name one while another file's tests do; since 0.8.9 not a test whose title names a requirement of another document, a probe `tmp-*`, a deleted file, or the unit tests of a helper) |
 | `out_of_scope_tested` | Medium | Something marked out of scope is tested |

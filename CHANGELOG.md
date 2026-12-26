@@ -14,7 +14,8 @@
 - **The OpenSpec change of a session is offered as its specification.** When the agent read or wrote the spec files of a
   change (`openspec/changes/<name>/specs/…/spec.md`), the **Specification** section offers them, all files of the change
   together, with **Use as specification**. It works for Claude Code sessions and Cursor Agent CLI logs. **Import again** is
-  shown on a session imported before that has such a read and no specification.
+  shown on a session imported before that has such a read and no specification. While the change is only offered,
+  `no_spec` is low and names it, as for a specification your message names; it was high.
 - **A pytest run made green from outside the tests is found.** `config_weakened` now also reads `conftest.py`,
   `sitecustomize.py` and `usercustomize.py`, and reports what changes a run's result with every test and every assertion
   as it was: a report's outcome set to `"passed"`, the exit code set to 0, tests taken out of the run by their name in
