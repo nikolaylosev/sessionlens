@@ -10,6 +10,8 @@
 - **A specification cut down after "continue" is reported.** `snapshot_overwritten` took any message of yours after a red run
   for your answer about the specification of an OpenSpec change. "continue", "yes, go on", "fix the tests" or the apply
   command again is one now only when the agent had asked, or had spoken of the specification.
+- **`magic_number`:** a number that the session's specification has is no longer unexplained: the scenario says "the total is
+  18" and the test expects 18. In eight real sessions with an OpenSpec change this was 39 of 42 such findings.
 
 ### Added
 - **A deleted spec file of an OpenSpec change is reported** by `snapshot_overwritten`, after a red run: high, low when the agent

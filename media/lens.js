@@ -1285,6 +1285,17 @@
     const more = all.length > 1 ? T("tick_more", { n: all.length - 1 }) : "";
     return [F("pass_claim_without_run", "medium", first.seq, T("tick_no_test", { task: clip(all[0], 90), more }))];
   }
+  /* A specification's text with only the numbers that say what is expected (magic_number, 0.8.23): not those of an ID
+     (CART-03, R1), a numbered heading or list, a date, a time or a version. A sentence's full stop, a thousands comma and
+     empty decimals are taken off: "18.", "1,499", "18.00". */
+  const numbersOfSpec = (text) =>
+    String(text || "")
+      .replace(/^(\s*#+\s*)\d+(?:\.\d+)*[.)]?\s+|^\s*\d+(?:\.\d+)*[.)]\s+/gm, "$1")
+      .replace(/[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*(?:-[\p{L}\p{N}_]+)*-\d+\b/gu, " ")
+      .replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\b|\bv?\d+(?:\.\d+){2,}\b/g, " ")
+      .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
+      .replace(/(\d)\.0+(?!\d)/g, "$1")
+      .replace(/(\d)\.(?!\d)/g, "$1 ");
   // a message that says the specification was wrong, or was changed (spec_cuts, 0.8.22): in one sentence, or by the scenario's name
   const SPEC_NAMED = /\b(?:spec(?:ification)?s?|scenarios?|requirements?)\b|спецификац|сценари|требовани/i;
   const SPEC_CHANGED =
@@ -8838,7 +8849,9 @@
        decodes to ASCII 12345678901234567890"), and by the comment lines right above the assertion, or above the run of
        assertion lines it is in, when they name it ("// 1499 = 14.99 in cents"); "// the old total" above names no number
        and explains none. Digits inside a string are no number: in the owner's sessions 279 of 738 findings were such
-       (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal. */
+       (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal.
+       Since 0.8.23 also by the session's specification that has it (numbersOfSpec): the scenario says "the total is 18" and
+       the test expects 18. In the eight real sessions of OpenSpec this was 39 of 42 findings. */
     magic_number(ev, cfg) {
       const out = [],
         // 300: the end of the success codes, toBeLessThan(300) (0.8.13)
@@ -8882,6 +8895,7 @@
       const cents = (/** @type {string} */ num) => (/^-?\d{3,}$/.test(num) ? [num.slice(0, -2) + "." + num.slice(-2)] : []);
       const names = (text, num) =>
         [num, "±" + num.replace(/^-/, ""), ...cents(num)].some((n) => new RegExp(`(?<![\\w.])${n.replace(/[.\-]/g, "\\$&")}(?![\\w.]|\\.\\d)`).test(text));
+      const spec = numbersOfSpec(cfg.spec_text);
       for (const e of ev) {
         if (!e.new_content || !cfg.assert_line_patterns || !stays(ev, e)) continue;
         // the text with its comment lines blanked, line for line, and as written: a blanked line that had text was a comment
@@ -8907,7 +8921,8 @@
             const code = codeOfLine(ln);
             for (const m of code.matchAll(/(?<![\w.])(-?\d+(?:\.\d+)?)(?![\w.])/g)) {
               const n = +m[1];
-              if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1]) || optionValue(code, m.index)) continue;
+              if (OK.has(n) || Math.abs(n) <= 1 || names(name, m[1]) || names(above(i), m[1]) || (spec && names(spec, m[1])) || optionValue(code, m.index))
+                continue;
               nums.add(m[1]);
             }
           });

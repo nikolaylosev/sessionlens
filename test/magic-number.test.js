@@ -240,3 +240,24 @@ test("not magic: a regex literal, cents named with two decimals, a named option,
   assert.deepEqual(py("    assert locate(page, retries=7).count() == 2\n"), [], "a keyword argument");
   assert.deepEqual(py("    assert wait_for(page, delay=7) == 2\n"), ["low: tests/test_cart.py: test_total"], "a time keyword");
 });
+
+// 0.8.23
+test("a number the specification has is explained by it", () => {
+  const cfg = () => Lens.profile("qa-ts");
+  const with_ = (spec, nums) => {
+    const c = Object.assign(cfg(), { spec_text: spec });
+    const body = nums.map((n) => `  expect(v).toBe(${n});\n`).join("");
+    const f = Lens.runChecks(Lens.importAny(transcript([["write", "e2e/cart.spec.ts", pw(body)]]), c), c).find((x) => x.check === "magic_number");
+    return f ? /assertions: (.*) \(/.exec(f.message)[1] : "";
+  };
+  assert.equal(with_("#### Scenario: Ten percent\n- **WHEN** `TEN` is applied to 20\n- **THEN** the total is 18", [18, 20, 17]), "17");
+  assert.equal(with_("R1. The total is 18. The fee is €7, 15% of 1,499, or -5; a price is 12.00 or 3.75", [18, 7, 15, 1499, -5, 12, 3.75]), "");
+  assert.equal(with_("R1. The price is € 27.61", [2761]), "", "in cents");
+  // part of another number, a word or an ID; a date, a time, a version, the number of a heading or of a line
+  const none = "## 7. Codes\n4. Refused\nCART-03. A code SAVE10 of 180 or 1.8 is refused since 2026-11-13 at 14:45 in v0.8.22, see R9 and PROJ-API-12";
+  assert.equal(with_(none, [7, 4, 3, 10]), "7, 4, 3, 10");
+  assert.equal(with_(none, [18, 11, 13, 14]), "18, 11, 13, 14");
+  assert.equal(with_(none, [45, 22, 9, 12]), "45, 22, 9, 12");
+  assert.equal(with_("- 5 codes are allowed\n3 tries, then a lock", [5, 3]), "", "a number that opens a line and is no number of it");
+  assert.equal(with_("", [18]), "18");
+});
