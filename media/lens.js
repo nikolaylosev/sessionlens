@@ -1950,10 +1950,14 @@
        the spec is told by its own form, from "## ADDED Requirements" to the first line that is no part of it (specPart).
        A task list there is not taken: `openspec instructions apply --json` prints the tasks too (printedTasks). */
   function printedChangeDocs(statements, output, here) {
+    if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
+    return printedSections(statements, output, here, (f) => !!openSpecChange(f) || !!openSpecTasks(f));
+  }
+  /* The files a command printed whole, of those wanted (0.8.22), and an OpenSpec spec out of files with nothing between them */
+  function printedSections(statements, output, here, want) {
     const lines = String(output || "")
       .replace(/\n+$/, "")
       .split("\n");
-    if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
     const esc = (s) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, "([^/\\n]*)");
     const parts = []; // what is printed, in order: { mark: RegExp }, { files }, or { other }
     let dir = here;
@@ -1999,7 +2003,7 @@
       if (m) sections.push({ from: n + 1, i: m.i, stars: (m.rx.exec(l) || []).slice(1) });
     });
     const out = [];
-    const known = (f) => !!f && (!!openSpecChange(f) || !!openSpecTasks(f));
+    const known = (f) => !!f && want(f);
     sections.forEach((s, k) => {
       const next = sections[k + 1];
       const text = lines.slice(s.from, next ? next.from - 1 : lines.length).join("\n");
@@ -3241,8 +3245,10 @@
               forget(w.at);
               const o = base(w.file);
               if (w.append && o == null) {
-                // added to a file this session never saw: its text is not known; to one it edited, one more piece (0.8.6)
-                if (!parts[w.file]) continue;
+                /* added to a file whose text the session does not know: one more piece of it (0.8.6), as an Edit of such a file
+                   is. Of a code file since 0.8.22 also the first one: until then the step was left out, and in five of seven
+                   real sessions no check saw the tests, which the agent added by `cat >> tests/cart.test.ts <<EOF` */
+                if (!parts[w.file] && !isCode(w.file, cfg)) continue;
                 const x = think(by({ seq: seq++, ts, kind: "edit", tool: "Bash", file: short(w.file), cmd: "" }));
                 editPart(x, parts, w.file, "", w.text, false, cfg, short(w.file));
                 callOf.set(x, call);
@@ -3406,8 +3412,15 @@
           if (r.tool === "Bash") {
             const sh = shellOf[b.tool_use_id || ""] || {};
             // a command that may write: what was printed before it may be another text now
-            if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
-            else if (!b.is_error && uncut && (persisted || t.length < 30000)) printedBy(sh.cmd, whole, sh.dir || cwd);
+            const loop = /\bfor\s/.test(sh.cmd || "") ? shellStatements(sh.cmd) : [];
+            if (!onlyLooks(sh.cmd, cfg) && !(loop.length && loop.every((s) => onlyLooks(s.text, cfg)))) [printed, counts] = [{}, {}];
+            else if (!b.is_error && uncut && (persisted || t.length < 30000)) {
+              printedBy(sh.cmd, whole, sh.dir || cwd);
+              // also in a loop over the files, `for f in src/* tests/*; do echo "=== $f"; cat $f; done` (0.8.22)
+              if (/\bfor\s|\btail\s+-n\s*\+1\s/.test(sh.cmd))
+                for (const d of printedSections(shellStatements(sh.cmd), whole, sh.dir || cwd, (f) => isCode(f, cfg)))
+                  if (files[d.file] == null && !d.file.includes("*")) know(d.file, d.text);
+            }
           }
           if (r.tool === "Bash") {
             const sh = shellOf[b.tool_use_id || ""] || {};
@@ -5212,6 +5225,19 @@
   const ticksBefore0822 = (s) =>
     s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && (!!openSpecTasks(e.file) || !!openSpecChange(e.file))) ||
     (["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || "")));
+  /* A Claude Code session imported before 0.8.22 (IMPORT_GEN 44) with a command that adds to a code file by `cat >> f <<EOF`
+     and no step for that file next to it: the session did not know the file, and the import left the step out */
+  function appendsUnkept(s) {
+    if (s.agent !== "claude-code" || s.events.some((e) => e.at_end)) return false;
+    const cfg = profile(s.profile);
+    return s.events.some((e, i) => {
+      if (!/>>/.test(e.cmd || "") || !/<</.test(e.cmd)) return false;
+      const added = heredocWrites(e.cmd, "").filter((w) => w.append && isCode(w.file, cfg));
+      const near = [];
+      for (let k = i - 1; k >= 0 && ["write", "edit"].includes(s.events[k].kind) && s.events[k].tool === "Bash"; k--) near.push(s.events[k].file || "");
+      return added.some((w) => !near.some((f) => f.split("/").pop() === w.file.split("/").pop()));
+    });
+  }
   function otherTestsUnkept(s) {
     const c = s.coverage;
     if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -5449,7 +5475,7 @@
     if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
     if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
     if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
-    if ((s.importGen || 0) < 44 && ticksBefore0822(s)) return true;
+    if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -7344,7 +7370,8 @@
         const early = old || byWork.testsFirst(e);
         const onlyAdds = (x) => {
           const now = new Set(String(x.new_content || "").split("\n"));
-          return x.prev_content != null && x.prev_content.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
+          const was = x.prev_content ?? x.part_before;
+          return was != null && was.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
         };
         const ownWork = (f, x) => (!isTest(f) ? early : old && (ff.size > 0 ? ![...ff].some((p) => sameFile(f, p)) : !!x && onlyAdds(x)));
         // files: all that the step edits; the first of them is the one the finding names

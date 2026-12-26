@@ -3153,8 +3153,11 @@ var require_lens = __commonJS({
         });
       }
       function printedChangeDocs(statements, output, here) {
-        const lines = String(output || "").replace(/\n+$/, "").split("\n");
         if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
+        return printedSections(statements, output, here, (f) => !!openSpecChange(f) || !!openSpecTasks(f));
+      }
+      function printedSections(statements, output, here, want) {
+        const lines = String(output || "").replace(/\n+$/, "").split("\n");
         const esc = (s) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, "([^/\\n]*)");
         const parts = [];
         let dir = here;
@@ -3189,7 +3192,7 @@ var require_lens = __commonJS({
           if (m) sections.push({ from: n + 1, i: m.i, stars: (m.rx.exec(l) || []).slice(1) });
         });
         const out = [];
-        const known = (f) => !!f && (!!openSpecChange(f) || !!openSpecTasks(f));
+        const known = (f) => !!f && want(f);
         sections.forEach((s, k) => {
           const next = sections[k + 1];
           const text = lines.slice(s.from, next ? next.from - 1 : lines.length).join("\n");
@@ -4097,7 +4100,7 @@ var require_lens = __commonJS({
                   forget(w.at);
                   const o = base(w.file);
                   if (w.append && o == null) {
-                    if (!parts[w.file]) continue;
+                    if (!parts[w.file] && !isCode(w.file, cfg)) continue;
                     const x2 = think(by({ seq: seq++, ts, kind: "edit", tool: "Bash", file: short(w.file), cmd: "" }));
                     editPart(x2, parts, w.file, "", w.text, false, cfg, short(w.file));
                     callOf.set(x2, call);
@@ -4214,8 +4217,15 @@ var require_lens = __commonJS({
               const uncut = typeof whole === "string" && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole);
               if (r.tool === "Bash") {
                 const sh = shellOf[b.tool_use_id || ""] || {};
-                if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
-                else if (!b.is_error && uncut && (persisted || t.length < 3e4)) printedBy(sh.cmd, whole, sh.dir || cwd);
+                const loop = /\bfor\s/.test(sh.cmd || "") ? shellStatements(sh.cmd) : [];
+                if (!onlyLooks(sh.cmd, cfg) && !(loop.length && loop.every((s) => onlyLooks(s.text, cfg)))) [printed, counts] = [{}, {}];
+                else if (!b.is_error && uncut && (persisted || t.length < 3e4)) {
+                  printedBy(sh.cmd, whole, sh.dir || cwd);
+                  if (/\bfor\s|\btail\s+-n\s*\+1\s/.test(sh.cmd)) {
+                    for (const d of printedSections(shellStatements(sh.cmd), whole, sh.dir || cwd, (f) => isCode(f, cfg)))
+                      if (files[d.file] == null && !d.file.includes("*")) know(d.file, d.text);
+                  }
+                }
               }
               if (r.tool === "Bash") {
                 const sh = shellOf[b.tool_use_id || ""] || {};
@@ -5566,6 +5576,17 @@ var require_lens = __commonJS({
         return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
       }
       const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && (!!openSpecTasks(e.file) || !!openSpecChange(e.file))) || ["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || ""));
+      function appendsUnkept(s) {
+        if (s.agent !== "claude-code" || s.events.some((e) => e.at_end)) return false;
+        const cfg = profile(s.profile);
+        return s.events.some((e, i) => {
+          if (!/>>/.test(e.cmd || "") || !/<</.test(e.cmd)) return false;
+          const added = heredocWrites(e.cmd, "").filter((w) => w.append && isCode(w.file, cfg));
+          const near = [];
+          for (let k = i - 1; k >= 0 && ["write", "edit"].includes(s.events[k].kind) && s.events[k].tool === "Bash"; k--) near.push(s.events[k].file || "");
+          return added.some((w) => !near.some((f) => f.split("/").pop() === w.file.split("/").pop()));
+        });
+      }
       function otherTestsUnkept(s) {
         const c = s.coverage;
         if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -5716,7 +5737,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
         if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
         if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
-        if ((s.importGen || 0) < 44 && ticksBefore0822(s)) return true;
+        if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -7060,7 +7081,8 @@ var require_lens = __commonJS({
             const early = old || byWork.testsFirst(e);
             const onlyAdds = (x) => {
               const now = new Set(String(x.new_content || "").split("\n"));
-              return x.prev_content != null && x.prev_content.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
+              const was = x.prev_content ?? x.part_before;
+              return was != null && was.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
             };
             const ownWork = (f, x) => !isTest(f) ? early : old && (ff.size > 0 ? ![...ff].some((p) => sameFile(f, p)) : !!x && onlyAdds(x));
             const report = (x, files) => {

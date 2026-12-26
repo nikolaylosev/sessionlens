@@ -25,6 +25,10 @@
   (`for f in … ; do echo "=== $f"; cat $f; done`, `cat proposal.md specs/*/spec.md`, `tail -n +1`), and its spec files were
   not seen: `no_spec`, high. Now the review has their text and the Specification section offers it. A task ticked by `sed -i`,
   `perl -pi` or a script, also in the command that runs the tests, is a ticked task. For Claude Code and Codex.
+- **Tests added by the shell are read.** Code added by `cat >> tests/cart.test.ts <<EOF` to a file the session had not shown
+  was left out: no check saw those tests, and no requirement was looked for in them, so a review could be Green with nothing
+  read. Such a session may show findings it did not show before. A file printed in a loop over the files is known whole.
+  For Claude Code sessions, with **Import again** on one imported before.
 - **`fix_after_fail_without_triage` and `product_code_edited`** no longer take the work on an OpenSpec change for a fix of a red
   run in two cases: the run shows how the project was before the work (a test of another part was red already), or only tests
   changed since the last green run (the tests are written first). A change of the red test itself is still reported.
