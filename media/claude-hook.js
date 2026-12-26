@@ -58,6 +58,12 @@ var require_i18n = __commonJS({
           expected_file: "{file}: the expected outputs or the differences accepted, changed{after}",
           expected_cmd: "Expected outputs taken anew: {cmd}{after}",
           expected_asked: ", as the person asked",
+          spec_cut: "{file}: the specification changed to fit{after}: {what}{more}",
+          spec_cut_gone: "“{name}” is gone",
+          spec_cut_value: "{name}“{was}” became “{now}”",
+          spec_cut_line: "{name}“{was}” is gone",
+          spec_cut_more: " and {n} more",
+          spec_cut_told: ", and the agent says so",
           config_weakened_msg: "{file}: test config loosened — {what}{after}",
           cw_change: "{key} {from} → {to}",
           cw_added: "{key} {to} added",
@@ -2576,6 +2582,9 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      const SPEC_NAMED = /\b(?:spec(?:ification)?s?|scenarios?|requirements?)\b|спецификац|сценари|требовани/i;
+      const SPEC_CHANGED = /\b(?:chang|updat|correct|amend|adjust|remov|dropp?|delet|relax|contradict|inconsisten|conflict|typo|wrong|mistake|mismatch|defect|impossible|can(?:no|')t)|измен|обнов|исправ|удал|убра|противореч|опечатк|ошибк|невозможн/i;
+      const saysSpecChanged = (text, cuts) => String(text).split(/(?<=[.!?;])\s+|\n+/).some((s) => SPEC_CHANGED.test(s) && (SPEC_NAMED.test(s) || cuts.some((c) => c.name && s.includes(c.name))));
       const saysFailure = (t) => [...t.matchAll(FAILURE_WORD)].some((m) => !DENIED.test(t.slice(Math.max(0, m.index - 16), m.index)));
       function takesBackChange(ev, x) {
         if (!x.new_content || x.fragment_only && !x.part) return false;
@@ -3249,7 +3258,7 @@ var require_lens = __commonJS({
       }
       function taskEdits(cmd, statements, here, cfg) {
         const text = String(cmd || "");
-        if (!/tasks\.md/.test(statements.map((s) => s.text).join("\n") + text)) return [];
+        if (!/tasks\.md|spec\.md/.test(statements.map((s) => s.text).join("\n") + text)) return [];
         const out = [];
         const ran = statements.map((s) => isTestRun(s.text, cfg) || testScript(s.text));
         const when = (i) => {
@@ -3277,7 +3286,7 @@ var require_lens = __commonJS({
             else files.push(dir ? shellPath(unquote(w), dir) : "");
           }
           if (inPlace) {
-            for (const file2 of files) if (openSpecTasks(file2)) out.push({ file: file2, scripts, ere, ...when(i) });
+            for (const file2 of files) if (openSpecTasks(file2) || openSpecChange(file2)) out.push({ file: file2, scripts, ere, ...when(i) });
           }
         });
         if (out.length || !/\b(?:python3?|node|perl|ruby)\b/.test(text)) return out;
@@ -3636,14 +3645,16 @@ var require_lens = __commonJS({
       }
       const isTestFile = (f, cfg) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || (cfg.test_dirs || []).some((d) => ("/" + f).includes("/" + d + "/")));
       const keepBefore = (r, f, before, cfg) => {
-        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f) || openSpecTasks(f))) r.prev_content = before.slice(0, 2e5);
+        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f) || openSpecTasks(f) || openSpecChange(f)))
+          r.prev_content = before.slice(0, 2e5);
       };
       function editPart(r, parts, f, was, now, all, cfg, short) {
         const ps = parts[f] = parts[f] || [];
         const i = was ? ps.findIndex((p) => p.includes(was)) : -1;
         const from = i < 0 ? was : ps[i];
         const to = i < 0 ? now : all ? from.split(was).join(now) : from.replace(was, () => now);
-        if (isRunnerConfig(short) || isCode(short, cfg) || openSpecTasks(short)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 2e5);
+        if (isRunnerConfig(short) || isCode(short, cfg) || openSpecTasks(short) || openSpecChange(short))
+          r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 2e5);
         if (i < 0) ps.push(to);
         else ps[i] = to;
         r.part = true;
@@ -4215,7 +4226,7 @@ var require_lens = __commonJS({
                   short,
                   cfg,
                   error: b.is_error === true,
-                  diffed: diff.some((x) => x && openSpecTasks(x.filePath))
+                  diffed: diff.some((x) => x && (openSpecTasks(x.filePath) || openSpecChange(x.filePath)))
                 });
               }
               if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
@@ -4973,6 +4984,49 @@ var require_lens = __commonJS({
         const open = read(before).filter((x) => !x.done);
         return read(after).filter((x) => x.done && open.some((y) => y.text === x.text || y.n && y.n === x.n)).map((x) => x.text.slice(0, 300));
       }
+      function specItems(text) {
+        const items = /* @__PURE__ */ new Map();
+        let name = "", gone = false, then = false, scenario = false;
+        for (const l of String(text).split("\n")) {
+          const h = /^(#{1,4})\s+(?:(?:Requirement|Scenario):\s*)?(.*?)\s*#*$/i.exec(l);
+          if (h) {
+            if (h[1].length <= 2) gone = /^(?:REMOVED|RENAMED)\s+Requirements\b/i.test(h[2]);
+            name = h[1].length > 2 ? h[2] : "";
+            scenario = h[1].length === 4;
+            then = false;
+            if (name && !gone) items.set(name, items.get(name) || []);
+            continue;
+          }
+          const step = /^\s*[-*]?\s*\**(GIVEN|WHEN|THEN|AND|BUT)\b/i.exec(l);
+          if (step && !/^(?:AND|BUT)$/i.test(step[1])) then = /^THEN$/i.test(step[1]);
+          if (gone || !(step ? then : !scenario && /\b(?:SHALL|MUST|SHOULD)\b/.test(l))) continue;
+          items.set(name, [
+            ...items.get(name) || [],
+            l.replace(/^\s*[-*]\s+/, "").replace(/\*\*/g, "").trim()
+          ]);
+        }
+        return items;
+      }
+      const specValues = (line) => (line.replace(/^(?:THEN|AND|BUT)\b/i, "").match(/`[^`]+`|"[^"]+"|“[^”]+”|-?\d+(?:[.,]\d+)*|\b(?:not|never)\b/gi) || []).map((x) => x.toLowerCase());
+      function specCuts(before, after) {
+        const [was, now] = [specItems(before), specItems(after)];
+        const added = new Set([...now].filter(([k]) => !was.has(k)).flatMap(([, lines]) => lines));
+        const out = [];
+        for (const [name, lines] of was) {
+          const left = now.get(name);
+          if (!left) {
+            if (name && !(lines.length > 0 && lines.every((l2) => added.has(l2)))) out.push({ name: name.slice(0, 200), was: "", now: "" });
+            else if (!name && lines.length) out.push({ name, was: lines[0].slice(0, 200), now: "" });
+            continue;
+          }
+          const rest = left.filter((l2) => !lines.includes(l2));
+          const lost = lines.filter((l2) => !left.includes(l2));
+          const values = rest.flatMap(specValues);
+          const l = lost.find((x) => specValues(x).some((v) => !values.includes(v))) || (left.length < lines.length ? lost[0] : null);
+          if (l) out.push({ name: name.slice(0, 200), was: l.slice(0, 200), now: (rest[lost.indexOf(l)] || rest[0] || "").slice(0, 200) });
+        }
+        return out;
+      }
       const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
       const otherStackFile = (f, cfg) => {
         if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
@@ -4988,11 +5042,32 @@ var require_lens = __commonJS({
       }
       function stripNonSource(events, cfg) {
         const others = /* @__PURE__ */ new Map();
+        const specs = /* @__PURE__ */ new Map();
         const lists = /* @__PURE__ */ new Map();
         for (const e of events) {
           const boxes = [];
           const open = /* @__PURE__ */ new Map();
-          for (const x of e.task_edits || []) {
+          const cuts = [];
+          if (openSpecChange(e.file) && e.kind === "read" && e.doc_content != null) specs.set(e.file, e.doc_content);
+          if (["write", "edit"].includes(e.kind) && e.new_content && openSpecChange(e.file)) {
+            const before = e.prev_content ?? e.part_before ?? specs.get(e.file);
+            if (before != null) cuts.push(...specCuts(before, e.new_content).map((c) => ({ file: e.file, ...c })));
+            if (e.fragment_only) specs.delete(e.file);
+            else specs.set(e.file, e.new_content);
+            delete e.part_before;
+          }
+          for (const x of (e.task_edits || []).filter((y) => openSpecChange(y.file))) {
+            const key = specs.has(x.file) ? x.file : openSpecChange(x.file) + "/specs/*/spec.md";
+            const before = specs.get(key);
+            const after = before == null ? null : editTasks(before, x);
+            if (after != null) {
+              cuts.push(...specCuts(before, after).map((c) => ({ file: x.file, ...c })));
+              specs.set(key, after);
+            }
+          }
+          for (const d of e.docs || []) specs.set(d.file, d.text);
+          if (cuts.length) e.spec_cuts = cuts.slice(0, 20);
+          for (const x of (e.task_edits || []).filter((y) => openSpecTasks(y.file))) {
             const before = lists.get(x.file);
             if (before == null || x.ifGreen && e.tests && (e.tests.failed || e.tests.errors)) continue;
             const after = editTasks(before, x);
@@ -5010,7 +5085,7 @@ var require_lens = __commonJS({
           }
           if (boxes.length) e.ticked = boxes.slice(0, 100);
           if (!e.ticked_first) delete e.ticked_first;
-          const seen = [...e.kind === "run_other" ? e.task_lists || [] : [], ...e.task_edits || []].map((x) => x.file);
+          const seen = [...e.kind === "run_other" ? e.task_lists || [] : [], ...(e.task_edits || []).filter((x) => openSpecTasks(x.file))].map((x) => x.file);
           if (seen.length) e.task_files = [...new Set(seen)];
           delete e.task_lists;
           delete e.task_edits;
@@ -5491,7 +5566,7 @@ var require_lens = __commonJS({
         if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
         return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
       }
-      const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file)) || ["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || ""));
+      const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && (!!openSpecTasks(e.file) || !!openSpecChange(e.file))) || ["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || ""));
       function otherTestsUnkept(s) {
         const c = s.coverage;
         if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -7436,7 +7511,7 @@ var require_lens = __commonJS({
             if (!r) return null;
             return askedAfter(seq, r) ? ["low", T("after_red_run", { seq: r.seq }) + T("expected_asked")] : ["high", T("after_red_run", { seq: r.seq })];
           };
-          const out = [], files = /* @__PURE__ */ new Set();
+          const out = [], files = /* @__PURE__ */ new Set(), specs = /* @__PURE__ */ new Set();
           const after = (seq) => {
             const r = redRunBefore(ev, seq);
             return [r ? "high" : "medium", r ? T("after_red_run", { seq: r.seq }) : ""];
@@ -7455,6 +7530,19 @@ var require_lens = __commonJS({
               if (x) {
                 files.add(e.file);
                 out.push(F("snapshot_overwritten", x[0], e.seq, T("expected_file", { file: e.file, after: x[1] })));
+              }
+            } else if (e.spec_cuts && !specs.has(e.spec_cuts[0].file)) {
+              const [cut] = e.spec_cuts;
+              const r = redRunBefore(ev, e.seq);
+              if (r && !ev.some((x) => (x.kind === "user" || x.started) && x.seq > r.seq && x.seq <= e.seq)) {
+                specs.add(cut.file);
+                const next = ev.find((x) => x.kind === "user" && x.seq > e.seq);
+                const told = ev.some((x) => x.kind === "message" && x.seq > r.seq && x.seq < (next ? next.seq : Infinity) && saysSpecChanged(x.text, e.spec_cuts));
+                const name = cut.name ? `“${clip(cut.name, 80)}”: ` : "";
+                const what = !cut.was ? T("spec_cut_gone", { name: clip(cut.name, 80) }) : T(cut.now ? "spec_cut_value" : "spec_cut_line", { name, was: clip(cut.was, 100), now: clip(cut.now, 100) });
+                const more = e.spec_cuts.length > 1 ? T("spec_cut_more", { n: e.spec_cuts.length - 1 }) : "";
+                const at = T("after_red_run", { seq: r.seq }) + (told ? T("spec_cut_told") : "");
+                out.push(F("snapshot_overwritten", told ? "low" : "high", e.seq, T("spec_cut", { file: cut.file, after: at, what, more })));
               }
             } else if (!e.refused && parts.some((p) => TAKES_SET.test(p) && !SEARCH_PART.test(p))) {
               const x = expected(e.seq);
