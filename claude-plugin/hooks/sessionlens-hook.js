@@ -256,6 +256,7 @@ var require_i18n = __commonJS({
           spec_none: "(none)",
           spec_offer_plan: "The agent saved a test plan, {f}: {n} {n|scenario|scenarios}.",
           spec_offer_cases: "The agent wrote test cases, {f}: {n} with IDs.",
+          spec_offer_openspec: "The session has an OpenSpec change, {f}: {n} {n|requirement or scenario|requirements and scenarios} in {files} spec {files|file|files}.",
           spec_offer_use: "Use as specification",
           spec_offer_named: "The task names {f} as the specification, and the session has its text: {n} {n|requirement|requirements}.",
           spec_auto: " · numbered automatically, coverage not checked",
@@ -339,6 +340,7 @@ var require_i18n = __commonJS({
           cov_unlinked: "No requirement reference",
           cov_not_asked: "not asked in the task",
           cov_no_ids: "These requirements have no IDs, so no test can name one: their coverage is not checked, and no finding is made about it. To check it, number them R1., R2. … and name the ID in each test's title or in a comment above it.",
+          cov_openspec: "OpenSpec gives no IDs. A scenario without one counts as covered only when a test has the scenario's name as its title, and it is no finding when none has. To have a requirement checked, start its name with an ID (### Requirement: AUTH-01. …) and name the ID in the test's title or in a comment above it.",
           no_readable_tests: "Coverage is not computed: SessionLens cannot find tests in the files of this session for this profile. The profile's details under Profile list the file types it reads.",
           user: "User",
           agent: "Agent",
@@ -3585,7 +3587,7 @@ var require_lens = __commonJS({
         };
         const docLines = {};
         const docPart = (full, start, text2, r, total, to, end) => {
-          if (!DOC_RX.test(full) || !namedBefore(full) || !(start >= 1)) return;
+          if (!DOC_RX.test(full) || !(namedBefore(full) || openSpecChange(full)) || !(start >= 1)) return;
           const d = docLines[full] || (docLines[full] = { lines: [], total: 0, blank: [] });
           const ls = String(text2).replace(/\n$/, "").split("\n");
           ls.forEach((l, i) => d.lines[start - 1 + i] = l);
@@ -3798,6 +3800,7 @@ var require_lens = __commonJS({
                 docPart(rf.filePath, rf.startLine, rf.content, r, rf.totalLines, rf.startLine + (rf.numLines || 0), 0);
               const readWhole = rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string" ? rf.content : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string" ? tur.seenContent : null;
               if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 2e5);
+              if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 1e5);
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
@@ -4538,6 +4541,8 @@ var require_lens = __commonJS({
       }
       const NOT_SOURCE = /\.(?:json|jsonc|md|txt|ya?ml|lock|gitignore|env|toml|ini|cfg)$/i;
       const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
+      const OPENSPEC_FILE = /^((?:.*\/)?openspec\/changes\/[^/]+)\/specs\/(?:.+\/)?spec\.md$/;
+      const openSpecChange = (f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
       const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
       const otherStackFile = (f, cfg) => {
         if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
@@ -4939,7 +4944,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 40;
+      const IMPORT_GEN = 41;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -4998,6 +5003,15 @@ var require_lens = __commonJS({
         if (s.events.some((e) => e.at_end)) return false;
         const cfg = profile(s.profile);
         return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
+      }
+      function openSpecUnkept(s) {
+        if (String(s.spec || "").trim()) return false;
+        if (s.agent !== "claude-code" && !(s.agent === "cursor" && /"readToolCall"/.test(String(s.source_text || "")))) return false;
+        return s.events.some((e) => {
+          if (e.doc_content != null) return false;
+          const sh = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
+          return !!openSpecChange(e.kind === "read" && e.tool === "Read" ? e.file : sh ? sh.file : "");
+        });
       }
       function otherTestsUnkept(s) {
         const c = s.coverage;
@@ -5146,6 +5160,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
         if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
         if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
+        if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -8099,7 +8114,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.19";
+      const ANALYSIS_VERSION = "0.8.20";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -8463,6 +8478,7 @@ ${String(f.message || "")}`;
         taskId,
         guessTask,
         REQ_KEY,
+        openSpecChange,
         RULES,
         calibLevel,
         parseTests,
@@ -8717,10 +8733,71 @@ var require_spec = __commonJS({
         const left = requirements.filter((r) => !isAside(r));
         return left.length ? left : requirements.map((r) => ({ ...r, auto: true }));
       }
+      const OPENSPEC = /^###\s*Requirement:\s*\S/im;
+      const OS_REQ = /^###\s*Requirement:\s*(.+)$/i;
+      const OS_SCENARIO = /^####\s*(?:Scenario:\s*)?(.+)$/i;
+      const OS_ID = new RegExp(
+        String.raw`^(?:\[(` + KEY + String.raw`|[RS]\d{1,3})\]|((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3}|` + KEY + String.raw`)(?=[.:)\s]))[.:)]?\s*(?:[—–-]\s+)?(.+)$`
+      );
+      function openSpecName(raw) {
+        const name = raw.replace(/[ \t]+#+[ \t]*$/, "").trim();
+        const m = OS_ID.exec(name);
+        const id = m ? m[1] || m[2] : "";
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        if (!id || !(/^(?:.*\/)?[RS]\d+$/.test(id) || lens.guessTask(id) || /[a-z]/.test(id))) return { id: "", text: name };
+        return { id, text: m[3].trim() };
+      }
+      function parseOpenSpec(text, spec) {
+        spec.openspec = true;
+        let section = "", req = null, n = 0, fence = "";
+        const add = (r) => spec.requirements.push(r);
+        const close = () => {
+          if (req && !req.id && !req.scenarios) add({ id: String(req.n), text: req.text, auto: true, byTitle: true });
+          req = null;
+        };
+        for (const line of text.split("\n").map((l) => l.trimEnd())) {
+          const f = /^\s*(`{3,}|~{3,})/.exec(line);
+          if (f && (!fence || f[1][0] === fence[0] && f[1].length >= fence.length)) fence = fence ? "" : f[1];
+          if (f || fence) continue;
+          let m = OS_REQ.exec(line);
+          if (m) {
+            close();
+            if (section === "gone") continue;
+            section = "";
+            req = { ...openSpecName(m[1]), n: ++n, scenarios: 0 };
+            if (req.id) add({ id: req.id, text: req.text });
+            continue;
+          }
+          m = req && OS_SCENARIO.exec(line);
+          if (m) {
+            const s = openSpecName(m[1]);
+            const own = s.id && s.id !== req.id;
+            const row = own ? { id: s.id, text: s.text } : { id: req.n + "." + (req.scenarios + 1), text: s.text, auto: true, byTitle: true };
+            req.scenarios++;
+            add({ ...row, ...req.id ? { of: req.id } : { group: req.text } });
+            continue;
+          }
+          if (/^#{1,3}\s/.test(line)) {
+            close();
+            if (!/^###/.test(line))
+              section = /^##\s+(?:REMOVED|RENAMED)\s+Requirements\b/i.test(line) ? "gone" : OOS_HEAD.test(line) ? "oos" : /open question|открыт/i.test(line) ? "open" : "";
+            continue;
+          }
+          if (section === "gone") continue;
+          m = ID_RE.exec(line);
+          if (m && section !== "oos") add({ id: m[1] || m[2], text: m[3].trim() });
+          else if (section === "oos" && /^\s*[-*]\s+/.test(line)) spec.outOfScope.push(line.replace(/^\s*[-*]\s+/, "").trim());
+          else if (section === "open" && /^\s*[-*]\s+/.test(line)) spec.openQuestions.push(line.replace(/^\s*[-*]\s+/, "").trim());
+        }
+        close();
+        spec.requirements = withoutBackground(text, spec.requirements);
+        return spec;
+      }
       function parse(text) {
         const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
         if (!text || !text.trim()) return spec;
         if (PLAN_HEAD.test(text) && text.split("\n").some((l) => PLAN_ITEM.test(l.trim()))) return parsePlan(text, spec);
+        if (OPENSPEC.test(text)) return parseOpenSpec(text, spec);
         let section = "", auto = 0, inCase = false;
         for (const raw of text.split("\n")) {
           const line = raw.replace(/\s+$/, "");
@@ -9059,7 +9136,7 @@ var require_spec = __commonJS({
         for (const t of all) {
           const r = idsOf(t);
           if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file) && !passing(t.file) && !elsewhereNamed(spec, t)) unlinked.push(t);
-          r.forEach((id) => covered[id].push(t.name));
+          for (const id of new Set(r)) covered[id].push(t.name);
         }
         const linkedFiles = new Set(all.filter((t) => idsOf(t).length || elsewhereNamed(spec, t)).map((t) => t.file));
         if ([...linkedFiles].some((f) => !UNIT_FILE.test(f))) {
@@ -9077,6 +9154,7 @@ var require_spec = __commonJS({
           if (!covered[id].length && spec.requirements.some((q) => q.id === id && !q.byTitle)) {
             for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
           }
+        for (const q of spec.requirements) if (q.of && covered[q.of]) covered[q.of] = [.../* @__PURE__ */ new Set([...covered[q.of], ...covered[q.id]])];
         const asked = askedIds(spec, events);
         const hasIds = spec.requirements.some((r) => !r.auto);
         const own = hasIds ? [...new Set(spec.requirements.filter((r) => !r.auto).map((r) => r.id))] : ids;
@@ -9124,7 +9202,7 @@ var require_spec = __commonJS({
         const F = (check, severity, seq, message) => ({ check, severity, seq, message, source: "spec" });
         const lastCode = [...events].reverse().find((e) => e.new_content);
         if (!lastCode) return { findings: [], coverage: null };
-        if (!spec || !spec.requirements.length) {
+        if (!spec || !spec.requirements.length && !spec.openspec) {
           const named = specNamed(events);
           const here = named && offers(events).some((o) => o.kind === "named");
           const f = named ? F("no_spec", "low", lastCode.seq, T(here ? "no_spec_named_here" : "no_spec_named", { file: named })) : F("no_spec", "high", lastCode.seq, T("no_spec"));
@@ -9160,6 +9238,7 @@ var require_spec = __commonJS({
         return { findings: out, coverage: cov };
       }
       function offers(events) {
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
         const spec = specNamed(events);
         const last = /* @__PURE__ */ new Map();
         for (const e of events || []) {
@@ -9172,13 +9251,24 @@ var require_spec = __commonJS({
           }
         }
         const out = [];
+        const changes = /* @__PURE__ */ new Map();
+        for (const [file, o] of [...last].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+          const change = lens.openSpecChange(file);
+          if (change && OPENSPEC.test(o.text) && !(spec && sameFile(file, spec))) changes.set(change, [...changes.get(change) || [], { file, ...o }]);
+        }
+        for (const [change, parts] of changes) {
+          for (const p of parts) last.delete(p.file);
+          const text = parts.length > 1 ? parts.map((p) => "# " + p.file + "\n\n" + p.text.trim() + "\n").join("\n") : parts[0].text;
+          const n = parse(text).requirements.length;
+          if (n) out.push({ file: change, kind: "openspec", n, files: parts.length, text, seq: Math.max(...parts.map((p) => p.seq)) });
+        }
         for (const [file, o] of last) {
           const reqs = parse(o.text).requirements;
           const n = reqs.filter((r) => !r.auto).length;
           if (o.kind === "cases" && spec && sameFile(file, spec) && reqs.length) out.push({ file, kind: "named", n: reqs.length, text: o.text, seq: o.seq });
           else if (o.kind === "plan" ? n >= 1 : n >= 2) out.push({ file, kind: o.kind, n, text: o.text, seq: o.seq });
         }
-        return out.sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq).map(({ file, kind, n, text }) => ({ file, kind, n, text }));
+        return out.sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq).map(({ file, kind, n, files, text }) => ({ file, kind, n, ...files ? { files } : {}, text }));
       }
       return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
     });

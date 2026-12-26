@@ -246,7 +246,8 @@ or `REQ-12`:
 The `Specification` line of the report says how many requirements the CLI recognized. If the number is not what you
 expected, check the format of the file. In a file without IDs, the CLI numbers the lines itself and can't check coverage,
 because no test can name those numbers, so the line says `numbered automatically, coverage not checked`. If only some
-lines have an ID, the CLI checks those. `--spec` works with one session, so you can't give it with a folder.
+lines have an ID, the CLI checks those. A spec file of OpenSpec works too (since 0.8.20): start a requirement's name with an
+ID (`### Requirement: AUTH-01. Two factors`) to have it checked. `--spec` works with one session, so you can't give it with a folder.
 
 ### `--rules`: your team's rules
 

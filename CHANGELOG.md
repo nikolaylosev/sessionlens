@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.20
+
+### Added
+- **Specifications of OpenSpec are read as they are written.** [OpenSpec](https://openspec.dev) writes requirements as
+  `### Requirement: …` with scenarios `#### Scenario: …` under them. SessionLens took each GIVEN, WHEN and THEN line for a
+  requirement and lost the names. In OpenSpec's own repository, 936 requirements with 3,351 scenarios became 11,491
+  requirements. Now the coverage table has a row for each scenario, under the name of its requirement, and what a change
+  removes or renames is not asked for. A scenario counts as covered when a test has its name as the title, and one
+  without such a test is no finding, because OpenSpec gives no IDs. To have a requirement or a scenario checked, start
+  its name with an ID (`### Requirement: AUTH-01. Two factors`) and name the ID in the test. A test of a scenario also
+  covers its requirement.
+- **The OpenSpec change of a session is offered as its specification.** When the agent read or wrote the spec files of a
+  change (`openspec/changes/<name>/specs/…/spec.md`), the **Specification** section offers them, all files of the change
+  together, with **Use as specification**. It works for Claude Code sessions and Cursor Agent CLI logs. **Import again** is
+  shown on a session imported before that has such a read and no specification.
+
 ## 0.8.19
 
 ### Fixed

@@ -1711,9 +1711,29 @@ A test covers a requirement (`coverage()`):
   `byTitle`, covered by a test whose title is its name (case, spaces and a final period aside); the plan's
   `**Seed:**` files (`seeds`) hold no test without a requirement.
 
+A specification of OpenSpec (a line `### Requirement: …`, `parseOpenSpec()`, 0.8.20; `spec.openspec`) is read by its own
+headings, outside code blocks:
+
+- a scenario (any heading of level 4 under a requirement, as OpenSpec reads it) is a requirement `1.2`, its number in its
+  requirement, with `auto` and `byTitle`: covered by a test of its title, never "with no test". In OpenSpec's own
+  repository none of 1,169 scenarios of the main specs has a test (of 4,137) with its name as the title. `group` is its
+  requirement's name, which the table shows above it. A requirement with no scenario is a row `2` itself;
+- an ID at the start of a name (`openSpecName()`: `AUTH-01 …`, `AUTH-01. …`, `[AUTH-01] …`, `R4: …`) makes it a requirement
+  with that ID, checked as any other. A space is enough after it, so `Lens.guessTask` keeps `UTF-8` and `SHA-256` text.
+  Its scenarios have `of`, that ID: `coverage()` gives their tests to the requirement too. A scenario that repeats the
+  requirement's ID has none of its own;
+- what is under `## REMOVED Requirements` and `## RENAMED Requirements` is left out. A change with nothing else is a
+  specification with no requirement, so it is no `no_spec`;
+- a line with an ID elsewhere, "Out of scope" and "Open questions" are read as in any other specification.
+
 `offers(events)` lists what the agent wrote that could be the specification: the plan of a `planner_save_plan` step
 (`plan`, rendered by `planMarkdown()` in `lens.js` as Playwright writes it) and a document (`.md`, `.txt`; its text
-kept as `doc_content`, §21) with two IDs or more. The last version per file, newest first. The session's tab
+kept as `doc_content`, §21) with two IDs or more. The last version per file, newest first. Since 0.8.20 also an OpenSpec change
+(`kind: "openspec"`, `file` its folder, `files` how many): the spec files of `openspec/changes/<name>/specs/` the agent wrote
+or read (`Lens.openSpecChange()`; the import keeps a read one's text as `doc_content` though no message names the file,
+IMPORT_GEN 41, `openSpecUnkept`), joined under a heading `# <path>` each when there are several. Not an archived change or
+the main specs; a file the person named stays `named`. A Codex session keeps no text of a document it read, so only the
+files it wrote are offered. The session's tab
 offers them only while the session has no specification, and takes one only on **Use as specification**.
 
 ## 18. One code path: VS Code only (since v0.1.105)

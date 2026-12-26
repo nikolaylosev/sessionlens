@@ -1143,14 +1143,16 @@ The reviewer pastes requirements (`R1. …`, `AUTH-142/R3 …`, since 0.1.130 a 
 with Playwright's planner or a document of test cases it wrote (`LensSpec.offers`, 0.1.130, RA §17.1). Since 0.1.140
 it also offers, first, the specification the person named (`specNamed`) when the session has its whole text: a
 document the agent wrote, or one Claude Code's Read gave whole (the import keeps a document's text on the Read,
-`doc_content`, only when the person's messages before it name the file). Since 0.1.142 also one read in parts, by Read
+`doc_content`, only when the person's messages before it name the file, or, since 0.8.20, when it is a spec file of an
+OpenSpec change: those are offered together, one offer per change). Since 0.1.142 also one read in parts, by Read
 with an offset or by `cat`, `sed -n`, `head` and `tail` (`doc_file` names it on a command's step).
 `spec.js` parses them; `LensSpec.checks` finds the tests in the session's code (per language, RA §17) and links a
 requirement to a test when the test's name, docstring, the comment above it or its first lines mention the ID.
 Results: the coverage matrix on the tab and the `spec` findings. For a specification without IDs the tab says that
 coverage is not checked and shows an empty cell as "—", not "none" (since 0.1.125): no test can name such a
 requirement, and no finding is made about it. Since 0.8.8 the same goes for the lines without an ID in a specification
-that has some. The model can segment the spec out of the
+that has some, and for the scenarios of an OpenSpec specification (0.8.20), which a test can cover by its title. The model
+can segment the spec out of the
 conversation (`segment.js`) when it was pasted into a message. Its prompts call a spec what the product under test
 must do; a review of the tests or code themselves is prose (since 0.1.125).
 

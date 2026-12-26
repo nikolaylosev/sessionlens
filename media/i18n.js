@@ -278,6 +278,8 @@
       spec_none: "(none)",
       spec_offer_plan: "The agent saved a test plan, {f}: {n} {n|scenario|scenarios}.",
       spec_offer_cases: "The agent wrote test cases, {f}: {n} with IDs.",
+      spec_offer_openspec:
+        "The session has an OpenSpec change, {f}: {n} {n|requirement or scenario|requirements and scenarios} in {files} spec {files|file|files}.",
       spec_offer_use: "Use as specification",
       spec_offer_named: "The task names {f} as the specification, and the session has its text: {n} {n|requirement|requirements}.",
       spec_auto: " · numbered automatically, coverage not checked",
@@ -370,6 +372,8 @@
       cov_not_asked: "not asked in the task",
       cov_no_ids:
         "These requirements have no IDs, so no test can name one: their coverage is not checked, and no finding is made about it. To check it, number them R1., R2. … and name the ID in each test's title or in a comment above it.",
+      cov_openspec:
+        "OpenSpec gives no IDs. A scenario without one counts as covered only when a test has the scenario's name as its title, and it is no finding when none has. To have a requirement checked, start its name with an ID (### Requirement: AUTH-01. …) and name the ID in the test's title or in a comment above it.",
       no_readable_tests:
         "Coverage is not computed: SessionLens cannot find tests in the files of this session for this profile. The profile's details under Profile list the file types it reads.",
       user: "User",
