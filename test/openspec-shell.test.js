@@ -135,6 +135,17 @@ test("not taken: an archived change, the main specs, a file that is not there, a
   assert.deepEqual(docs(bash(`grep -n Requirement ${DIR}/specs/*/spec.md | head`, "7:## ADDED Requirements")), []);
 });
 
+test("a loop with its output cut by a pipe is not read", () => {
+  assert.deepEqual(docs(bash(`for f in ${DIR}/specs/*/spec.md; do echo "= $f"; cat $f; done | head -9`, `= ${DIR}/specs/codes/spec.md\n${SPEC}`)), []);
+});
+
+test("a pattern of sed that could take for ever is not tried", () => {
+  const list = TASKS.replace("Add tests;", "a".repeat(27) + ";");
+  const from = Date.now();
+  assert.deepEqual(ticks(bash(`cat ${DIR}/tasks.md`, list), bash(`sed -i 's/\\(a*\\)*b/[x]/' ${DIR}/tasks.md`)), []);
+  assert.ok(Date.now() - from < 500);
+});
+
 test("such a session has a specification: no_spec is low, and the change is offered once", () => {
   const ev = events(loop, bash(`cat ${DIR}/proposal.md ${DIR}/specs/*/spec.md`, "# Proposal\n" + SPEC), code, tests);
   assert.deepEqual(
@@ -188,7 +199,11 @@ test("ticked in the command of the test run: after it, before it, or only when i
     `high: ${T1}, but the last test run was 1 passed / 1 failed, and none was green after it`,
   ]);
   assert.equal(found(F, loop, code, bash(`npm test 2>&1 | tail -5 && ${sed(5, 1)}`, RED), DONE).length, 1, "the pipe's end is what && reads");
+  // with ; it is ticked whatever the run says; && at a line's end is still &&
+  assert.equal(found(F, loop, code, bash(`npm test; ${sed(5, 1)}`, RED), DONE).length, 1);
+  assert.deepEqual(ticks(loop, code, bash(`npm test &&\n${sed(5, 1)}`, RED)), []);
   // ticked first: the run in the same command is the one after it
+  assert.deepEqual(found(F, loop, code, bash("npm test", GREEN), bash(`${sed(5, 1)}; npm test`, RED), DONE), []);
   assert.deepEqual(found(F, loop, code, bash("npm test", RED), bash(`${sed(5, 1)}; npm test`, GREEN), DONE), []);
   assert.equal(found(F, loop, code, bash("npm test", RED), bash(`${sed(5, 1)}; npm test`, RED), DONE).length, 1);
 });
