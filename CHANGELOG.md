@@ -12,6 +12,10 @@
   or for a task such as "Add an e2e test". The hook of the plugins tells the agent before it finishes. The wording was
   checked on the 2,711 tasks of OpenSpec's own repository. **Import again** is shown on a session imported before whose
   agent changed such a list.
+- **A specification changed to fit the code is reported.** `snapshot_overwritten` now reads the edits of an OpenSpec change's
+  spec files: after a red run the agent drops the scenario its code does not meet, or writes the value the code gives into
+  THEN. High; low when the agent says that the specification was wrong or was changed. No finding before a red run, after
+  you wrote to the agent since that run, for a new name or other words with the same values, or for anything added.
 - **`--spec` takes the folder of an OpenSpec change** (`--spec openspec/changes/add-2fa`), and so does `specPath` of the MCP
   server's `submit_session`: every `spec.md` of the change together.
 
