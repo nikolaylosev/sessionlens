@@ -29,6 +29,8 @@
     "playwright/no-useless-not": ["weak_assert", "low"],
     "playwright/valid-expect": ["weak_assert", "medium"],
     "playwright/no-standalone-expect": ["weak_assert", "medium"],
+    // expect(locator).toBeVisible() with no await: the test goes on, and can end green before the check has run (0.8.21)
+    "playwright/missing-playwright-await": ["weak_assert", "high"],
     // expect(await x.isVisible()).toBeTruthy() reads the page once and never retries: toBeVisible() does (0.1.125)
     "playwright/prefer-web-first-assertions": ["weak_assert", "medium"],
     "playwright/no-conditional-in-test": ["conditional_logic", "low"],
@@ -186,6 +188,7 @@
     "playwright/no-useless-not": [],
     "playwright/valid-expect": [],
     "playwright/no-standalone-expect": [],
+    "playwright/missing-playwright-await": [],
     "cypress/assertion-before-screenshot": [],
     "ruff/B015": [],
     "ruff/PT011": [],
@@ -541,7 +544,18 @@
 
   // one block per file — its last version; linting every intermediate edit would repeat the same findings
   // rules that a fragment of code in a message breaks by being a fragment (0.1.127)
-  const FRAGMENT_SKIP = new Set(["playwright/no-standalone-expect"]);
+  // missing-playwright-await (0.8.21): the await may be on a line the fragment leaves out (await Promise.all([ …)
+  const FRAGMENT_SKIP = new Set(["playwright/no-standalone-expect", "playwright/missing-playwright-await"]);
+  /* A check of Playwright's that has to be awaited (0.8.21). qa-ts reads Jest and Vitest files too, and there
+     expect(element).toBeVisible() of jest-dom is a plain call, so the rule counts only in a file whose expect or test is
+     Playwright's: imported from @playwright/…, or from a module of the project (its own fixtures) with no other test
+     library in the file. Jest's expect is a global, so a file that imports none is not Playwright's.
+     Not reported: a check put in a list for a later await Promise.all(list), which the rule cannot follow. */
+  const OTHER_RUNNER = /['"](?:vitest|jest|@jest\/[^'"]+|@testing-library\/[^'"]+|@storybook\/[^'"]+|storybook\/[^'"]+|bun:test|node:test|chai)['"]/;
+  const TEST_IMPORT =
+    /\bimport\s+(?:[\w$]+\s*,\s*)?\{[^}]*\b(?:expect|test)\b[^}]*\}\s*from\s*['"]|\b(?:const|let|var)\s+\{[^}]*\b(?:expect|test)\b[^}]*\}\s*=\s*require\s*\(/;
+  const playwrightFile = (code) => /['"]@playwright\/[^'"]+['"]/.test(code) || (TEST_IMPORT.test(code) && !OTHER_RUNNER.test(code));
+  const collected = (lines, n) => /\.push\(\s*$/.test(lines[n - 2] || "") || /\.push\(\s*(?:expect|test\.step)\b/.test(lines[n - 1] || "");
   function codeBlocks(session, cfg) {
     // a session writes config, docs and lockfiles too — only source files go to the linter
     const isSource = (name) => {
@@ -676,6 +690,7 @@
         // a fragment shown in a message is no whole test file: its expect() is inside a test the message leaves out
         if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
         if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
+        if (m.ruleId === "playwright/missing-playwright-await" && (!playwrightFile(b.code) || collected(lines, m.line))) continue;
         // print() and pprint() are a leftover in a test, and a script's output elsewhere (0.1.151); PT018 too (0.8.13)
         if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
         const key = `${m.ruleId}|${m.line}|${m.message}`;

@@ -249,6 +249,52 @@ test("weak_assert from the engines: a useless .not, an expect with no matcher, a
   );
 });
 
+test("weak_assert: a Playwright check with no await (0.8.21)", async () => {
+  const found = (content, file = "e2e/cart.spec.ts") => lintFound("qa-ts", file, content, "weak_assert");
+  const spec = (body, head = PW) => head + `test("x", async ({ page }) => {\n${body}\n});\n`;
+  const at = (n, what) => `weak_assert/lint high: e2e/cart.spec.ts:${n} — '${what}' must be awaited or returned [playwright/missing-playwright-await]`;
+  assert.deepEqual(await found(spec('  expect(page.getByRole("status")).toHaveText("Saved");')), [at(3, "toHaveText")]);
+  assert.deepEqual(await found(spec('  expect.soft(page.getByText("x")).toBeVisible();')), [at(3, "toBeVisible")]);
+  assert.deepEqual(await found(spec("  expect.poll(() => total()).toBe(1);")), [at(3, "expect.poll")]);
+  assert.deepEqual(await found(spec('  test.step("open", async () => { await page.goto("/"); });\n  await expect(page).toHaveURL("/");')), [
+    at(3, "test.step"),
+  ]);
+  // the project's own fixtures, by import and by require
+  assert.deepEqual(await found(spec('  expect(page.getByText("x")).toBeVisible();', 'import { test, expect } from "../fixtures";\n')), [at(3, "toBeVisible")]);
+  assert.deepEqual(await found(spec('  expect(page.getByText("x")).toBeVisible();', 'const { test, expect } = require("../fixtures");\n')), [
+    at(3, "toBeVisible"),
+  ]);
+  // Playwright and another library in one file: Playwright's import decides
+  assert.deepEqual(await found(spec('  expect(page.getByText("x")).toBeVisible();', PW.trim() + ' import { vi } from "vitest";\n')), [at(3, "toBeVisible")]);
+
+  // awaited, returned, or waited for later
+  assert.deepEqual(await found(spec('  await expect(page.getByText("x")).toBeVisible();')), []);
+  assert.deepEqual(await found(spec('  await Promise.all([expect(page.getByText("x")).toBeVisible(), page.goto("/")]);')), []);
+  assert.deepEqual(await found(spec('  const list = [];\n  list.push(expect(page.getByText("x")).toBeVisible());\n  await Promise.all(list);')), []);
+  assert.deepEqual(await found(spec('  const list = [];\n  list.push(\n    expect(page.getByText("x")).toBeVisible(),\n  );\n  await Promise.all(list);')), []);
+  assert.deepEqual(await found(spec("  await page.goto('/');\n  expect(1).toBe(1);")), []);
+});
+
+test("weak_assert: jest-dom's toBeVisible() needs no await in a Jest or Vitest file (0.8.21)", async () => {
+  const body = 'test("x", () => {\n  render(Cart());\n  expect(screen.getByText("Total")).toBeVisible();\n});\n';
+  const found = (head) => lintFound("qa-ts", "src/Cart.test.tsx", head + body, "weak_assert");
+  assert.deepEqual(await found('import { test, expect } from "vitest";\n'), []);
+  assert.deepEqual(await found('import { expect, test } from "@jest/globals";\n'), []);
+  assert.deepEqual(await found('import { render, screen } from "@testing-library/react";\nimport { test, expect } from "../test-utils";\n'), []);
+  // Jest's globals: nothing imported
+  assert.deepEqual(await found('import { Cart } from "./Cart";\n'), []);
+});
+
+test("weak_assert: a check with no await in code shown in part is not reported (0.8.21)", async () => {
+  await loadEngines();
+  const code = PW + 'test("x", async ({ page }) => {\n  expect(page.getByText("x")).toBeVisible();\n});\n';
+  const rules = (event) =>
+    LensLint.run({ events: [Object.assign({ seq: 1, new_content: code }, event)] }, Lens.profile("qa-ts"), {}).findings.map((f) => f.rule);
+  assert.deepEqual(rules({ kind: "edit", file: "e2e/cart.spec.ts" }), ["playwright/missing-playwright-await"]);
+  assert.deepEqual(rules({ kind: "edit", file: "e2e/cart.spec.ts", part: true }), []);
+  assert.deepEqual(rules({ kind: "message" }), []);
+});
+
 test("weak_assert from the engines, not reported: toBeHidden(), an awaited matcher inside a test, a screenshot after an assertion", async () => {
   assert.deepEqual(
     await lintFound(

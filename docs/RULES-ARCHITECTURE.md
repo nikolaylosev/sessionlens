@@ -619,6 +619,12 @@ function run(session, cfg, settings) {
   positional locator has no selector to quote. An `eslint-disable` comment needs nothing here: the engine honours it.
   In the owner's session both locators (`#step-0`, `following::input[1]`) had their reason above them and were listed
   in the task as "do not touch".
+- **A check with no `await`** (`playwright/missing-playwright-await`, `weak_assert` high, since 0.8.21). The plugin goes by
+  the matcher's name, and qa-ts reads Jest and Vitest files too, where `expect(element).toBeVisible()` of jest-dom is a
+  plain call. So the rule counts only in a Playwright file (`playwrightFile`): one that imports from `@playwright/…`, or
+  imports `expect` or `test` from any other module (the project's own fixtures) and no other test library. Left out
+  too: a check given to `.push(…)` (`collected`), which a later `await Promise.all(list)` waits for and the rule cannot
+  follow, and a fragment (`FRAGMENT_SKIP`), whose `await Promise.all([` may be on a line it leaves out.
 - The message cap (`CAP = 3`) works **within one call of
   `run()`**, per `(check, seq)` pair, that is per file — if one file gives
   30 identical findings of one check in one analysis, the first 3 are shown
@@ -646,7 +652,7 @@ const SAME_AS_REGEX = {                       // engine rule → the kinds of re
   "ruff/T100": ["debug_leftover|breakpoint"],  // 0.1.129
   "playwright/prefer-web-first-assertions": ["weak_assert|awaited"],  // 0.1.130
   "playwright/no-force-option": [],           // reported under one of these names, but looks for something else
-  "playwright/valid-expect": [], "ruff/B015": [],  // weak_assert, but not what its regex finds
+  "playwright/valid-expect": [], "playwright/missing-playwright-await": [], "ruff/B015": [],  // weak_assert, but not what its regex finds
   …
 };
 const merge = (regexFindings, lintFindings, language) => {
@@ -682,7 +688,7 @@ const merge = (regexFindings, lintFindings, language) => {
   both must be either in `SUPERSEDES` or in the test's `KEEP_BOTH` with the reason.
 - **`weak_assert`, in `SUPERSEDES` for one kind** (0.1.130; until then in the test's `KEEP_BOTH`): the regex finds
   `toBeDefined()`, `toBeTruthy()` and `expect(true).toBe(true)`; the engines map other rules to the same name (a
-  useless `.not`, a malformed or standalone `expect`, Ruff's B015 / PT011 / B017, all with `[]`), which the regex
+  useless `.not`, a malformed or standalone `expect`, a check with no `await`, Ruff's B015 / PT011 / B017, all with `[]`), which the regex
   does not look for, so those stay side by side. Since 0.1.130 the regex reads two levels of parentheses inside
   `expect(…)`, so it also finds `expect(await x.isVisible()).toBeTruthy()`: a page's state read once, a medium
   finding of kind `awaited` ("reads the page once"). `playwright/prefer-web-first-assertions` finds the same line,
