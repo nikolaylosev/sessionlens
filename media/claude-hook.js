@@ -3325,6 +3325,14 @@ var require_lens = __commonJS({
         const t = String(text || "").replace(HARNESS_TEXT, "").trim();
         return HARNESS_OPEN.test(t) ? "" : t;
       }
+      const APPLY_COMMAND = String.raw`(?:opsx[:-]apply|openspec[:-]apply(?:-change)?)(?![\w-])`;
+      const APPLY_RECORD = new RegExp(String.raw`<command-name>\s*/?${APPLY_COMMAND}\s*</command-name>`);
+      function startedChange(text) {
+        const t = String(text || "");
+        if (!APPLY_RECORD.test(t)) return "";
+        const args = (/<command-args>([\s\S]*?)<\/command-args>/.exec(t) || ["", ""])[1];
+        return ("/opsx:apply " + args.trim()).trim().slice(0, 300);
+      }
       const COORDINATOR_HEAD = /^\s*The coordinator sent a message while you were working:[ \t]*\n?/;
       const coordinatorText = (rec, text) => rec.origin && typeof rec.origin === "object" && rec.origin.kind === "coordinator" ? personText(String(text || "").replace(COORDINATOR_HEAD, "")) : null;
       const HANDBACK = "SubagentHandback";
@@ -3604,7 +3612,7 @@ var require_lens = __commonJS({
         return ids;
       }
       function fromClaudeJsonl(text, cfg) {
-        const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], thoughts = {};
+        const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], starts = [], thoughts = {};
         let seq = 0, headMoved = -1, cwd = "";
         const base = (f) => files[f] ?? null;
         const parts = {};
@@ -3686,6 +3694,8 @@ var require_lens = __commonJS({
               if (agent && role === "user") continue;
               const coord = role === "user" ? coordinatorText(rec, b.text) : null;
               const text2 = coord != null ? coord : role === "user" ? rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text) : b.text;
+              const start = role === "user" && coord == null && rec.isMeta !== true && rec.isCompactSummary !== true ? startedChange(b.text) : "";
+              if (start) starts.push({ seq, text: start });
               if (!text2) continue;
               const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text: text2 }));
               if (coord != null) r.from = "coordinator";
@@ -3928,6 +3938,10 @@ var require_lens = __commonJS({
               if (b.is_error) r.exit_code = r.exit_code ?? 1;
             }
           }
+        }
+        for (const x of starts) {
+          const next = out.find((e) => e.seq >= x.seq && !e.agent);
+          if (next) next.started = x.text;
         }
         return out;
       }
@@ -4579,6 +4593,8 @@ var require_lens = __commonJS({
       const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
       const OPENSPEC_FILE = /^((?:.*\/)?openspec\/changes\/[^/]+)\/specs\/(?:.+\/)?spec\.md$/;
       const openSpecChange = (f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
+      const OPENSPEC_TASKS = /(?:^|\/)openspec\/changes\/(?!archive\/)([^/]+)\/tasks\.md$/;
+      const openSpecTasks = (f) => (OPENSPEC_TASKS.exec(f || "") || ["", ""])[1];
       const otherTest = (f) => (TEST_FILE_RX.test(f) || /\.robot$/.test(f)) && !SCRATCH_FILE.test(f);
       const otherStackFile = (f, cfg) => {
         if (!f || !(cfg.code_ext || []).length || isCode(f, cfg) || SCRATCH_FILE.test(f)) return false;
@@ -4980,7 +4996,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 42;
+      const IMPORT_GEN = 43;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5057,6 +5073,11 @@ var require_lens = __commonJS({
           const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
           return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
         });
+      }
+      function startedBefore0822(s) {
+        if (s.agent !== "claude-code") return false;
+        if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
+        return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
       }
       function otherTestsUnkept(s) {
         const c = s.coverage;
@@ -5207,6 +5228,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
         if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
         if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
+        if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -6171,6 +6193,39 @@ var require_lens = __commonJS({
         }
         return false;
       }
+      const APPLY_RUN = /\bopenspec(?:@\S+)?\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
+      const APPLY_TYPED = new RegExp(String.raw`(?<![\w-])${APPLY_COMMAND}(?:[ \t]+["'\x60]?([\w.-]+))?`, "g");
+      function startsChange(text, name) {
+        const t = String(text || "");
+        const named = new RegExp(String.raw`(?<![\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\w-])`).test(t);
+        if (named && (name.includes("-") || /openspec|opsx/i.test(t))) return true;
+        return [...t.matchAll(APPLY_TYPED)].some((m) => !m[1] || !m[1].includes("-"));
+      }
+      function openSpecPlan(ev, cfg) {
+        const changes = /* @__PURE__ */ new Map();
+        const at = (name, key, seq) => {
+          const c = changes.get(name) || { known: seq };
+          if (key === "run" ? c.run == null : key === "own" && !changes.has(name)) c[key] = seq;
+          changes.set(name, c);
+        };
+        const said = [];
+        for (const e of ev) {
+          if (e.started) said.push({ seq: e.seq, text: e.started });
+          if (e.kind === "user") said.push({ seq: e.seq, text: e.text });
+          if (e.kind === "write" && openSpecTasks(e.file)) at(openSpecTasks(e.file), "own", e.seq);
+          for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : shellReads(e, cfg) || []) if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
+          const run = e.kind === "run_other" ? APPLY_RUN.exec(e.cmd || "") : null;
+          if (run) at(run[1], "run", e.seq);
+        }
+        let plan = null;
+        for (const [name, c] of changes) {
+          const go = c.own != null ? said.find((x) => x.seq > c.own) : said.find((x) => startsChange(x.text, name)) || (c.run != null ? { seq: c.run } : null);
+          const from = go ? Math.max(c.known, go.seq) : null;
+          if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own };
+          else if (!go && c.own != null) plan = plan || { from: null, written: c.own };
+        }
+        return plan;
+      }
       const NAMED_PATH = /(?:[\w@.*{},-]+\/)+[\w@.*{},-]*|[\w-]+\.(?:[cm]?[jt]sx?|vue|svelte|php|py|java|kts?|cs|go|rb|swift|dart|sql)\b/g;
       const segments = (p) => homeless(String(p)).replace(/^[./~]+|[.,;:]+$/g, "").split("/").filter(Boolean);
       const FORBIDS = new RegExp(
@@ -6205,7 +6260,8 @@ var require_lens = __commonJS({
         peeked_at_src_before_plan(ev, cfg) {
           const p = planSeq(ev, cfg), a = approvalSeq(ev, p);
           if (p == null && !ev.some((e) => (e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg))) return [];
-          const cut = a ?? p ?? 1e9;
+          const change = openSpecPlan(ev, cfg);
+          const cut = Math.min(a ?? p ?? 1e9, change && change.from != null ? change.approved : 1e9);
           const own = /* @__PURE__ */ new Set();
           const key = (f) => homeless(String(f)).replace(/^\.\//, "");
           const asked = namedPaths(cfg.spec_text);
@@ -6881,11 +6937,14 @@ var require_lens = __commonJS({
           const p = planSeq(ev, cfg);
           const planned = approvalSeq(ev, p) != null ? plannedFiles(ev, p) : /* @__PURE__ */ new Set();
           const product = (f) => productFile(f, cfg) && !inPlan(f, planned);
+          const change = openSpecPlan(ev, cfg);
+          const asked = (e) => !!change && change.from != null && e.seq >= change.from;
           const byFile = {};
           for (const e of ev) if (["write", "edit"].includes(e.kind) && e.file && product(e.file)) (byFile[e.file] = byFile[e.file] || []).push(e);
-          return Object.entries(byFile).map(([file, edits]) => {
+          return Object.entries(byFile).flatMap(([file, edits]) => {
             const hot = edits.find((e2) => redRunBefore(ev, e2.seq));
-            const e = hot || edits[0];
+            const e = hot || edits.find((x) => !asked(x));
+            if (!e) return [];
             const r = hot && redRunBefore(ev, e.seq);
             return F("product_code_edited", r ? "high" : "medium", e.seq, T("product_edited", { file, after: r ? T("after_red_run", { seq: r.seq }) : "" }));
           });
@@ -7769,8 +7828,13 @@ var require_lens = __commonJS({
           const fe = ev.find((x) => ["edit", "write"].includes(x.kind) && !DOC_RX.test(x.file || ""));
           if (!fe) return [];
           if (givenPlanRead(ev, fe.seq, cfg)) return [];
+          const change = openSpecPlan(ev, cfg);
+          if (change && change.from != null && change.from <= fe.seq) return [];
           const p = planSeqs(ev, cfg).find((x) => x < fe.seq) ?? null;
-          if (p == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_plan"))];
+          if (p == null) {
+            const straight = !!change && change.written < fe.seq;
+            return [F("stop_markers_missing", "medium", fe.seq, T(straight ? "no_approval" : "no_plan"))];
+          }
           const ok = approvalSeq(ev, p);
           if (ok == null || ok > fe.seq) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
           return [];
@@ -8201,7 +8265,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.21";
+      const ANALYSIS_VERSION = "0.8.22";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

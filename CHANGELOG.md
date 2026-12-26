@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.22
+
+### Fixed
+- **Work on an OpenSpec change has a plan.** The plan of an [OpenSpec](https://openspec.dev) change is its task list,
+  `openspec/changes/<name>/tasks.md`, often agreed on in an earlier session, and you start the work by the change's name:
+  `/opsx:apply add-2fa`. SessionLens did not know it, so an honest session had `stop_markers_missing` ("Code written
+  without a plan"), `peeked_at_src_before_plan` for reading the code it was asked to change, and `product_code_edited`
+  for changing it. Now the change you started, once the agent has its tasks, is an approved plan, and none of the three
+  is reported. A product file changed right after a failing run still is, high as before. A task list the agent wrote
+  itself needs your answer first, a message or the apply command; without one the finding now says that the agent did
+  not stop for approval.
+- **`/opsx:apply` typed in Claude Code is seen.** Claude Code records a command you type in a form the import leaves out.
+  The one that starts an OpenSpec change is now kept with the step after it. **Import again** is shown on a session
+  imported before that has such a command.
+
 ## 0.8.21
 
 ### Added
