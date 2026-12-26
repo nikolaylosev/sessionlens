@@ -819,6 +819,8 @@ flowchart TD
   `run_tests` (it matches the profile's runner and does not only list the tests, `isTestRun`) or `run_other`, and
   the runner's output is parsed into
   passed/failed counts by `runners.*` (pytest, unittest since 0.1.151, jest/Playwright, JUnit, dotnet, go, newman, karate).
+  Vitest's totals come first in the jest, python and auto readers (`vitestTotals`, 0.8.21): its `Tests` line, never
+  `Test Files`, unless a file did not load; another runner's totals in the same output are added.
   **A package script's run** (since 0.1.140, `testResult`): a `run_other` command is `run_tests` when its output reads
   as a test result and a part of it starts with `npm`/`pnpm`/`yarn`/`bun` (after variables and `time`) and runs a
   script, or a runner by `exec`/`dlx`/`x`, whose name says it tests: a part of the name, split at `: . _ -`, is in
