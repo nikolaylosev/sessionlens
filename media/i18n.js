@@ -87,6 +87,8 @@
       no_spec_named: "The task names a specification ({file}), but the review does not have it: add it to check which tests cover the requirements",
       no_spec_named_here:
         "The task names a specification ({file}), and the session has its text, but the review does not have it: take it under Specification to check which tests cover the requirements",
+      no_spec_openspec:
+        "The session has a change of OpenSpec ({file}), but the review does not have it: take it under Specification to check which tests cover its scenarios",
       uncovered: "Requirement {id} has no test: “{text}”",
       unlinked: "Test {name} references no requirement — what does it check?",
       unlinked_file: "{file}: its {n} tests reference no requirement, while the other files' tests do — tests outside the specification, such as a helper's?",

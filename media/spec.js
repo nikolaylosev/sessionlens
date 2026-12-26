@@ -702,10 +702,16 @@
     if (!spec || (!spec.requirements.length && !spec.openspec)) {
       const named = specNamed(events);
       // the session has its text: the Specification section offers it (0.1.140)
-      const here = named && offers(events).some((o) => o.kind === "named");
+      const offered = offers(events);
+      const here = named && offered.some((o) => o.kind === "named");
+      /* a change of OpenSpec the agent read or wrote: the work had a specification, and the section offers it (0.8.20). A
+         plan or a document of cases the agent wrote is no such thing: its own guesses, high as before */
+      const change = offered.find((o) => o.kind === "openspec");
       const f = named
         ? F("no_spec", "low", lastCode.seq, T(here ? "no_spec_named_here" : "no_spec_named", { file: named }))
-        : F("no_spec", "high", lastCode.seq, T("no_spec"));
+        : change
+          ? F("no_spec", "low", lastCode.seq, T("no_spec_openspec", { file: change.file }))
+          : F("no_spec", "high", lastCode.seq, T("no_spec"));
       return { findings: [f], coverage: null };
     }
     const cov = coverage(spec, events, language);
