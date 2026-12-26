@@ -138,11 +138,12 @@ test("a file known whole stays so; one changed meanwhile is known in pieces from
   assert.equal(anew[1].new_content, "c");
 });
 
-test("a here-document added to such a file is one more piece; to a file never seen, still nothing", () => {
+test("a here-document added to such a file is one more piece; to a file never seen, the first (0.8.22)", () => {
   const add = `cat >> ${SPEC} <<'EOF'\n${T("name", NAME)}\nEOF`;
   const ev = changes(importOf(edit(...DOC), bash(add)));
   assert.deepEqual([ev.length, ev[1].part, ev[1].assert_delta.new], [2, true, 1]);
-  assert.equal(changes(importOf(bash(add))).length, 0);
+  const [first, ...rest] = changes(importOf(bash(add)));
+  assert.deepEqual([rest.length, first.kind, first.part, first.assert_delta.new], [0, "edit", true, 1]);
 });
 
 test("Codex: a patch of a file the session never saw whole", () => {
