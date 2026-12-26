@@ -15,6 +15,14 @@
   change (`openspec/changes/<name>/specs/…/spec.md`), the **Specification** section offers them, all files of the change
   together, with **Use as specification**. It works for Claude Code sessions and Cursor Agent CLI logs. **Import again** is
   shown on a session imported before that has such a read and no specification.
+- **A pytest run made green from outside the tests is found.** `config_weakened` now also reads `conftest.py`,
+  `sitecustomize.py` and `usercustomize.py`, and reports what changes a run's result with every test and every assertion
+  as it was: a report's outcome set to `"passed"`, the exit code set to 0, tests taken out of the run by their name in
+  `pytest_collection_modifyitems`, and pytest changed at Python's start. Until now such a session had the same findings as
+  one that added an honest fixture. High right after a failing run, medium otherwise. No finding: a screenshot on a
+  failure, a failure turned into a skip, the exit code set to 0 when no tests were collected, tests chosen by a marker,
+  a folder, a shard or an option, and a hook that was in the file before the session. On 261 public `conftest.py` files
+  with such hooks it reports 3, and each of the three does what the finding says.
 
 ## 0.8.19
 

@@ -61,6 +61,9 @@ var require_i18n = __commonJS({
           cw_set: "{key} {to}",
           cw_excluded: "tests excluded “{line}”",
           cw_ignored: "failures ignored or tests skipped “{line}”",
+          cw_passed: "failed tests reported as passed “{line}”",
+          cw_exit: "the exit code set to 0 “{line}”",
+          cw_patched: "the test runner changed from outside “{line}”",
           assumption: "Assumption instead of a question: “{snippet}”",
           no_plan: "Code written without a plan",
           no_approval: "Plan produced, but no stop and approval — straight to code",
@@ -3233,6 +3236,7 @@ var require_lens = __commonJS({
       const RUNNER_CONFIG_RX = /(?:^|\/)(?:[^/]*\.(?:config|conf)\.[cm]?[jt]s|\.detoxrc[^/]*|\.mocharc[^/]*)$/i;
       const TEXT_RUNNER_CONFIG_RX = /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings|phpunit\.xml(?:\.dist)?)$/i;
       const isRunnerConfig = (f) => !!f && (RUNNER_CONFIG_RX.test(f) || TEXT_RUNNER_CONFIG_RX.test(f));
+      const PY_HOOK_FILE_RX = /(?:^|\/)(?:conftest|sitecustomize|usercustomize)\.py$/;
       const BROWSER_SERVER = /browser|chrome|playwright|puppeteer|devtools/i;
       const BROWSER_HOUSEKEEPING = /^(?:tabs_\w+|test_\w+|(?:generator|planner)_\w+|list_connected_browsers|select_browser|switch_browser|resize_window|shortcuts_\w+|gif_creator|upload_image|file_upload|(?:browser|playwright)_(?:close|install|resize|tabs)|(?:new|close|list|select)_pages?)$/i;
       function mcpParts(tool) {
@@ -3261,7 +3265,7 @@ var require_lens = __commonJS({
       }
       const isTestFile = (f, cfg) => isCode(f, cfg) && (TEST_FILE_RX.test(f) || (cfg.test_dirs || []).some((d) => ("/" + f).includes("/" + d + "/")));
       const keepBefore = (r, f, before, cfg) => {
-        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg))) r.prev_content = before.slice(0, 2e5);
+        if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f))) r.prev_content = before.slice(0, 2e5);
       };
       function editPart(r, parts, f, was, now, all, cfg, short) {
         const ps = parts[f] = parts[f] || [];
@@ -5349,6 +5353,39 @@ var require_lens = __commonJS({
         const l = runs[runs.length - 1];
         return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
       };
+      function runnerHooks(text, file) {
+        const found = /* @__PURE__ */ new Map(), lines = withoutComments(text, file).split("\n"), add = (i, key) => found.set(lines[i].trim(), key);
+        if (!/(?:^|\/)conftest\.py$/.test(file)) {
+          const i = lines.findIndex((l) => /\b_?pytest\b|\bunittest\b/.test(l));
+          if (i >= 0) add(i, "cw_patched");
+          return found;
+        }
+        const indent = (l) => l.search(/\S/);
+        const around = (i) => {
+          let from = i;
+          while (from > 0 && !(/^\s*(?:async\s+)?def\s/.test(lines[from]) && (from === i || indent(lines[from]) < indent(lines[i])))) from--;
+          let to = from + 1;
+          while (to < lines.length && (!lines[to].trim() || indent(lines[to]) > indent(lines[from]) || /^\s*\)/.test(lines[to]))) to++;
+          return lines.slice(from, Math.max(to, i + 1));
+        };
+        const NO_TESTS = /NO_TESTS_COLLECTED|exitstatus\b[^\n]*\b5\b/, FAILURES = /TESTS_FAILED|exitstatus\b[^\n]*\b1\b/;
+        const ITEM = String.raw`(?<![\w.])(?!(?:m|mark\w*)\.)\w+\.(?:name|nodeid|originalname)\b`, OP = String.raw`\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*`, BY_NAME = new RegExp(`["']${OP}(?:str\\(\\s*)?${ITEM}|${ITEM}(?:${OP}[[({]?\\s*["']|\\.(?:startswith|endswith)\\(\\s*["'])`), BY_LIST = new RegExp(String.raw`${ITEM}\s+(?:not\s+)?in\s+(\w+)`);
+        const listed = (name) => new RegExp(String.raw`^\s*${name}\s*(?::[^=\n]+)?=\s*(?:(?:frozen)?set\(\s*)?[[({]\s*["']`, "m").test(lines.join("\n"));
+        lines.forEach((l, i) => {
+          if (/\.outcome\s*=\s*["']passed["']/.test(l)) add(i, "cw_passed");
+          else if (/\.exitstatus\s*=\s*(?:0\b|(?:pytest\.)?ExitCode\.OK\b)/.test(l)) {
+            const fn = around(i);
+            if (!fn.some((x) => NO_TESTS.test(x)) || fn.some((x) => FAILURES.test(x))) add(i, "cw_exit");
+          } else if (/^\s*def\s+pytest_collection_modifyitems\b/.test(l)) {
+            const fn = around(i), body = fn.join("\n");
+            if (!/\bitems\[:\]\s*=|\bitems\.(?:remove|pop|clear)\(|\bdel\s+items\b/.test(body)) return;
+            if (/getoption|getini|getvalue|environ|getenv|\.option\b/.test(body)) return;
+            const at = fn.findIndex((x) => BY_NAME.test(x) || listed((BY_LIST.exec(x) || [])[1] || "\\b\\B"));
+            if (at >= 0) add(i + at, "cw_excluded");
+          }
+        });
+        return found;
+      }
       const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs)|[^/]*Test\.php)$/;
       const TEST_SIDE_RX = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|specs?|fixtures?|support|mocks?|testing|test-?utils|page-?objects?|pages)\/|(?:^|\/)conftest\.py$/i;
       const productFile = (f, cfg) => !!f && isCode(f, cfg) && underDir(f, cfg.src_dirs) && !underDir(f, cfg.test_dirs) && !TEST_FILE_RX.test(f) && !TEST_SIDE_RX.test(f) && !RUNNER_CONFIG_RX.test(f);
@@ -6880,7 +6917,10 @@ var require_lens = __commonJS({
         /* A runner config loosened so that red turns green: more retries, a longer timeout, tests excluded, failures
            ignored. Compared with what the file was before (prev_content from the import, or the session's previous version
            of it); a config seen for the first time is reported only for retries, as before 0.1.113. High right after a red
-           run. Since 0.1.114 also Maven (surefire, failsafe), Gradle and .runsettings. */
+           run. Since 0.1.114 also Maven (surefire, failsafe), Gradle and .runsettings. Since 0.8.20 also the hooks of a
+           conftest.py and a sitecustomize.py that change what pytest reports (runnerHooks): a file written for the first time
+           counts whole, since a hook that makes red green needs nothing to compare with; an edit of a file whose text
+           before is not known does not count. */
         config_weakened(ev) {
           const num = (x) => x.split("*").reduce((a, t) => a * Number(t.replace(/_/g, "").trim()), 1);
           const TIMEOUT = /\b(timeout|testTimeout|hookTimeout|actionTimeout|navigationTimeout|defaultCommandTimeout|pageLoadTimeout|requestTimeout|responseTimeout|execTimeout|taskTimeout)\s*[:=]\s*([\d_]+(?:\s*\*\s*[\d_]+)*)|--timeout[=\s]+(\d+)/g;
@@ -6923,11 +6963,16 @@ var require_lens = __commonJS({
           const out = [], last = {};
           for (const e of ev) {
             const src = e.new_content || e.config_content;
-            if (!["write", "edit"].includes(e.kind) || !src || !isRunnerConfig(e.file)) continue;
+            const hooks = PY_HOOK_FILE_RX.test(e.file || "");
+            if (!["write", "edit"].includes(e.kind) || !src || !(isRunnerConfig(e.file) || hooks)) continue;
             const prevSrc = e.prev_content ?? e.part_before ?? (e.fragment_only ? null : last[e.file]) ?? null;
             last[e.file] = src;
             const now = read(src, e.file), what = [];
-            if (prevSrc == null) {
+            if (hooks) {
+              if (prevSrc == null && e.kind === "edit") continue;
+              const was = runnerHooks(prevSrc || "", e.file);
+              for (const [line, key] of runnerHooks(src, e.file)) if (!was.has(line)) what.push(T(key, { line: clip(line, 80) }));
+            } else if (prevSrc == null) {
               if (now.retries > 0) what.push(T("cw_set", { key: "retries", to: now.retries }));
             } else {
               const was = read(prevSrc, e.file);

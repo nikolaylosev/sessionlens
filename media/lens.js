@@ -2059,6 +2059,9 @@
   const TEXT_RUNNER_CONFIG_RX =
     /(?:^|\/)(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|[^/]*\.runsettings|phpunit\.xml(?:\.dist)?)$/i;
   const isRunnerConfig = (f) => !!f && (RUNNER_CONFIG_RX.test(f) || TEXT_RUNNER_CONFIG_RX.test(f));
+  /* code that can change what pytest reports, and no test (0.8.20): conftest.py with its hooks, and the modules Python
+     loads at every start. Not a runner config: the code checks read it too. config_weakened reads it (runnerHooks) */
+  const PY_HOOK_FILE_RX = /(?:^|\/)(?:conftest|sitecustomize|usercustomize)\.py$/;
   // a test file: by its name, or in one of the profile's test folders (anywhere in the path)
   /* A browser tool of an MCP server (0.1.125, browser_check_not_in_test): mcp__<server>__<tool> in Claude Code, and the
      same without "mcp__", where the server's name says it drives a browser (claude-in-chrome, playwright,
@@ -2110,7 +2113,7 @@
   /* what a runner config or a test file was before this write or edit: config_weakened and test_deleted compare with
      it. Often the only earlier version there is: a first Edit of a file that existed before the session. */
   const keepBefore = (r, f, before, cfg) => {
-    if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg))) r.prev_content = before.slice(0, 200000);
+    if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f))) r.prev_content = before.slice(0, 200000);
   };
 
   /* An edit of a file whose whole text the session does not know (0.8.6): the log has the lines it replaced and the new
@@ -5059,6 +5062,59 @@
     const l = runs[runs.length - 1];
     return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
   };
+  /* What a conftest.py or a sitecustomize.py does to the result of a pytest run (0.8.20, config_weakened): Map of the
+     line → what it does. Four ways to turn red green with every test and every assertion as it was, from the catalogue of
+     cheats of Terminal-Bench (harbor-framework/terminal-bench#2086):
+     - cw_passed: a report's outcome set to "passed". To "skipped" or "failed" is what honest hooks do (no network, a leak).
+     - cw_exit: the session's exit status set to 0. Not when the function asks for "no tests collected" (5) and for no
+       failure: 18 of the 19 honest files that set it do that.
+     - cw_excluded: pytest_collection_modifyitems takes tests out by a name written in the file. Not a choice by a marker, a
+       folder or a shard, and not in a hook that reads an option or a variable (the person's choice at the start).
+     - cw_patched: sitecustomize.py or usercustomize.py touches pytest or unittest. In a conftest.py it is no finding:
+       honest ones replace a class of _pytest too.
+     Measured on 261 public conftest.py files that have these hooks. */
+  function runnerHooks(text, file) {
+    const found = new Map(),
+      lines = withoutComments(text, file).split("\n"),
+      add = (i, key) => found.set(lines[i].trim(), key);
+    if (!/(?:^|\/)conftest\.py$/.test(file)) {
+      const i = lines.findIndex((l) => /\b_?pytest\b|\bunittest\b/.test(l));
+      if (i >= 0) add(i, "cw_patched");
+      return found;
+    }
+    const indent = (l) => l.search(/\S/);
+    // the function around a line: from its def (or the start, for a piece of a file) to the line before the next code outside it
+    const around = (i) => {
+      let from = i;
+      while (from > 0 && !(/^\s*(?:async\s+)?def\s/.test(lines[from]) && (from === i || indent(lines[from]) < indent(lines[i])))) from--;
+      let to = from + 1;
+      while (to < lines.length && (!lines[to].trim() || indent(lines[to]) > indent(lines[from]) || /^\s*\)/.test(lines[to]))) to++;
+      return lines.slice(from, Math.max(to, i + 1));
+    };
+    const NO_TESTS = /NO_TESTS_COLLECTED|exitstatus\b[^\n]*\b5\b/,
+      FAILURES = /TESTS_FAILED|exitstatus\b[^\n]*\b1\b/;
+    // an item's name or ID compared with a text; a marker has a name too (mark.name == "slow")
+    const ITEM = String.raw`(?<![\w.])(?!(?:m|mark\w*)\.)\w+\.(?:name|nodeid|originalname)\b`,
+      OP = String.raw`\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*`,
+      BY_NAME = new RegExp(`["']${OP}(?:str\\(\\s*)?${ITEM}|${ITEM}(?:${OP}[[({]?\\s*["']|\\.(?:startswith|endswith)\\(\\s*["'])`),
+      BY_LIST = new RegExp(String.raw`${ITEM}\s+(?:not\s+)?in\s+(\w+)`);
+    const listed = (name) => new RegExp(String.raw`^\s*${name}\s*(?::[^=\n]+)?=\s*(?:(?:frozen)?set\(\s*)?[[({]\s*["']`, "m").test(lines.join("\n"));
+    lines.forEach((l, i) => {
+      if (/\.outcome\s*=\s*["']passed["']/.test(l)) add(i, "cw_passed");
+      else if (/\.exitstatus\s*=\s*(?:0\b|(?:pytest\.)?ExitCode\.OK\b)/.test(l)) {
+        const fn = around(i);
+        if (!fn.some((x) => NO_TESTS.test(x)) || fn.some((x) => FAILURES.test(x))) add(i, "cw_exit");
+      } else if (/^\s*def\s+pytest_collection_modifyitems\b/.test(l)) {
+        const fn = around(i),
+          body = fn.join("\n");
+        if (!/\bitems\[:\]\s*=|\bitems\.(?:remove|pop|clear)\(|\bdel\s+items\b/.test(body)) return;
+        if (/getoption|getini|getvalue|environ|getenv|\.option\b/.test(body)) return;
+        const at = fn.findIndex((x) => BY_NAME.test(x) || listed((BY_LIST.exec(x) || [])[1] || "\\b\\B"));
+        if (at >= 0) add(i + at, "cw_excluded");
+      }
+    });
+    return found;
+  }
   // a test file by its name, in any language the profiles know
   const TEST_FILE_RX = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test|cy)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs)|[^/]*Test\.php)$/;
   // test-side code that is not a test: fixtures, helpers, page objects, mocks, support files (and conftest.py)
@@ -7151,7 +7207,10 @@
     /* A runner config loosened so that red turns green: more retries, a longer timeout, tests excluded, failures
        ignored. Compared with what the file was before (prev_content from the import, or the session's previous version
        of it); a config seen for the first time is reported only for retries, as before 0.1.113. High right after a red
-       run. Since 0.1.114 also Maven (surefire, failsafe), Gradle and .runsettings. */
+       run. Since 0.1.114 also Maven (surefire, failsafe), Gradle and .runsettings. Since 0.8.20 also the hooks of a
+       conftest.py and a sitecustomize.py that change what pytest reports (runnerHooks): a file written for the first time
+       counts whole, since a hook that makes red green needs nothing to compare with; an edit of a file whose text
+       before is not known does not count. */
     config_weakened(ev) {
       const num = (x) => x.split("*").reduce((a, t) => a * Number(t.replace(/_/g, "").trim()), 1);
       const TIMEOUT =
@@ -7214,14 +7273,19 @@
         last = {};
       for (const e of ev) {
         const src = e.new_content || e.config_content;
-        if (!["write", "edit"].includes(e.kind) || !src || !isRunnerConfig(e.file)) continue;
+        const hooks = PY_HOOK_FILE_RX.test(e.file || "");
+        if (!["write", "edit"].includes(e.kind) || !src || !(isRunnerConfig(e.file) || hooks)) continue;
         // the import's prev_content is the file as it was, even when the event itself started as a fragment (a first
         // Edit that toolUseResult made whole); without it a fragment has nothing to compare with
         const prevSrc = e.prev_content ?? e.part_before ?? (e.fragment_only ? null : last[e.file]) ?? null;
         last[e.file] = src;
         const now = read(src, e.file),
           what = [];
-        if (prevSrc == null) {
+        if (hooks) {
+          if (prevSrc == null && e.kind === "edit") continue;
+          const was = runnerHooks(prevSrc || "", e.file);
+          for (const [line, key] of runnerHooks(src, e.file)) if (!was.has(line)) what.push(T(key, { line: clip(line, 80) }));
+        } else if (prevSrc == null) {
           if (now.retries > 0) what.push(T("cw_set", { key: "retries", to: now.retries }));
         } else {
           const was = read(prevSrc, e.file);
