@@ -689,7 +689,7 @@ The server takes three options, read once when it starts:
 | `path` | the session log, or a folder of logs; relative to the folder the server runs in |
 | `text` | the log itself, in place of `path` |
 | `profile` | the project's profile; required unless the server has `--profile` |
-| `spec` or `specPath` | the specification the agent was given, as text or as a file; for one session only |
+| `spec` or `specPath` | the specification the agent was given, as text or as a file, or with `specPath` the folder of an OpenSpec change; for one session only. Without it, the OpenSpec change that the person started in the session is taken (since 0.9.0) |
 | `task` | a short name of the task, shown in the answer |
 | `name` | the session's name in the answer and in the panel. Without it (since 0.1.147): for a subagent's own file (`<session>/subagents/agent-<id>.jsonl`) the description its main agent gave it, from `agent-<id>.meta.json`, else the log's file name; in the panel the time it was handed over follows (`Run Kirby tests · 12:16`), so two runs of one agent are told apart |
 | `toPanel` | `true`: also put the session in SessionLens's panel in the editor, for a person to look at; for one session only |
