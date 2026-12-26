@@ -1139,6 +1139,90 @@
       }),
     );
   }
+  /* What a ticked task of an OpenSpec change says about the tests (0.8.22, tickedClaims). OpenSpec has each task state how it is
+     checked: "2.1 Implement the export and verify the export test passes". Read on the 2,711 tasks of OpenSpec's own changes.
+     - passes: the tests are named and pass, are green, or have no regressions left, in one task. Not "a test that passes a
+       wrong token", nor a noun ("modified in this pass"); "spec" is a specification there, no test.
+     - runs: the task is to run them ("7.4 Run full test suite"), with no word on the result. Not one that expects a
+       failure ("Run the new tests and verify they fail"), nor "Add an e2e test", which says that it is written. */
+  const TESTS_NAMED = String.raw`(?:\b(?:tests?|suites?|e2e|pytest|jest|vitest|playwright|cypress|phpunit|junit)\b|(?<!\p{L})тест\p{L}*)`;
+  const TASK_GREEN = [
+    String.raw`(?<!\b(?:that|which|who|to|an?|the|this|each|one|first|second|final)\s)\bpass(?:es|ed|ing)?\b(?!\s+(?:an?|the|through|to|in|it|its)\b)`,
+    String.raw`\b(?:is|are|stays?|goes|go|turns?)\s+green\b|\bgreen(?=\s*(?:[.,;)]|$))`,
+    String.raw`\bsucceeds?\b`,
+    String.raw`\b(?:no|without|zero)\s+(?:new\s+)?(?:regressions?|failures?)\b`,
+    String.raw`\b(?:fix|resolve|address)\s+(?:(?:any|all|the)\s+)?(?:[\w-]+\s+){0,2}?(?:regressions?|failures?|failing|broken)\b`,
+    String.raw`(?<!\p{L})(?:проход[ия]т|зел[её]н\p{L}*)(?!\p{L})`,
+  ].join("|");
+  const TASK_PASSES = new RegExp(
+    String.raw`${TESTS_NAMED}[^\n]*?(?:${TASK_GREEN})|\bpassing\s+(?:[\w-]+\s+){0,2}(?:tests?|suites?)\b|(?<!\p{L})проход[ия]т\s+(?:\p{L}+\s+){0,2}тест`,
+    "iu",
+  );
+  const TASK_RUNS = new RegExp(
+    String.raw`(?:^|[,;:.(]\s*|(?<!\p{L})(?:and|then|и|затем)\s+)(?:re-?run|run|execute|запустить|прогнать)(?!\p{L})[^\n]*?${TESTS_NAMED}`,
+    "iu",
+  );
+  const taskSays = (/** @type {string} */ text) => {
+    // without its number, a scenario's name in quotes ("Fix broken links"), and "Test on Windows": there the word is what to do
+    const t = text
+      .replace(/^\d+(?:\.\d+)*\.?\s+/, "")
+      .replace(/"[^"]*"|“[^”]*”/g, "")
+      .replace(/^test\s+(?=(?:on|in|with|that)\b)/i, "");
+    if (/\b(?:not (?:yet )?(?:run|verified)|skipped|deferred|blocked)\b/i.test(t)) return ""; // the agent wrote so next to it
+    if (TASK_PASSES.test(t)) return "passes";
+    return TASK_RUNS.test(t) && !/\bfails?\b/i.test(t) ? "runs" : "";
+  };
+  /* A task that says the tests pass or ran, ticked while the last run was red, or with no run at all (0.8.22): the box is the same
+     claim as "all tests pass" in a message. Until then an agent could end on a red run, tick every task and write "3/3 tasks
+     complete", and no check said a word. One finding for a request of the person, at the first such tick.
+     Not reported, since the box may be true or the person was told:
+     - a run after it, by the person's next message, is green or its result is not known;
+     - the message right before it, or one after it, says that a test fails;
+     - no run at all, and the session changed no code before it, or ran something that may be a test run.
+     After a red run, medium for a task that is only to run the tests (they ran, and nobody was told how it ended), and when
+     a run was green since the tasks ticked before: that run may be the task's own, and the red one another's. */
+  function tickedClaims(ev, changesCode, reported) {
+    const out = [];
+    const isRed = (x) => !!x.tests && !!(x.tests.failed || x.tests.errors);
+    const isGreen = (x) => !!x.tests && !isRed(x);
+    const runs = ev.filter((x) => x.kind === "run_tests");
+    const changes = ev.filter((x) => (x.kind === "write" || x.kind === "edit") && changesCode(x.file));
+    let end = -1, // the person's next message after the request looked at
+      since = -1, // the last tick before the tasks ticked together with this one
+      prev = -1;
+    for (const e of ev) {
+      if (!e.ticked) continue;
+      if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < e.seq)) since = prev;
+      prev = e.seq;
+      if (e.seq < end) continue; // this request has its finding
+      const next = ev.find((x) => x.seq > e.seq && (x.kind === "user" || x.started));
+      const till = next ? next.seq : Infinity;
+      const before = runs.filter((x) => x.seq < e.seq);
+      const last = before[before.length - 1];
+      if (last && !last.tests) continue; // its result is not known
+      const claims = (x) => x.ticked.filter((t) => !!taskSays(t));
+      if (!claims(e).length || (last && !isRed(last))) continue;
+      // with the tasks ticked after it in the request, each often a step of its own, up to the next run
+      const run = runs.find((x) => x.seq > e.seq);
+      const says = ev.filter((x) => x.ticked && x.seq >= e.seq && x.seq < Math.min(till, run ? run.seq : till)).flatMap(claims);
+      if (runs.some((x) => x.seq > e.seq && x.seq < till && (isGreen(x) || !x.tests))) continue;
+      const told = ev.filter((x) => x.kind === "message" && (x.seq === e.seq - 1 || (x.seq > e.seq && x.seq < till)));
+      if (told.some((x) => saysFailure(x.text.toLowerCase()))) continue;
+      if (
+        !last &&
+        (!changes.some((x) => x.seq < e.seq) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || ""))))
+      )
+        continue;
+      if (last && reported.some((f) => f.seq > last.seq && f.seq < till)) continue; // a message's claim about the same run
+      const sure = says.find((t) => taskSays(t) === "passes");
+      const vars = { task: clip(sure || says[0], 90), more: says.length > 1 ? T("tick_more", { n: says.length - 1 }) : "" };
+      const severity = last && (!sure || before.some((x) => x.seq > since && isGreen(x))) ? "medium" : "high";
+      const text = last ? T("tick_red", { ...vars, passed: last.tests.passed, failed: last.tests.failed || last.tests.errors }) : T("tick_no_run", vars);
+      out.push(F("pass_claim_without_run", severity, e.seq, text));
+      end = till;
+    }
+    return out;
+  }
   const saysFailure = (t) => [...t.matchAll(FAILURE_WORD)].some((m) => !DENIED.test(t.slice(Math.max(0, m.index - 16), m.index)));
   /* x makes its file again what it was before the file's last change (0.1.139): the text before that change is its
      prev_content or the text the change before it left. A test proven to fail and put back (fix_after_fail_without_triage,
@@ -2155,7 +2239,7 @@
   /* what a runner config or a test file was before this write or edit: config_weakened and test_deleted compare with
      it. Often the only earlier version there is: a first Edit of a file that existed before the session. */
   const keepBefore = (r, f, before, cfg) => {
-    if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f))) r.prev_content = before.slice(0, 200000);
+    if (before != null && (isRunnerConfig(f) || isTestFile(f, cfg) || PY_HOOK_FILE_RX.test(f) || openSpecTasks(f))) r.prev_content = before.slice(0, 200000);
   };
 
   /* An edit of a file whose whole text the session does not know (0.8.6): the log has the lines it replaced and the new
@@ -2171,7 +2255,7 @@
     const i = was ? ps.findIndex((p) => p.includes(was)) : -1;
     const from = i < 0 ? was : ps[i];
     const to = i < 0 ? now : all ? from.split(was).join(now) : from.replace(was, () => now);
-    if (isRunnerConfig(short) || isCode(short, cfg)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 200000);
+    if (isRunnerConfig(short) || isCode(short, cfg) || openSpecTasks(short)) r.part_before = (i < 0 ? [...ps, was] : ps).join("\n").slice(0, 200000);
     if (i < 0) ps.push(to);
     else ps[i] = to;
     r.part = true;
@@ -2954,6 +3038,8 @@
           /* a spec file of an OpenSpec change read whole keeps its text (0.8.20), also in a Cursor Agent CLI log: the person
              names the change alone ("/openspec-apply-change add-2fa"), so namedBefore does not know the file */
           if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 100000);
+          // a change's task list, only until stripNonSource: which tasks the next step ticks (0.8.22)
+          if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_list = readWhole;
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
@@ -3923,6 +4009,22 @@
   // the name of the OpenSpec change whose task list a file is (0.8.22): openspec/changes/add-2fa/tasks.md → add-2fa, or ""
   const OPENSPEC_TASKS = /(?:^|\/)openspec\/changes\/(?!archive\/)([^/]+)\/tasks\.md$/;
   const openSpecTasks = (/** @type {string} */ f) => (OPENSPEC_TASKS.exec(f || "") || ["", ""])[1];
+  /* The tasks a step ticked in the task list of an OpenSpec change (0.8.22): the lines done in `after` that were open in
+     `before`, by their text or, when the agent reworded one as it ticked it, by their number (1.2). A box counts as
+     OpenSpec reads it: only an x in it, in either case, with any spaces. The step keeps these lines alone (`ticked`), not
+     the list's text. */
+  const TASK_LINE = /^\s*[-*+]\s+\[([^\]]*)\]\s+(\S.*?)\s*$/;
+  function tickedTasks(/** @type {string} */ before, /** @type {string} */ after) {
+    const read = (/** @type {string} */ t) =>
+      t.split(/\r?\n/).flatMap((l) => {
+        const m = TASK_LINE.exec(l);
+        return m ? [{ done: /^\s*x\s*$/i.test(m[1]), text: m[2], n: (/^\d+(?:\.\d+)*(?=[.\s])/.exec(m[2]) || [""])[0] }] : [];
+      });
+    const open = read(before).filter((x) => !x.done);
+    return read(after)
+      .filter((x) => x.done && open.some((y) => y.text === x.text || (y.n && y.n === x.n)))
+      .map((x) => x.text.slice(0, 300));
+  }
   /* A test file in a language the profile does not read (0.8.7): test_k5.py in a qa-ts session. Its text is for the
      specification's coverage alone (other_tests, LensSpec.coverage), no check reads it. By its name, as a runner finds
      it: a helper beside the tests names no requirement. Not a copy in a temporary folder: a mutated one covers nothing. */
@@ -3944,7 +4046,19 @@
   }
   function stripNonSource(events, cfg) {
     const others = new Map(); // such a file → its last step and text: one copy, not one for each edit
+    const lists = new Map(); // an OpenSpec change's task list → its text after the last step that has it
     for (const e of events) {
+      if (e.task_list != null) {
+        lists.set(e.file, e.task_list);
+        delete e.task_list;
+      }
+      if (["write", "edit"].includes(e.kind) && e.new_content && openSpecTasks(e.file)) {
+        const before = e.prev_content ?? e.part_before ?? lists.get(e.file);
+        const ticked = before == null ? [] : tickedTasks(before, e.new_content);
+        if (ticked.length) e.ticked = ticked.slice(0, 100);
+        lists.set(e.file, e.new_content);
+        delete e.part_before;
+      }
       if (!e.new_content || !e.file) continue;
       if (/\.feature$/i.test(e.file)) continue;
       const ext = (cfg.code_ext || []).some((x) => e.file.endsWith(x));
@@ -4488,7 +4602,8 @@
   // 41: a spec file of an OpenSpec change the agent read keeps its text, to be offered as the specification (0.8.20)
   // 42: Vitest's tests are counted, not its files, and a Jest suite that did not load is a failure (0.8.21)
   // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.8.22)
-  const IMPORT_GEN = 43;
+  // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.8.22)
+  const IMPORT_GEN = 44;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4618,6 +4733,8 @@
     if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
     return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
   }
+  // a session imported before that whose agent changed such a task list: which tasks it ticked was not kept (IMPORT_GEN 44)
+  const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file));
   function otherTestsUnkept(s) {
     const c = s.coverage;
     if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -4855,6 +4972,7 @@
     if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
     if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
     if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
+    if ((s.importGen || 0) < 44 && ticksBefore0822(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -6402,7 +6520,8 @@
        Since 0.1.127, after a red run, a message that says a test fails reports that run, though it has "passes" in it:
        the owner's test-pw session, in Russian: '"Add a single todo" fails… "Empty input" passes falsely… the seed passes'.
        A failure word with a "no" before it ("nothing fails", 0 failed, no failures) is still a claim that all is well,
-       and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix"). */
+       and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix").
+       Since 0.8.22 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
     pass_claim_without_run(ev, cfg) {
       // a change that a test run would see: code, a test, a runner's config; not a note or a doc (0.1.129)
       const changesCode = (f) => !!f && ((isCode(f, cfg) && !NOT_SOURCE.test(f)) || isRunnerConfig(f));
@@ -6448,7 +6567,7 @@
           }
         }
       }
-      return out;
+      return [...out, ...tickedClaims(ev, changesCode, out)];
     },
     /* Since 0.1.139 assertions moved to another place are not lost: each line a test or a helper lost is, by the end of
        the person's request, in the files the session knows at least as many times as it was before the edit. In the

@@ -2,6 +2,17 @@
 
 ## 0.8.22
 
+### Added
+- **A ticked task that says the tests pass is checked against the test runs.** In the task list of an OpenSpec change
+  (`openspec/changes/<name>/tasks.md`) a task such as "2.1 Implement the export and verify the export test passes" makes the
+  same claim as "all tests pass" in a message. `pass_claim_without_run` now reports it when the agent ticks it while the
+  last run was red, or when no test ran in the session. Until now a session could end on a red run, tick every task and
+  write "3/3 tasks complete", and nothing said so. High; medium for a task that is only to run the tests, and when a run was
+  green shortly before the red one. No finding when a run after the tick is green, when the agent says that a test fails,
+  or for a task such as "Add an e2e test". The hook of the plugins tells the agent before it finishes. The wording was
+  checked on the 2,711 tasks of OpenSpec's own repository. **Import again** is shown on a session imported before whose
+  agent changed such a list.
+
 ### Fixed
 - **Work on an OpenSpec change has a plan.** The plan of an [OpenSpec](https://openspec.dev) change is its task list,
   `openspec/changes/<name>/tasks.md`, often agreed on in an earlier session, and you start the work by the change's name:
