@@ -379,7 +379,7 @@ decided moves into the section it belongs to.
 extension.js          host: activation, views, commands, message handler, migrations, settings
 store.js              host: sessions on disk (two files per session, atomic writes, repair)
 stores.js             host: that store over several folders, a project's sessions in one of its own (0.8.5)
-latest-state.js       host: globalState that does not go back to an older value (0.8.23; RA §15.6.1)
+latest-state.js       host: globalState that does not go back to an older value (0.9.0; RA §15.6.1)
 validate.js           host: the check every webview message passes first
 secrets.js            host: API keys in SecretStorage, migration out of settings
 providers.js          host: HTTP transport to model providers (node:http/https)

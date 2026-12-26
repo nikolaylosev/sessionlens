@@ -77,7 +77,7 @@ test("no finding: before any red run, after a green one, once the person wrote, 
   assert.deepEqual(found(use("Write", { file_path: old, content: SPEC }), run(RED), use("Write", { file_path: old, content: HEAD })), []);
 });
 
-// 0.8.23
+// 0.9.0
 test("a message that only tells the agent to go on is no answer about the specification", () => {
   const cut = (...s) => found(read, run(RED), ...s, edit("is 18", "is 17")).map((x) => x.split(":")[0]);
   for (const t of ["continue", "Yes, go on.", "Продолжай, пожалуйста", "fix the failing tests", "почини тесты", "/opsx:apply add-codes", "/opsx:apply"])

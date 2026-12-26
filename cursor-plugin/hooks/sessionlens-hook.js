@@ -8252,7 +8252,7 @@ var require_lens = __commonJS({
            assertion lines it is in, when they name it ("// 1499 = 14.99 in cents"); "// the old total" above names no number
            and explains none. Digits inside a string are no number: in the owner's sessions 279 of 738 findings were such
            (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal.
-           Since 0.8.23 also by the session's specification that has it (numbersOfSpec): the scenario says "the total is 18" and
+           Since 0.9.0 also by the session's specification that has it (numbersOfSpec): the scenario says "the total is 18" and
            the test expects 18. In the eight real sessions of OpenSpec this was 39 of 42 findings. */
         magic_number(ev, cfg) {
           const out = [], OK = /* @__PURE__ */ new Set([0, 1, 2, 100, 200, 201, 204, 300, 301, 302, 400, 401, 403, 404, 405, 409, 422, 423, 429, 500, 502, 503]);
@@ -8911,7 +8911,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.8.23";
+      const ANALYSIS_VERSION = "0.9.0";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")

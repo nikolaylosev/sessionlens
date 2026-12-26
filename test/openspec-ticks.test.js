@@ -186,7 +186,7 @@ test("Import again for a session imported before whose agent changed the list", 
   assert.equal(Lens.needsReimport({ ...s, events: events(read(), code()) }), false, "only read");
 });
 
-// 0.8.23
+// 0.9.0
 test("a task that is to write a test, ticked with no test file changed", () => {
   const src = use("Write", { file_path: "/w/shop/src/auth.ts", content: "export const x = 1;\n" });
   const NONE = "medium: Ticked as done: “1.2 Add an e2e test”, but no test file was written or changed in the session";

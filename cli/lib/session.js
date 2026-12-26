@@ -105,7 +105,7 @@ function reviewText(raw, o) {
     dropped: [],
     usage: Lens.usageOf(text, {}) || undefined,
   };
-  LensSpec.takeSpec(s, o.cfg); // with no --spec, the OpenSpec change the person started (0.8.23)
+  LensSpec.takeSpec(s, o.cfg); // with no --spec, the OpenSpec change the person started (0.9.0)
   LensAnalyze.analyze(s, { settings: {}, overrides: o.overrides || {}, calibStats: o.calibStats });
   if (s.lintPending) return { reason: "the lint engine was still loading" };
   return { s, subagents: subagents.length, noToolCalls, text };

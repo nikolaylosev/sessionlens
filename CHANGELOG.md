@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.8.23
+## 0.9.0
+
+The version goes from 0.8.x to 0.9.0: SessionLens now takes the specification of an OpenSpec change you started by itself. Your
+settings, sessions and verdicts stay. If your CI runs `sessionlens-cli@0.8`, change it to `@0.9`: `@0.8` stays on the last
+0.8.x release.
 
 ### Fixed
 - **A setting changed just before another one could be lost.** VS Code hands an extension a late copy of what it stored. When
