@@ -10,6 +10,19 @@
   `await Promise.all(…)`, or in code shown in part. In the Playwright tests of six public projects it shows 24 findings, in
   two of them, and in each of the 24 the `await` is missing.
 
+### Fixed
+- **A Vitest run is counted by its tests, not by its files.** Vitest prints ` Test Files  1 passed (1)` above
+  `      Tests  2 passed (2)`, and SessionLens read the first line: two tests in one file were "1 passed". After a run
+  with one of the two red ("1 passed, 1 failed"), the fixed run looked as if a test had gone missing, and the model's
+  review said so as a high finding on honest work. On 797 outputs of real Vitest runs, each is now the number on its
+  `Tests` line.
+- **A test file that did not load is a failed run in Jest too.** With `Test Suites: 1 failed, 1 passed` over
+  `Tests: 5 passed`, the run was green. A Jest summary with `todo` tests was read by its suites; it is read by its tests.
+- **An error of `tsc` or ESLint next to a green Vitest run is no failed test.** Under a profile that does not list
+  Vitest, `Found 1 error.` in the same command's output made the run red. Vitest and pytest in one command are added up,
+  so a failure of either one is kept.
+- **Import again** is shown on a session imported before with a run whose counts are different now.
+
 ## 0.8.20
 
 ### Added

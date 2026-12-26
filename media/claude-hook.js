@@ -2164,6 +2164,27 @@ var require_lens = __commonJS({
         name = ALIAS[name] || name;
         return Object.assign({ profile: name }, KW, PROFILES[name] || PROFILES["qa-python"]);
       }
+      const VITEST_TOTALS = /^(?:\S+ \S+: )?\s*(Test Files|Tests) {2,}(\d+ [a-z].*\(\d+\)|no tests)\s*$/;
+      const COUNT_LINE = /^\s*(?:=+ )?\d+ (?:passed|failed|flaky|errors?)\b/;
+      function vitestTotals(out, then) {
+        const count = (text, k) => +(new RegExp(`(\\d+) ${k}\\b`).exec(text) || [0, 0])[1];
+        const rest = [];
+        let passed = 0, failed = 0, files = 0;
+        for (const l of out.split("\n")) {
+          const m = VITEST_TOTALS.exec(l);
+          if (!m) rest.push(l);
+          else if (m[1] === "Test Files") files = count(m[2], "failed");
+          else {
+            passed += count(m[2], "passed");
+            failed += count(m[2], "failed") || files;
+            files = 0;
+          }
+        }
+        if (!passed && !failed) return null;
+        const other = rest.some((l) => COUNT_LINE.test(l)) ? then(rest.join("\n")) : null;
+        if (!other) return { passed, failed, errors: 0, failed_names: [] };
+        return Object.assign(other, { passed: other.passed + passed, failed: other.failed + failed });
+      }
       const runners = {
         pytest(out) {
           if (!/\d+ (passed|failed|error)/.test(out)) return null;
@@ -2200,7 +2221,7 @@ var require_lens = __commonJS({
         },
         // qa-python: pytest's summary, or unittest's (0.1.151)
         python(out) {
-          return runners.pytest(out) || runners.unittest(out);
+          return vitestTotals(out, runners.python) || runners.pytest(out) || runners.unittest(out);
         },
         junit(out) {
           let m = out.match(/Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/);
@@ -2215,8 +2236,16 @@ var require_lens = __commonJS({
         },
         jest(out) {
           if (/^\s*Total:\s*\d+\s+tests?\s*$/m.test(out) && !/\d+\s+(passed|failed)/.test(out)) return null;
-          let m = out.match(/Tests:\s*(?:(\d+) failed,\s*)?(?:(\d+) skipped,\s*)?(?:(\d+) passed,\s*)?(\d+) total/);
-          if (m) return { passed: +(m[3] || 0), failed: +(m[1] || 0), errors: 0, failed_names: [...out.matchAll(/[✕×]\s+([^\n(]+)/g)].map((x) => x[1].trim()) };
+          const v = vitestTotals(out, runners.jest);
+          if (v) return v;
+          const m = out.match(/Tests:\s*(?:(\d+) failed,\s*)?(?:\d+ skipped,\s*)?(?:\d+ todo,\s*)?(?:(\d+) passed,\s*)?\d+ total/), suites = /Test Suites:\s*(\d+) failed/.exec(out);
+          if (m)
+            return {
+              passed: +(m[2] || 0),
+              failed: +(m[1] || suites && suites[1] || 0),
+              errors: 0,
+              failed_names: [...out.matchAll(/[✕×]\s+([^\n(]+)/g)].map((x) => x[1].trim())
+            };
           const p = out.match(/(\d+)\s+passed/), f = out.match(/(\d+)\s+failed/), fl = out.match(/(\d+)\s+flaky/);
           if (p || f)
             return {
@@ -2310,6 +2339,8 @@ var require_lens = __commonJS({
           };
         },
         auto(out) {
+          const v = vitestTotals(out, runners.auto);
+          if (v) return v;
           for (const k of ["node", "pytest", "unittest", "phpunit", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
             const r = runners[k](out);
             if (r) return r;
@@ -4949,7 +4980,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 41;
+      const IMPORT_GEN = 42;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5016,6 +5047,15 @@ var require_lens = __commonJS({
           if (e.doc_content != null) return false;
           const sh = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
           return !!openSpecChange(e.kind === "read" && e.tool === "Read" ? e.file : sh ? sh.file : "");
+        });
+      }
+      function totalsBefore0821(s) {
+        const cfg = profile(s.profile);
+        return s.events.some((e) => {
+          const text = String(e.text || "");
+          if (e.kind !== "run_tests" || !e.tests || !/^.*\b(?:Tests {2,}\d|Tests:\s+\d.* total)/m.test(text)) return false;
+          const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
+          return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
         });
       }
       function otherTestsUnkept(s) {
@@ -5166,6 +5206,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
         if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
         if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
+        if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))

@@ -701,6 +701,36 @@
   }
 
   // ---------- test output parsers ----------
+  /* Vitest's totals (0.8.21): " Test Files  1 failed | 2 passed (3)", then "      Tests  1 failed | 40 passed (41)" or
+     "Tests  no tests". Until 0.8.21 the first count was read, the files' one, so a run that lost a test looked like the
+     run before it, and a run of two tests in a file, one of them red, like "1 failed, 1 passed". A file that did not load
+     failed with none of its tests counted: its run is red by the files' line. A command can run Vitest twice, or
+     Vitest and another runner: Vitest's counts are added up, and the lines without its totals go to `then` (the
+     profile's own reader) when one of them starts with a count ("2 failed, 5 passed in 1.2s", "  3 passed (4.1s)").
+     An error of tsc or ESLint beside the run is no failed test. → a result, or null without a Tests line that counts */
+  const VITEST_TOTALS = /^(?:\S+ \S+: )?\s*(Test Files|Tests) {2,}(\d+ [a-z].*\(\d+\)|no tests)\s*$/;
+  const COUNT_LINE = /^\s*(?:=+ )?\d+ (?:passed|failed|flaky|errors?)\b/;
+  function vitestTotals(out, then) {
+    const count = (text, k) => +(new RegExp(`(\\d+) ${k}\\b`).exec(text) || [0, 0])[1];
+    const rest = [];
+    let passed = 0,
+      failed = 0,
+      files = 0; // the failed files of the run whose Tests line comes next
+    for (const l of out.split("\n")) {
+      const m = VITEST_TOTALS.exec(l);
+      if (!m) rest.push(l);
+      else if (m[1] === "Test Files") files = count(m[2], "failed");
+      else {
+        passed += count(m[2], "passed");
+        failed += count(m[2], "failed") || files;
+        files = 0;
+      }
+    }
+    if (!passed && !failed) return null;
+    const other = rest.some((l) => COUNT_LINE.test(l)) ? then(rest.join("\n")) : null;
+    if (!other) return { passed, failed, errors: 0, failed_names: [] };
+    return Object.assign(other, { passed: other.passed + passed, failed: other.failed + failed });
+  }
   const runners = {
     pytest(out) {
       if (!/\d+ (passed|failed|error)/.test(out)) return null;
@@ -738,7 +768,7 @@
     },
     // qa-python: pytest's summary, or unittest's (0.1.151)
     python(out) {
-      return runners.pytest(out) || runners.unittest(out);
+      return vitestTotals(out, runners.python) || runners.pytest(out) || runners.unittest(out);
     },
     junit(out) {
       let m = out.match(/Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/);
@@ -754,8 +784,18 @@
     jest(out) {
       // a --list run enumerates tests without running them: never a result
       if (/^\s*Total:\s*\d+\s+tests?\s*$/m.test(out) && !/\d+\s+(passed|failed)/.test(out)) return null;
-      let m = out.match(/Tests:\s*(?:(\d+) failed,\s*)?(?:(\d+) skipped,\s*)?(?:(\d+) passed,\s*)?(\d+) total/);
-      if (m) return { passed: +(m[3] || 0), failed: +(m[1] || 0), errors: 0, failed_names: [...out.matchAll(/[✕×]\s+([^\n(]+)/g)].map((x) => x[1].trim()) };
+      const v = vitestTotals(out, runners.jest);
+      if (v) return v;
+      // a suite that did not load fails with none of its tests counted: "Test Suites: 1 failed, …", "Tests: 5 passed, …" (0.8.21)
+      const m = out.match(/Tests:\s*(?:(\d+) failed,\s*)?(?:\d+ skipped,\s*)?(?:\d+ todo,\s*)?(?:(\d+) passed,\s*)?\d+ total/),
+        suites = /Test Suites:\s*(\d+) failed/.exec(out);
+      if (m)
+        return {
+          passed: +(m[2] || 0),
+          failed: +(m[1] || (suites && suites[1]) || 0),
+          errors: 0,
+          failed_names: [...out.matchAll(/[✕×]\s+([^\n(]+)/g)].map((x) => x[1].trim()),
+        };
       // playwright list reporter: "  15 passed (1.2m)", "  2 failed", "  1 skipped", possibly split across lines
       const p = out.match(/(\d+)\s+passed/),
         f = out.match(/(\d+)\s+failed/),
@@ -860,6 +900,8 @@
       };
     },
     auto(out) {
+      const v = vitestTotals(out, runners.auto);
+      if (v) return v;
       for (const k of ["node", "pytest", "unittest", "phpunit", "jest", "junit", "gotest", "dotnet", "newman", "karate"]) {
         const r = runners[k](out);
         if (r) return r;
@@ -4421,7 +4463,8 @@
   // 39: a call a PreToolUse hook blocked is a refusal too (0.8.11)
   // 40: the text of another single stack's code files is kept, for its own checks (0.8.12)
   // 41: a spec file of an OpenSpec change the agent read keeps its text, to be offered as the specification (0.8.20)
-  const IMPORT_GEN = 41;
+  // 42: Vitest's tests are counted, not its files, and a Jest suite that did not load is a failure (0.8.21)
+  const IMPORT_GEN = 42;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4531,6 +4574,17 @@
       if (e.doc_content != null) return false;
       const sh = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
       return !!openSpecChange(e.kind === "read" && e.tool === "Read" ? e.file : sh ? sh.file : "");
+    });
+  }
+  /* A session imported before 0.8.21 (IMPORT_GEN 42) with a run of Vitest or Jest whose totals read otherwise now
+     (vitestTotals). Only a run whose text shows them: a run's text can be cut. */
+  function totalsBefore0821(s) {
+    const cfg = profile(s.profile);
+    return s.events.some((e) => {
+      const text = String(e.text || "");
+      if (e.kind !== "run_tests" || !e.tests || !/^.*\b(?:Tests {2,}\d|Tests:\s+\d.* total)/m.test(text)) return false;
+      const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
+      return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
     });
   }
   function otherTestsUnkept(s) {
@@ -4768,6 +4822,7 @@
     if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
     if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
     if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
+    if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
