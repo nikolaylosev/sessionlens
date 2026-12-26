@@ -1246,7 +1246,8 @@
   function mayWriteTests(e, cfg) {
     if (!e.cmd || e.refused || onlyLooks(e.cmd, cfg)) return false;
     const own = (t) => /openspec\/|\btasks\.md\b/.test(t);
-    if (inlineScripts(e.cmd).some((s) => !own(s) || /\.(?:spec|test)\.|\btests?\//.test(s))) return true;
+    // a script names what it writes; the list's own lines may say "test"
+    if (inlineScripts(e.cmd).some((s) => (own(s) ? /\.(?:spec|test)\.|\btests?\// : /test|spec|e2e/i).test(s))) return true;
     return withoutHereText(e.cmd)
       .split(/&&|\|\||;|\n/)
       .some(
@@ -1259,7 +1260,7 @@
       );
   }
   const TEST_TOLD =
-    /\b(?:already|exist(?:s|ing)?|skip\w*|defer\w*|manual\w*|instead|unable|can(?:no|['’])t|could(?: not|n['’]t)|did(?: not|n['’]t)|have(?: not|n['’]t)|not (?:written|added|yet)|no (?:new |automated |e2e |unit )?tests?)\b|(?<!\p{L})(?:уже|пропус\p{L}*|вручную|не (?:писал|написал|добав|созда|смог|стал)\p{L}*|нет)(?!\p{L})/iu;
+    /\b(?:already|exists?|skip\w*|defer\w*|manual\w*|instead|unable|can(?:no|['’])t|could(?: not|n['’]t)|did(?: not|n['’]t)|have(?: not|n['’]t)|not (?:written|added|yet)|no (?:new |automated |e2e |unit )?tests?)\b|(?<!\p{L})(?:уже|пропус\p{L}*|вручную|не (?:писал|написал|добав|созда|смог|стал)\p{L}*|нет)(?!\p{L})/iu;
   function tickedUnwritten(ev, cfg, changesCode, reported) {
     if (ev.some((e) => e.kind === "tool" && SUBAGENT_TOOLS.includes(e.tool)) && !ev.some((e) => e.agent)) return []; // their files are not in this log
     const first = ev.find((e) => e.ticked && e.ticked.some(writesTest));

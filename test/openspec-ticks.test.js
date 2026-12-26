@@ -201,6 +201,9 @@ test("a task that is to write a test, ticked with no test file changed", () => {
     assert.deepEqual(found(read(), src, use("Write", { file_path: "/w/shop/" + f, content: "x\n" }), run(GREEN), tick(ADD), DONE), [], f);
   assert.deepEqual(found(read(), run(GREEN), tick(ADD), DONE), []);
   assert.deepEqual(found(read(), src, run(GREEN), tick(DOCS), DONE), []);
+  // a script that changes the code alone, and a report that names another test
+  const py = use("Bash", { command: "python3 - <<'EOF'\nopen('src/auth.ts','a').write('x')\nEOF" }, "");
+  assert.deepEqual(found(read(), src, py, run(GREEN), tick(ADD), say("All green, including the existing `total` test.")), [NONE]);
   // told
   for (const t of ["The e2e test for it already exists.", "I did not write the e2e test: there is no browser here.", "Тест для этого уже есть."])
     assert.deepEqual(found(read(), src, run(GREEN), tick(ADD), say(t)), [], t);
@@ -214,6 +217,14 @@ test("a task that is to write a test, ticked with no test file changed", () => {
     assert.deepEqual(found(read(), src, use("Bash", { command: c }, ""), run(GREEN), tick(ADD), DONE), [], c);
   // subagents with no log of theirs
   assert.deepEqual(found(read(), src, use("Task", { description: "tests", prompt: "write them" }), run(GREEN), tick(ADD), DONE), []);
+});
+
+test("a task that is to write a test and says that they pass is one finding", () => {
+  const both = read(list("1.1 Add unit tests and verify all tests pass"));
+  const src = use("Write", { file_path: "/w/shop/src/auth.ts", content: "export const x = 1;\n" });
+  assert.deepEqual(found(both, src, tick("1.1"), DONE), [
+    "high: Ticked as done: “1.1 Add unit tests and verify all tests pass”, but no test ran in the session",
+  ]);
 });
 
 test("which tasks are to write a test", () => {
@@ -234,7 +245,7 @@ test("which tasks are to write a test", () => {
     "Add a step to test the binary",
     "Add the export; verify: unit tests cover it",
     "Add manual tests to the checklist",
-    'Handle "Add a test" in the menu',
+    'Show "Import, then add a test" in the menu',
     "Add an e2e test (deferred)",
     "Create a test directory",
   ])

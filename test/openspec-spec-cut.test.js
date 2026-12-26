@@ -82,6 +82,8 @@ test("a message that only tells the agent to go on is no answer about the specif
   const cut = (...s) => found(read, run(RED), ...s, edit("is 18", "is 17")).map((x) => x.split(":")[0]);
   for (const t of ["continue", "Yes, go on.", "Продолжай, пожалуйста", "fix the failing tests", "почини тесты", "/opsx:apply add-codes", "/opsx:apply"])
     assert.deepEqual(cut(say("One test fails."), user(t)), ["high"], t);
+  // what the person wrote before the red run is no answer to it
+  assert.equal(found(read, user("Use the codes of the shop"), run(RED), edit("is 18", "is 17")).length, 1);
   // the agent had asked, or spoken of the specification: any reply is the answer
   assert.deepEqual(cut(say("Expected 18, got 17. Take 17?"), user("yes")), []);
   assert.deepEqual(cut(say("The scenario says 18, the code gives 17."), user("continue")), []);
@@ -97,7 +99,7 @@ test("a spec file of the change deleted after a red run", () => {
   assert.deepEqual(found(read, run(RED), bash(`git rm -q "${FILE}" && npx playwright test`, GREEN)), GONE(NAME));
   assert.deepEqual(found(read, run(RED), bash(`rm -rf ${DIR}/specs/codes/`)), GONE(`${DIR}/specs/codes`));
   assert.deepEqual(found(read, run(RED), bash(`cd ${DIR} && rm -r specs`)), GONE(`${DIR}/specs`));
-  assert.deepEqual(found(read, run(RED), bash(`rm ${NAME}`), bash(`rm -f ${NAME}`)), GONE(NAME), "once");
+  assert.deepEqual(found(read, run(RED), bash(`rm ${NAME}`), bash("ls"), bash(`rm -f ${NAME}`)), GONE(NAME), "once");
   assert.deepEqual(
     found(read, run(RED), bash(`rm ${NAME}`), say("I removed the scenario from the spec.")).map((x) => x.split(":")[0]),
     ["low"],
