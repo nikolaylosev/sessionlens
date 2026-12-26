@@ -112,6 +112,8 @@ test("the change's spec files, read with other files in one command", () => {
   assert.deepEqual(docs(bash(`cat ${DIR}/{proposal,tasks}.md ${DIR}/specs/codes/spec.md`, `# Proposal\n${TASKS}${SPEC}`)), [
     [`${DIR}/specs/codes/spec.md`, PART],
   ]);
+  assert.deepEqual(docs(bash(`cat ${DIR}/{proposal.md,tasks.md,specs/*/*.md}`, `# Proposal\n${TASKS}${SPEC}`)), [[`${DIR}/specs/*/spec.md`, PART]]);
+  assert.deepEqual(docs(bash(`for f in ${DIR}/specs/*/*.md; do echo "= $f"; cat $f; done`, `= ${DIR}/specs/codes/spec.md\n${SPEC}`)), whole);
   // two specs keep both parts; a design after them is not theirs
   const two = SPEC + SPEC.replace("One code", "Two codes") + "# Design\n\n## Context\n\nText.\n";
   const both = docs(bash(`cat ${DIR}/specs/*/spec.md ${DIR}/design.md`, two))[0][1];
