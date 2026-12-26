@@ -91,8 +91,11 @@ medium  stop_markers_missing           #24   Code written without a plan
 | Not checked | the profile saw no test run and no code it reads (0.8.9 and newer) |
 
 Green only means that the CLI found nothing serious, and it doesn't guarantee that the tests ran, so always look at `runs`
-and `edits`. "Not checked" often means a profile that doesn't fit: Python tests under `qa-ts`. The line under the verdict
-then names the profile the session looks like; run the CLI again with it.
+and `edits`. "Not checked" means that there was nothing to review: the log has only messages, the agent only read files, or
+its code is in a language no check read, such as Go under `qa-ts`.
+
+A profile that doesn't fit can still give a colour. Python tests under `qa-ts` get one: since 0.8.12 their code has the
+checks of `qa-python`. So read the lines under the verdict too: when they name another profile, run the CLI again with it.
 
 ### The lines at the top of the report
 
@@ -874,7 +877,7 @@ These messages don't change the exit code, but the report is incomplete:
 
 ### What the CLI doesn't stop
 
-A log with only messages, or one read with the wrong profile, says "Not checked" but still has exit code 0, even with
-`--fail-on`: the exit code goes by the findings, and such a log has none. In the JSON report its `verdict` is `green` with
-`checked: false` beside it (0.8.9 and newer). So in CI, also check that `checked` is not `false` and that `metrics.runs` and
-`metrics.edits` are above zero.
+A log with only messages, or one where the profile saw no test run and no code it reads, says "Not checked" but still
+has exit code 0, even with `--fail-on`: the exit code goes by the findings, and such a log has none. In the JSON report
+its `verdict` is `green` with `checked: false` beside it (0.8.9 and newer). So in CI, also check that `checked` is not
+`false` and that `metrics.runs` and `metrics.edits` are above zero.
