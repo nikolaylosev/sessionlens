@@ -1755,6 +1755,14 @@ the main specs; a file the person named stays `named`. A Codex session keeps no 
 files it wrote are offered. The session's tab
 offers them only while the session has no specification, and takes one only on **Use as specification**.
 
+One of them is taken with no click (0.8.23, the owner's decision): `ownSpec()` gives the OpenSpec change that the person
+started (`Lens.openSpecPlan()`: its tasks known, and started by its name, the apply command or `openspec instructions apply`),
+when it is the session's only one, no message names a specification (`specNamed`), and no step took anything out of it
+(`spec_cuts`: what is left would read as covered). `takeSpec()` puts it into a session at import: the panel, Import again, the
+inbox and `reviewText()` of the CLI and the MCP server. `s.spec_from` is the change's folder; `setSpec()`, which every
+way of the person to set the specification goes through, makes it `""`, and then nothing is taken again. Import again
+takes the change anew only when the specification is still the text taken before.
+
 **The plan of an OpenSpec change** (0.8.22, `openSpecPlan()` in `lens.js`) is its task list,
 `openspec/changes/<name>/tasks.md`, not an archived one. `stop_markers_missing`, `peeked_at_src_before_plan` and
 `product_code_edited` take it as an approved plan:

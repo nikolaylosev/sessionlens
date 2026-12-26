@@ -757,7 +757,8 @@
   /* What the agent wrote in the session that could be its specification (0.1.130): a plan it saved with Playwright's
      planner (the step's plan), or a document it wrote (.md, .txt) whose requirements have IDs, two at least (a document
      of test cases: "### NAV-01. …"). The last version of each file, newest first. The panel offers them while the
-     session has no specification; nothing is taken without the person's click. → [{ file, kind: "plan" | "cases" | "named" | "openspec", n, text }]
+     session has no specification; only a change the person started is taken with no click (ownSpec, 0.8.23).
+     → [{ file, kind: "plan" | "cases" | "named" | "openspec", n, text }]
      Since 0.1.140 also the specification the person named (specNamed), as the session has its whole text: read whole
      (the import keeps it then) or written. Any requirement counts for it, with an ID or numbered by the parser: the
      person called it the specification. In one of our sessions the task named docs/spec.md, the agent read it, and the
@@ -811,5 +812,34 @@
       .sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq)
       .map(({ file, kind, n, files, text }) => ({ file, kind, n, ...(files ? { files } : {}), text }));
   }
-  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
+  /* The specification a session takes at import with no click (0.8.23, the owner's decision): the OpenSpec change the person
+     started (Lens.openSpecPlan), when it is the only one of the session and the person named no specification. Not one the
+     agent took something out of: what is left would read as covered. → an offer, or null */
+  function ownSpec(events, cfg) {
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
+    if (specNamed(events) || (events || []).some((e) => e.spec_cuts)) return null;
+    const changes = offers(events).filter((o) => o.kind === "openspec");
+    if (changes.length !== 1) return null;
+    const plan = lens.openSpecPlan(events, cfg);
+    return plan && plan.from != null && changes[0].file.split("/").pop() === plan.name ? changes[0] : null;
+  }
+  /* Puts it into a session with no specification. s.spec_from: the change it is from; "" once the person has set or cleared
+     the specification (setSpec), and then it is theirs. before: the steps an Import again replaces; a specification taken
+     from them and left as it was is taken anew. → whether the specification changed */
+  function takeSpec(s, cfg, before) {
+    const has = !!String(s.spec || "").trim();
+    if (has ? !s.spec_from || !before : s.spec_from != null) return false;
+    if (has && (ownSpec(before, cfg) || { text: null }).text !== s.spec) return false;
+    const own = ownSpec(s.events, cfg);
+    if (!own || own.text === s.spec) return false;
+    s.spec = own.text;
+    s.spec_from = own.file;
+    return true;
+  }
+  // the person's own: typed, loaded, taken by a button, or cleared
+  function setSpec(s, text) {
+    if (text !== (s.spec || "")) s.spec_from = "";
+    s.spec = text;
+  }
+  return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, ownSpec, takeSpec, setSpec, specNamed, namesRequirement };
 });

@@ -296,6 +296,7 @@
       spec_offer_cases: "The agent wrote test cases, {f}: {n} with IDs.",
       spec_offer_openspec:
         "The session has an OpenSpec change, {f}: {n} {n|requirement or scenario|requirements and scenarios} in {files} spec {files|file|files}.",
+      spec_from: " · from {f}, the change you started",
       spec_offer_use: "Use as specification",
       spec_offer_named: "The task names {f} as the specification, and the session has its text: {n} {n|requirement|requirements}.",
       spec_auto: " · numbered automatically, coverage not checked",

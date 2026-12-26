@@ -33,7 +33,7 @@ export function initReview() {
     if (!o) return;
     await needEngine(curS().profile);
     await updateSession(state.current, (s) => {
-      s.spec = o.text;
+      LensSpec.setSpec(s, o.text);
       analyze(s);
     });
     renderReview();
@@ -43,7 +43,7 @@ export function initReview() {
     const spec = $("#spec").value;
     await needEngine(curS().profile);
     await updateSession(state.current, (s) => {
-      s.spec = spec;
+      LensSpec.setSpec(s, spec);
       analyze(s);
     });
     renderReview();
@@ -110,7 +110,7 @@ export function initReview() {
     await needEngine(s.profile);
     await updateSession(state.current, (x) => {
       if (x.seg && x.seg.spec_suggested) {
-        x.spec = x.seg.spec_suggested;
+        LensSpec.setSpec(x, x.seg.spec_suggested);
         analyze(x);
       }
     });
@@ -139,7 +139,7 @@ export function initReview() {
     const sid = state.current;
     const s = curS();
     const spec = $("#spec").value;
-    s.spec = spec;
+    LensSpec.setSpec(s, spec);
     const btn = $("#ai-run"),
       st = $("#ai-status");
     btn.disabled = true;
@@ -150,7 +150,7 @@ export function initReview() {
       // Saved by id through updateSession: a refresh from another tab or the sidebar may have replaced the loaded copy
       // while this call was in flight, and a conflicting save is read again and this result applied to the fresh copy.
       await updateSession(sid, (cur) => {
-        cur.spec = spec;
+        LensSpec.setSpec(cur, spec);
         cur.findings = cur.findings.filter((f) => f.source !== "ai");
         analyze(cur);
         cur.findings = Lens.sortFindings([...cur.findings, ...r.findings]);
@@ -357,6 +357,7 @@ export async function reimport() {
     suggest: s.suggest && s.suggest.items ? Object.assign({}, s.suggest, { items: Object.assign({}, s.suggest.items) }) : s.suggest,
     renumbered, // which new step each old one is: a verdict goes with its step (0.8.11)
   });
+  LensSpec.takeSpec(trial, cfg, s.events);
   analyzeNow(trial);
   state.gens[sid] = gen;
   // a verdict is lost when no finding of the new import has it, under its old key or the one it moved to (0.1.127)
@@ -365,7 +366,9 @@ export async function reimport() {
   if (lost && !(await confirmDialog(T("reimport_lost", { n: lost })))) return;
   const was = { events: s.events.length, findings: s.findings.length, importGen: s.importGen || 0 };
   await updateSession(sid, (x) => {
+    const before = x.events;
     x.events = events;
+    LensSpec.takeSpec(x, cfg, before);
     x.renumbered = renumbered;
     x.seg = null;
     x.seg_error = null;
@@ -522,7 +525,8 @@ export function renderReview() {
   $("#spec-count").textContent =
     s.specParsed && s.specParsed.n
       ? T("spec_count", { n: s.specParsed.n, oos: s.specParsed.oos ? T("spec_oos", { n: s.specParsed.oos }) : "" }) +
-        (s.specParsed.hasIds ? "" : T("spec_auto"))
+        (s.specParsed.hasIds ? "" : T("spec_auto")) +
+        (s.spec_from ? T("spec_from", { f: s.spec_from }) : "")
       : (s.spec || "").trim()
         ? T("spec_unparsed")
         : T("spec_none");

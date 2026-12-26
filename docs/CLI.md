@@ -257,6 +257,10 @@ For a change of OpenSpec, give its folder (since 0.8.22), and the CLI reads ever
 npx sessionlens-cli analyze agent.jsonl --profile qa-ts --spec openspec/changes/add-2fa
 ```
 
+Without `--spec`, the CLI takes the change by itself (since 0.8.23) when the person started it in that session, it is the only
+one, and the agent read or wrote its spec files. The report then says `from openspec/changes/add-2fa, the change you started`.
+A scenario with an ID and no test is then a high finding, which `--fail-on` counts.
+
 The agent can write the IDs itself: see the rules for `openspec/config.yaml` in the
 [readme](../readme.md#specification).
 

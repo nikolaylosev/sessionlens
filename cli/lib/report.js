@@ -72,7 +72,7 @@ function parts(s, opts) {
               : s.coverage
                 ? T("md_unc", { list: s.coverage.uncovered.length ? s.coverage.uncovered.join(", ") : T("md_none") })
                 : "",
-        })
+        }) + (s.spec_from ? T("spec_from", { f: esc(s.spec_from) }) : "")
       : opts.specFile
         ? `**Specification:** ${esc(opts.specFile)}: no requirements found`
         : T("md_no_spec");

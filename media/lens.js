@@ -7051,7 +7051,7 @@
     for (const [name, c] of changes) {
       const go = c.own != null ? said.find((x) => x.seq > c.own) : said.find((x) => startsChange(x.text, name)) || (c.run != null ? { seq: c.run } : null);
       const from = go ? Math.max(c.known, go.seq) : null;
-      if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own };
+      if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own, name };
       else if (!go && c.own != null) plan = plan || { from: null, written: c.own };
     }
     return plan;
@@ -10159,6 +10159,7 @@
     guessTask,
     REQ_KEY,
     openSpecChange,
+    openSpecPlan,
     RULES,
     calibLevel,
     parseTests,
