@@ -21,7 +21,7 @@ const MEDIA = require("./media");
 const Lens = require(path.join(MEDIA, "lens.js"));
 const LensRules = require(path.join(MEDIA, "rules.js"));
 const LensReport = require(path.join(MEDIA, "report.js"));
-const { reviewText, withStackEngines, ciContext, profileHintLine } = require("./session");
+const { reviewText, readSpec, withStackEngines, ciContext, profileHintLine } = require("./session");
 const Preset = require("./preset");
 
 const FAIL_ON = { none: [], red: ["red"], yellow: ["red", "yellow"] };
@@ -35,7 +35,7 @@ Reviews an AI agent's session log (Claude Code, Codex, Cursor) for how the agent
 Options:
   --latest           the newest session of Claude Code, Codex or Cursor that worked in this folder, instead of <log>
   --profile <name>   the project's profile (required): ${Lens.PROFILES.join(", ")}
-  --spec <file>      the specification the tests should cover
+  --spec <file>      the specification the tests should cover, or the folder of an OpenSpec change
   --rules <file>     a rules.json exported from the Rules tab of the editor extension
   --verdicts <path>  a verdicts.json exported from the Calibration tab, or a folder of them, to calibrate the checks;
                      can be given several times
@@ -158,9 +158,9 @@ async function run(argv, io) {
   ])
     if (p)
       try {
-        files[key] = read(p);
+        files[key] = key === "spec" ? readSpec(p, cwd) : read(p);
       } catch (e) {
-        return fail(`cannot read ${p}: ${e.code === "ENOENT" ? "no such file" : e.message}`);
+        return fail(`cannot read ${p}: ${e.reason || (e.code === "ENOENT" ? "no such file" : e.message)}`);
       }
 
   let overrides = {};

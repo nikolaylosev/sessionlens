@@ -65,7 +65,7 @@ Give it one session per file.
 |---|---|
 | `--latest` | Instead of a log: the newest session of Claude Code, Codex or Cursor that worked in this folder. |
 | `--profile <name>` | Required. The kind of project: `qa-ts` (Playwright), `qa-cypress`, `qa-detox`, `qa-python`, `qa-java`, `qa-c#`, `qa-php`, `qa-api`, `qa-mobile`, `qa-robot`, `qa-generic`. It picks the checks and the lint engine. When the session looks like another stack, a line on stderr says so (0.1.159); the review goes on with the profile given. |
-| `--spec <file>` | The specification the tests should cover. With it, SessionLens checks which requirements have a test. |
+| `--spec <file>` | The specification the tests should cover, or the folder of an OpenSpec change (`openspec/changes/add-2fa`). With it, SessionLens checks which requirements have a test. |
 | `--rules <file>` | A `rules.json` exported from the Rules tab of the extension: your team's severities and switched-off checks. |
 | `--verdicts <path>` | Your reviewers' verdicts: a `verdicts.json` exported from the Calibration tab of the extension, or a folder of them. Can be given several times. See [Calibration](#calibration). |
 | `--ci` | For a session that ran in CI. Nobody was there to approve the agent's plan, so `stop_markers_missing` (code written without a plan) is listed as context and does not count in the verdict. Without `--spec`, nobody could give a specification either, so `no_spec` is context too. |

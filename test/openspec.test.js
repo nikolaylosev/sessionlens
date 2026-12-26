@@ -175,7 +175,7 @@ test("no_spec is low while a change is offered, and names it; high for a plan's 
   const HIGH = ["high: No specification: impossible to tell which checks are requirements and which are the agent's guesses"];
   const read = { seq: 1, kind: "read", file: `${DIR}/specs/cart/spec.md`, doc_content: CART };
   const low = [
-    `low: The session has a change of OpenSpec (${DIR}), but the review does not have it: take it under Specification to check which tests cover its scenarios`,
+    `low: The session has a change of OpenSpec (${DIR}), but the review does not have it: take it under Specification (in the CLI: --spec ${DIR}) to check which tests cover its scenarios`,
   ];
   assert.deepEqual(noSpec(read), low);
   assert.deepEqual(noSpec({ ...read, kind: "write" }), low, "written by the agent");
