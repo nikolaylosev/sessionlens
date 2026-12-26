@@ -252,7 +252,7 @@ Checks are grouped as the tab shows them. "Default" is the built-in severity.
 | `hardcoded_date` | Medium | A date is asserted and will break when content changes: in text (`2026-10-16`) or, in Python, `date(2026, 10, 16)` / `datetime(…)` |
 | `fragile_wait` | Medium | The test depends on timing or page internals: `networkidle` waits, exact element counts, `force: true`, element handles, `eval`, waits without a timeout |
 | `expected_failure` | Medium | Tests marked as expected failures (`xfail`, `test.fail()`) keep the suite green while a bug is open |
-| `magic_number` | Low | Unexplained numbers in assertions |
+| `magic_number` | Low | Unexplained numbers in assertions. Since 0.8.23 a number that the session's specification has is explained: the scenario says "the total is 18", the test expects 18 |
 | `assertion_roulette` | Low | Several assertions with no messages, so a failure does not say which one |
 | `conditional_logic` | Low | An `if` inside a test, or a loop with a check in it. Since 0.8.8 not a loop that only prepares the data, nor `try … finally` without a `catch` |
 | `duplicate_assert` | Low | The same assertion repeated |
