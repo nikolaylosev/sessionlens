@@ -10535,6 +10535,7 @@ var require_lint = __commonJS({
             }
             if ((b.fromMessage || b.part) && FRAGMENT_SKIP.has(m.ruleId)) continue;
             if (m.ruleId === "playwright/expect-expect" && m.line && emptyPending(b.code, m.line)) continue;
+            if (m.ruleId === "playwright/no-standalone-expect" && !playwrightFile(b.code)) continue;
             if (m.ruleId === "playwright/missing-playwright-await" && (!playwrightFile(b.code) || collected(lines, m.line))) continue;
             if (OUTPUT_RULES.has(m.ruleId) && !PY_TEST_FILE.test(b.name)) continue;
             const key = `${m.ruleId}|${m.line}|${m.message}`;
