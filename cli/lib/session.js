@@ -20,6 +20,7 @@ const Lens = require(path.join(MEDIA, "lens.js"));
 const I18N = require(path.join(MEDIA, "i18n.js"));
 I18N.set("en"); // the UI is English only (0.1.110)
 const LensAnalyze = require(path.join(MEDIA, "analyze.js"));
+const LensSpec = require(path.join(MEDIA, "spec.js"));
 const { claudeSubagents, subagentMeta } = require(path.join(MEDIA, "claude-subagents.js"));
 const { claudeOutputs } = require(path.join(MEDIA, "claude-outputs.js"));
 const { withFiles } = require(path.join(MEDIA, "claude-files.js"));
@@ -104,6 +105,7 @@ function reviewText(raw, o) {
     dropped: [],
     usage: Lens.usageOf(text, {}) || undefined,
   };
+  LensSpec.takeSpec(s, o.cfg); // with no --spec, the OpenSpec change the person started (0.8.23)
   LensAnalyze.analyze(s, { settings: {}, overrides: o.overrides || {}, calibStats: o.calibStats });
   if (s.lintPending) return { reason: "the lint engine was still loading" };
   return { s, subagents: subagents.length, noToolCalls, text };

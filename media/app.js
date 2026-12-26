@@ -2038,6 +2038,7 @@ ${en.raw}`).join("\n\n\n");
         seg: null,
         importGen: Lens.IMPORT_GEN
       };
+      LensSpec.takeSpec(s, cfg);
       analyze(s, "import");
       await putNew(s);
       last = id;
@@ -2169,7 +2170,7 @@ ${en.raw}`).join("\n\n\n");
       if (!o) return;
       await needEngine(curS().profile);
       await updateSession(state.current, (s) => {
-        s.spec = o.text;
+        LensSpec.setSpec(s, o.text);
         analyze(s);
       });
       renderReview();
@@ -2179,7 +2180,7 @@ ${en.raw}`).join("\n\n\n");
       const spec = $("#spec").value;
       await needEngine(curS().profile);
       await updateSession(state.current, (s) => {
-        s.spec = spec;
+        LensSpec.setSpec(s, spec);
         analyze(s);
       });
       renderReview();
@@ -2240,7 +2241,7 @@ ${en.raw}`).join("\n\n\n");
       await needEngine(s.profile);
       await updateSession(state.current, (x) => {
         if (x.seg && x.seg.spec_suggested) {
-          x.spec = x.seg.spec_suggested;
+          LensSpec.setSpec(x, x.seg.spec_suggested);
           analyze(x);
         }
       });
@@ -2267,7 +2268,7 @@ ${en.raw}`).join("\n\n\n");
       const sid = state.current;
       const s = curS();
       const spec = $("#spec").value;
-      s.spec = spec;
+      LensSpec.setSpec(s, spec);
       const btn = $("#ai-run"), st = $("#ai-status");
       btn.disabled = true;
       st.textContent = state.settings.verify ? T("ai_wait_verify") : T("ai_wait");
@@ -2275,7 +2276,7 @@ ${en.raw}`).join("\n\n\n");
         const r = await LensAI.review(s, state.settings);
         await needEngine(s.profile);
         await updateSession(sid, (cur) => {
-          cur.spec = spec;
+          LensSpec.setSpec(cur, spec);
           cur.findings = cur.findings.filter((f) => f.source !== "ai");
           analyze(cur);
           cur.findings = Lens.sortFindings([...cur.findings, ...r.findings]);
@@ -2430,6 +2431,7 @@ ${en.raw}`).join("\n\n\n");
       renumbered
       // which new step each old one is: a verdict goes with its step (0.8.11)
     });
+    LensSpec.takeSpec(trial, cfg, s.events);
     analyzeNow(trial);
     state.gens[sid] = gen;
     const kept = new Set([...trial.findings || [], ...trial.calibHidden || []].map((f) => trial.verdicts[fkey(f)]).filter(Boolean));
@@ -2437,7 +2439,9 @@ ${en.raw}`).join("\n\n\n");
     if (lost && !await confirmDialog(T("reimport_lost", { n: lost }))) return;
     const was = { events: s.events.length, findings: s.findings.length, importGen: s.importGen || 0 };
     await updateSession(sid, (x) => {
+      const before = x.events;
       x.events = events;
+      LensSpec.takeSpec(x, cfg, before);
       x.renumbered = renumbered;
       x.seg = null;
       x.seg_error = null;
@@ -2558,7 +2562,7 @@ ${en.raw}`).join("\n\n\n");
     $("#spec-offer").innerHTML = offers.map(
       (o, i) => `<div class="row actions"><span class="muted">${esc(T("spec_offer_" + o.kind, { f: o.file, n: o.n, files: o.files }))}</span><button class="btn tiny" data-offer="${i}">${esc(T("spec_offer_use"))}</button></div>`
     ).join("");
-    $("#spec-count").textContent = s.specParsed && s.specParsed.n ? T("spec_count", { n: s.specParsed.n, oos: s.specParsed.oos ? T("spec_oos", { n: s.specParsed.oos }) : "" }) + (s.specParsed.hasIds ? "" : T("spec_auto")) : (s.spec || "").trim() ? T("spec_unparsed") : T("spec_none");
+    $("#spec-count").textContent = s.specParsed && s.specParsed.n ? T("spec_count", { n: s.specParsed.n, oos: s.specParsed.oos ? T("spec_oos", { n: s.specParsed.oos }) : "" }) + (s.specParsed.hasIds ? "" : T("spec_auto")) + (s.spec_from ? T("spec_from", { f: s.spec_from }) : "") : (s.spec || "").trim() ? T("spec_unparsed") : T("spec_none");
     $("#spec-d").open = !s.spec;
     renderCoverage(s);
     $("#ai-status").textContent = s.ai_at ? T("ai_last", { at: s.ai_at.slice(0, 16).replace("T", " ") }) + (s.ai_truncated ? T("ai_truncated") : "") + (s.ai_partial ? " · " + s.ai_partial : "") + (s.ai_verify_error ? " · " + s.ai_verify_error : "") : "";

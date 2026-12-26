@@ -19,6 +19,11 @@
 - **A task such as "Add an e2e test" ticked with no test written** is a `pass_claim_without_run` finding, medium: the session
   changed code and no test file. No finding when the agent says that the test exists already or was not written, or when a
   command may have written it.
+- **The OpenSpec change you started is the session's specification by itself.** Until now each such session had a `no_spec`
+  finding until you clicked **Use as specification**. Now the panel, the CLI and the MCP server take it when you started the
+  change, it is the only one of the session, and you named no other specification. The Specification section says where it
+  is from; edit or clear it, and it stays so. In a change whose scenarios have IDs, one with no test is then a high finding,
+  also in CI. A session imported before still has the button.
 
 ## 0.8.22
 

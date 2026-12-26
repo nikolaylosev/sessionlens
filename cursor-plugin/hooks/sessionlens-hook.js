@@ -272,6 +272,7 @@ var require_i18n = __commonJS({
           spec_offer_plan: "The agent saved a test plan, {f}: {n} {n|scenario|scenarios}.",
           spec_offer_cases: "The agent wrote test cases, {f}: {n} with IDs.",
           spec_offer_openspec: "The session has an OpenSpec change, {f}: {n} {n|requirement or scenario|requirements and scenarios} in {files} spec {files|file|files}.",
+          spec_from: " · from {f}, the change you started",
           spec_offer_use: "Use as specification",
           spec_offer_named: "The task names {f} as the specification, and the session has its text: {n} {n|requirement|requirements}.",
           spec_auto: " · numbered automatically, coverage not checked",
@@ -6820,7 +6821,7 @@ var require_lens = __commonJS({
         for (const [name, c] of changes) {
           const go = c.own != null ? said.find((x) => x.seq > c.own) : said.find((x) => startsChange(x.text, name)) || (c.run != null ? { seq: c.run } : null);
           const from = go ? Math.max(c.known, go.seq) : null;
-          if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own };
+          if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own, name };
           else if (!go && c.own != null) plan = plan || { from: null, written: c.own };
         }
         return plan;
@@ -9275,6 +9276,7 @@ ${String(f.message || "")}`;
         guessTask,
         REQ_KEY,
         openSpecChange,
+        openSpecPlan,
         RULES,
         calibLevel,
         parseTests,
@@ -10322,7 +10324,29 @@ var require_spec = __commonJS({
         }
         return out.sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq).map(({ file, kind, n, files, text }) => ({ file, kind, n, ...files ? { files } : {}, text }));
       }
-      return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
+      function ownSpec(events, cfg) {
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        if (specNamed(events) || (events || []).some((e) => e.spec_cuts)) return null;
+        const changes = offers(events).filter((o) => o.kind === "openspec");
+        if (changes.length !== 1) return null;
+        const plan = lens.openSpecPlan(events, cfg);
+        return plan && plan.from != null && changes[0].file.split("/").pop() === plan.name ? changes[0] : null;
+      }
+      function takeSpec(s, cfg, before) {
+        const has = !!String(s.spec || "").trim();
+        if (has ? !s.spec_from || !before : s.spec_from != null) return false;
+        if (has && (ownSpec(before, cfg) || { text: null }).text !== s.spec) return false;
+        const own = ownSpec(s.events, cfg);
+        if (!own || own.text === s.spec) return false;
+        s.spec = own.text;
+        s.spec_from = own.file;
+        return true;
+      }
+      function setSpec(s, text) {
+        if (text !== (s.spec || "")) s.spec_from = "";
+        s.spec = text;
+      }
+      return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, ownSpec, takeSpec, setSpec, specNamed, namesRequirement };
     });
   }
 });

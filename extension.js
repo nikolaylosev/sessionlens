@@ -14,6 +14,7 @@ const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const { withFiles } = require("./media/claude-files.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
+const LensSpec = require("./media/spec.js"); // an inbox session's specification, as the panel takes it (0.8.23)
 const LensSuggest = require("./media/suggest.js"); // the orchestrator's suggested verdicts into a session (0.1.148)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
 const Secrets = require("./secrets.js");
@@ -3251,7 +3252,7 @@ function sessionFromInbox(item) {
   const events = (convs[0] && convs[0].events) || [];
   if (!events.length) throw new Error("no steps read");
   const origin = Lens.transcriptOrigin(text, {});
-  return {
+  const s = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name: String(item.name || "session").slice(0, 200),
     nameSet: true,
@@ -3276,6 +3277,8 @@ function sessionFromInbox(item) {
     source_file: typeof item.file === "string" && path.isAbsolute(item.file) ? item.file : undefined,
     source_sig: typeof item.file === "string" && path.isAbsolute(item.file) ? sourceSig(item.file) : undefined,
   };
+  LensSpec.takeSpec(s, cfg);
+  return s;
 }
 /* PR 3: what became of a session from the inbox, for the orchestrator's get_report (media/inbox.js): its state, the
    person's "reviewed" and, once analyzed, its report with the person's verdicts. Only for a session with an inbox id,
