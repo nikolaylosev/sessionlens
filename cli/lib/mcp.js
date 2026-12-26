@@ -35,7 +35,7 @@ const fs = require("fs");
 const path = require("path");
 const util = require("util");
 const { loadEngine } = require("./engines");
-const { reviewText, withStackEngines, ciContext } = require("./session");
+const { reviewText, readSpec, withStackEngines, ciContext } = require("./session");
 const { sessionFiles } = require("./find-session");
 const { readVerdicts } = require("./verdicts");
 
@@ -105,7 +105,7 @@ const TOOLS = [
         text: { type: "string", description: "The session log itself, in place of path" },
         profile: { type: "string", enum: Lens.PROFILES, description: "The project's profile" },
         spec: { type: "string", description: "The specification the agent was given, as text" },
-        specPath: { type: "string", description: "The specification's file, in place of spec" },
+        specPath: { type: "string", description: "The specification's file, or the folder of an OpenSpec change, in place of spec" },
         task: { type: "string", description: "A short name of the task, shown in the review" },
         name: {
           type: "string",
@@ -244,6 +244,14 @@ function createServer(opts) {
     }
   };
 
+  const specFile = (p) => {
+    try {
+      return readSpec(p, cwd);
+    } catch (e) {
+      throw new ToolError(`cannot read the specification ${p}: ${e.reason}`);
+    }
+  };
+
   /* who acts on a block: the agent, when the finding names a test of a requirement with an ID in the specification
      given (a test deleted, replaced or weakened that covered it); else a person. reqs: those requirements. */
   const whoOf = (f, reqs) => {
@@ -324,7 +332,7 @@ function createServer(opts) {
       text = str(a, "text");
     if (!log === !text) throw new ToolError("path or text: one of them");
     if (str(a, "spec") && str(a, "specPath")) throw new ToolError("spec or specPath: one of them");
-    const spec = a.specPath ? readFile(a.specPath, "the specification") : str(a, "spec");
+    const spec = a.specPath ? specFile(a.specPath) : str(a, "spec");
     const engine = await loadEngine(Lens.lintLanguage(cfg));
     if (engine.state === "failed") throw new ToolError(`the ${Lens.lintLanguage(cfg)} lint engine did not load: ${engine.error}`);
     const context = ciContext(!!spec);

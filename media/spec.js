@@ -772,6 +772,8 @@
     for (const e of events || []) {
       // a document read in parts by the shell: the command's step has its text and its file (doc_file, 0.1.142)
       const file = e && (e.doc_file || e.file);
+      // the spec files of an OpenSpec change a command printed with other files (0.8.22)
+      for (const d of (e && e.docs) || []) last.set(d.file, { kind: "cases", text: d.text, seq: e.seq });
       if (!file) continue;
       if (typeof e.plan === "string" && e.plan) last.set(file, { kind: "plan", text: e.plan, seq: e.seq });
       else if (/\.(?:md|markdown|txt)$/i.test(file) && !e.fragment_only) {
@@ -784,6 +786,11 @@
     const changes = new Map(); // an OpenSpec change's folder → its spec files, in the order of their paths
     for (const [file, o] of [...last].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const change = lens.openSpecChange(file);
+      // files read as one (specs/<any>/spec.md, their names not told apart) only when none of them is known by its name
+      if (file.includes("*") && [...last.keys()].some((f) => !f.includes("*") && lens.openSpecChange(f) === change)) {
+        last.delete(file);
+        continue;
+      }
       if (change && OPENSPEC.test(o.text) && !(spec && sameFile(file, spec))) changes.set(change, [...(changes.get(change) || []), { file, ...o }]);
     }
     for (const [change, parts] of changes) {

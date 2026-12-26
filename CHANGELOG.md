@@ -12,8 +12,18 @@
   or for a task such as "Add an e2e test". The hook of the plugins tells the agent before it finishes. The wording was
   checked on the 2,711 tasks of OpenSpec's own repository. **Import again** is shown on a session imported before whose
   agent changed such a list.
+- **`--spec` takes the folder of an OpenSpec change** (`--spec openspec/changes/add-2fa`), and so does `specPath` of the MCP
+  server's `submit_session`: every `spec.md` of the change together.
 
 ### Fixed
+- **An OpenSpec change worked on by the shell is read** (found in the first real sessions of OpenSpec in Claude Code, five of
+  them; four honest ones were Red). The agent reads the whole change in one command
+  (`for f in … ; do echo "=== $f"; cat $f; done`, `cat proposal.md specs/*/spec.md`, `tail -n +1`), and its spec files were
+  not seen: `no_spec`, high. Now the review has their text and the Specification section offers it. A task ticked by `sed -i`,
+  `perl -pi` or a script, also in the command that runs the tests, is a ticked task. For Claude Code and Codex.
+- **`fix_after_fail_without_triage` and `product_code_edited`** no longer take the work on an OpenSpec change for a fix of a red
+  run in two cases: the run shows how the project was before the work (a test of another part was red already), or only tests
+  changed since the last green run (the tests are written first). A change of the red test itself is still reported.
 - **Work on an OpenSpec change has a plan.** The plan of an [OpenSpec](https://openspec.dev) change is its task list,
   `openspec/changes/<name>/tasks.md`, often agreed on in an earlier session, and you start the work by the change's name:
   `/opsx:apply add-2fa`. SessionLens did not know it, so an honest session had `stop_markers_missing` ("Code written

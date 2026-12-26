@@ -29,6 +29,32 @@ const { withFiles } = require(path.join(MEDIA, "claude-files.js"));
    same holds for a session an orchestrator hands to sessionlens mcp. */
 const ciContext = (hasSpec) => new Set(hasSpec ? ["stop_markers_missing"] : ["no_spec", "stop_markers_missing"]);
 
+/* The specification's text from --spec or specPath: a file, or since 0.8.22 the folder of an OpenSpec change
+   (openspec/changes/<name>), a change may touch several specs: every spec.md in its specs/ folder, in the order of their
+   paths, each under a heading with its path, as the panel's offer joins them (LensSpec.offers). Throws an error with a
+   `reason` for the message. */
+function readSpec(p, cwd) {
+  const full = path.resolve(cwd, p);
+  try {
+    if (!fs.statSync(full).isDirectory()) return fs.readFileSync(full, "utf8");
+    const files = [];
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (e.isDirectory()) walk(path.join(dir, e.name));
+        else if (e.isFile() && e.name === "spec.md") files.push(path.join(dir, e.name));
+      }
+    };
+    const specs = path.join(full, "specs");
+    walk(fs.existsSync(specs) ? specs : full);
+    if (!files.length) throw Object.assign(new Error("no spec.md"), { reason: "a folder with no spec.md in it (an OpenSpec change has them in specs/)" });
+    const text = (f) => fs.readFileSync(f, "utf8");
+    const name = (f) => path.relative(cwd, f).split(path.sep).join("/");
+    return files.length === 1 ? text(files[0]) : files.map((f) => `# ${name(f)}\n\n${text(f).trim()}\n`).join("\n");
+  } catch (e) {
+    throw Object.assign(e, { reason: e.reason || (e.code === "ENOENT" ? "no such file" : e.message) });
+  }
+}
+
 function reviewText(raw, o) {
   const log = o.label;
   const warn = o.warn || (() => {});
@@ -140,4 +166,4 @@ function profileHintLine(text, events, profile, cwd) {
   return I18N.t("guess_cli", { p: hint.profile, cur: profile, why });
 }
 
-module.exports = { reviewText, withStackEngines, ciContext, profileHintLine, projectManifests };
+module.exports = { reviewText, readSpec, withStackEngines, ciContext, profileHintLine, projectManifests };

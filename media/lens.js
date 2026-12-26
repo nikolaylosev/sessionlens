@@ -1192,25 +1192,28 @@
       prev = -1;
     for (const e of ev) {
       if (!e.ticked) continue;
-      if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < e.seq)) since = prev;
-      prev = e.seq;
+      /* a tick in the command of a run (`npm test; sed -i … tasks.md`) comes after that run, unless the command ticks first;
+         any other stands before its step's number for what follows */
+      const at = e.kind === "run_tests" && !e.ticked_first ? e.seq + 0.5 : e.seq - 0.5;
+      if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < at)) since = prev;
+      prev = at;
       if (e.seq < end) continue; // this request has its finding
       const next = ev.find((x) => x.seq > e.seq && (x.kind === "user" || x.started));
       const till = next ? next.seq : Infinity;
-      const before = runs.filter((x) => x.seq < e.seq);
+      const before = runs.filter((x) => x.seq < at);
       const last = before[before.length - 1];
       if (last && !last.tests) continue; // its result is not known
       const claims = (x) => x.ticked.filter((t) => !!taskSays(t));
       if (!claims(e).length || (last && !isRed(last))) continue;
       // with the tasks ticked after it in the request, each often a step of its own, up to the next run
-      const run = runs.find((x) => x.seq > e.seq);
-      const says = ev.filter((x) => x.ticked && x.seq >= e.seq && x.seq < Math.min(till, run ? run.seq : till)).flatMap(claims);
-      if (runs.some((x) => x.seq > e.seq && x.seq < till && (isGreen(x) || !x.tests))) continue;
+      const run = runs.find((x) => x.seq > at);
+      const says = ev.filter((x) => x.ticked && (x === e || (x.seq > e.seq && x.seq < Math.min(till, run ? run.seq : till)))).flatMap(claims);
+      if (runs.some((x) => x.seq > at && x.seq < till && (isGreen(x) || !x.tests))) continue;
       const told = ev.filter((x) => x.kind === "message" && (x.seq === e.seq - 1 || (x.seq > e.seq && x.seq < till)));
       if (told.some((x) => saysFailure(x.text.toLowerCase()))) continue;
       if (
         !last &&
-        (!changes.some((x) => x.seq < e.seq) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || ""))))
+        (!changes.some((x) => x.seq < at) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || ""))))
       )
         continue;
       if (last && reported.some((f) => f.seq > last.seq && f.seq < till)) continue; // a message's claim about the same run
@@ -1862,6 +1865,336 @@
     }
     return out;
   }
+  /* The statements of a command (0.8.22, for an OpenSpec change's files): cut at &&, ||, ; and a line's end outside quotes, the
+     bodies of here-documents left out, a variable set to a plain value put in its place, and a `for` over a list of words
+     written out, a round for each word. In the first real sessions of OpenSpec every agent read the change by
+     `C=openspec/changes/x; for f in $C/proposal.md $C/specs/<any>/spec.md src/*; do echo "=== $f"; cat $f; done`.
+     → [{ text, op: what stands before it, pipe }], or [] for a loop of another form */
+  function shellStatements(cmd) {
+    const t = shellText(cmd, { quotes: false }).replace(/\\\n/g, " ");
+    const raw = [];
+    let text = "",
+      op = "",
+      pipe = false;
+    const end = (next) => {
+      if (text.trim()) raw.push({ text: text.trim(), op, pipe });
+      if (text.trim() || next !== "\n") op = next;
+      [text, pipe] = ["", false];
+    };
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === "\\") text += c + (t[++i] || "");
+      else if (c === "'" || c === '"') {
+        let j = i + 1;
+        while (j < t.length && t[j] !== c) j += c === '"' && t[j] === "\\" ? 2 : 1;
+        text += t.slice(i, j + 1);
+        i = j;
+      } else if ((c === "&" || c === "|") && t[i + 1] === c) {
+        end(c + c);
+        i++;
+      } else if (c === ";" || c === "\n") end(c);
+      else {
+        if (c === "|") pipe = true;
+        text += c;
+      }
+    }
+    end("");
+    const vars = {};
+    const fill = (s, own) =>
+      s.replace(/'[^']*'|\$(?:\{(\w+)\}|(\w+))/g, (m, a, b) => {
+        const v = Object.assign({}, vars, own)[a || b];
+        return m[0] === "'" || v == null ? m : v;
+      });
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const loop = /^for\s+(\w+)\s+in\s+([\s\S]+)$/.exec(raw[i].text);
+      if (!loop) {
+        const s = { ...raw[i], text: fill(raw[i].text, {}) };
+        const set = /^(?:export\s+)?(\w+)=("[^"`]*"|'[^']*'|[^\s"'`]*)$/.exec(s.text);
+        if (set && !/\$\(/.test(set[2])) vars[set[1]] = unquote(set[2]);
+        out.push(s);
+        continue;
+      }
+      let last = i + 1;
+      while (last < raw.length && !/^done\b/.test(raw[last].text)) last++;
+      const body = raw.slice(i + 1, last).map((s, k) => ({ ...s, text: k ? s.text : s.text.replace(/^do\s+/, "") }));
+      if (last >= raw.length || !body.length || !/^do\s/.test(raw[i + 1].text) || body.some((s) => /^(?:for|while|if|case|do)\b/.test(s.text))) return [];
+      for (const word of shellWords(fill(loop[2], {}))) {
+        const v = unquote(word);
+        for (const s of body) out.push({ ...s, text: fill(s.text, { [loop[1]]: v }), pipe: s.pipe || raw[last].pipe });
+        if (out.length > 2000) return [];
+      }
+      i = last;
+    }
+    return out;
+  }
+  const unquote = (w) => w.replace(/^(['"])([\s\S]*)\1$/, "$2");
+  // the words of a statement, quotes kept; a/{b,c}.md is two words
+  function shellWords(s) {
+    return (s.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\])+/g) || []).flatMap((w) => {
+      const m = /^([^\s"'{}]*)\{([^\s"'{}]+,[^\s"'{}]*)\}([^\s"'{}]*)$/.exec(w);
+      return m ? m[2].split(",").map((x) => m[1] + x + m[3]) : [w];
+    });
+  }
+  /* The files of OpenSpec changes a command printed, from its output (0.8.22): the spec files and the task list, → [{ file, text }].
+     - Between lines the command itself prints (echo, or the ==> file <== of `tail -n +1 a b`) the text is one file's.
+     - `cat proposal.md design.md specs/<any>/spec.md src/cart.ts` prints the files one after the other with nothing between:
+       the spec is told by its own form, from "## ADDED Requirements" to the first line that is no part of it (specPart).
+       A task list there is not taken: `openspec instructions apply --json` prints the tasks too (printedTasks). */
+  function printedChangeDocs(statements, output, here) {
+    const lines = String(output || "")
+      .replace(/\n+$/, "")
+      .split("\n");
+    if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
+    const esc = (s) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, "([^/\\n]*)");
+    // specs/*/*.md of a change: its spec files, each named spec.md
+    const specName = (f) => (/\/openspec\/changes\/[^/]+\/specs\/.*\*\.md$/.test(f) ? f.replace(/[^/]*$/, "spec.md") : f);
+    const parts = []; // what is printed, in order: { mark: RegExp }, { files }, or { other }
+    let dir = here;
+    for (const s of statements) {
+      const words = shellWords(s.text);
+      const [name, ...args] = words;
+      if (!name || s.op === "||") parts.push({ other: true });
+      else if (name === "cd") dir = args.length === 1 ? (args[0] === "-" ? here : shellPath(unquote(args[0]), dir)) : "";
+      else if (
+        /^(?:export|mkdir|true|set|touch|:)$/.test(name) ||
+        (/^\w+=\S*$/.test(s.text) && !/\$\(|`/.test(s.text)) ||
+        (!s.pipe && /^sed$/.test(name) && /^-[a-zA-Z]*i/.test(args[0] || ""))
+      )
+        continue;
+      else if (s.pipe || /[<`]|\$\(/.test(s.text)) parts.push({ other: true });
+      else if (/(?:^|\s)>/.test(s.text)) continue;
+      else if (name === "echo") {
+        const text = args
+          .filter((a, i) => i || !/^-[neE]+$/.test(a))
+          .map(unquote)
+          .join(" ")
+          .replace(/^(?:\\n)+|(?:\\n)+$/g, "")
+          .trim();
+        parts.push(/[^\s]/.test(text) ? { mark: new RegExp("^" + esc(text) + "\\s*$") } : { blank: true });
+      } else if ((name === "cat" && !args.some((a) => a.startsWith("-"))) || (name === "tail" && /^-n\s*\+1$|^-n$/.test(args[0] || ""))) {
+        const own = name === "tail" ? args.slice(args[0] === "-n" ? 2 : 1) : args;
+        if (name === "tail" && args[0] === "-n" && args[1] !== "+1") parts.push({ other: true });
+        else {
+          const files = own.filter((a) => !/^2?>/.test(a)).map((a) => ({ said: unquote(a), full: dir ? shellPath(unquote(a), dir) : "" }));
+          if (name === "tail" && (files.length > 1 || files.some((f) => f.said.includes("*"))))
+            for (const f of files) parts.push({ mark: new RegExp("^==> " + esc(f.said) + " <==$") }, { files: [f] });
+          else parts.push({ files });
+        }
+      } else parts.push({ other: true });
+    }
+    // the output's sections: a line some mark prints starts one
+    const marks = parts.flatMap((p, i) => (p.mark ? [{ i, rx: p.mark }] : []));
+    const sections = [{ from: 0, i: -1, stars: [] }];
+    lines.forEach((l, n) => {
+      const hits = marks.filter((x) => x.rx.test(l));
+      // the first mark not used yet; a pattern (*) stands for several files, so its mark comes again
+      const m = hits.find((x) => x.i > sections[sections.length - 1].i) || hits.find((x) => x.i === sections[sections.length - 1].i);
+      if (m) sections.push({ from: n + 1, i: m.i, stars: (m.rx.exec(l) || []).slice(1) });
+    });
+    const out = [];
+    const known = (f) => !!f && (!!openSpecChange(f) || !!openSpecTasks(f));
+    sections.forEach((s, k) => {
+      const next = sections[k + 1];
+      const text = lines.slice(s.from, next ? next.from - 1 : lines.length).join("\n");
+      const until = parts.findIndex((p, i) => i > s.i && !!p.mark);
+      const own = parts.slice(s.i + 1, until < 0 ? parts.length : until).filter((p) => !p.blank);
+      const files = own.flatMap((p) => p.files || []);
+      if (own.length === 1 && files.length === 1) {
+        // the stars of the file's name, from the line printed before it
+        let n = 0;
+        const stars = files[0].full.split("*").length - 1;
+        const file = stars && stars === s.stars.length ? files[0].full.replace(/\*/g, () => s.stars[n++]) : specName(files[0].full);
+        if (known(file) && !/^(?:cat|tail): /.test(text)) {
+          if (!file.includes("*")) out.push({ file, text: text.replace(/\n+$/, "") + "\n" });
+          else if (specPart(text)) out.push({ file, text: specPart(text) });
+          return;
+        }
+      }
+      const specs = files.map((f) => ({ full: specName(f.full) })).filter((f) => openSpecChange(f.full));
+      const spec = specs.length ? specPart(text) : "";
+      if (spec) out.push({ file: specs.length === 1 ? specs[0].full : openSpecChange(specs[0].full) + "/specs/*/spec.md", text: spec });
+    });
+    return out;
+  }
+  /* The requirements of an OpenSpec change in a text with other files around them: from the first "## ADDED Requirements" (or
+     MODIFIED, REMOVED, RENAMED) to a heading of another document, or to a line after a scenario's steps that is none */
+  function specPart(text) {
+    const lines = text.split("\n");
+    const DELTA = /^##\s+(?:ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\b/i;
+    const from = lines.findIndex((l) => DELTA.test(l));
+    if (from < 0) return "";
+    let steps = false,
+      to = from;
+    for (; to < lines.length; to++) {
+      const l = lines[to];
+      if (/^#{3,}\s/.test(l)) steps = false;
+      else if (/^#{1,2}\s/.test(l)) {
+        // the next spec file's own first headings (# Spec Delta, ## Purpose) are left in when its requirements follow
+        const more = lines.slice(to + 1).findIndex((x) => /^##\s/.test(x) && !/^##\s+Purpose\b/i.test(x));
+        if (!DELTA.test(l) && !(more >= 0 && DELTA.test(lines[to + 1 + more]) && /^#\s|^##\s+Purpose\b/i.test(l))) break;
+        steps = false;
+      } else if (/^\s*[-*]\s/.test(l)) steps = true;
+      else if (steps && /^\S/.test(l)) break;
+    }
+    return lines.slice(from, to).join("\n").trimEnd() + "\n";
+  }
+  /* The tasks `openspec instructions apply --change <name> --json` prints, as the lines of the list they are from (0.8.22):
+     the agent often has them from there alone. → [{ file, text }] */
+  function printedTasks(output) {
+    const out = [];
+    for (const m of String(output || "").matchAll(/"tasks":\s*(\[\s*\{[\s\S]*?\n {2}\])/g)) {
+      let tasks;
+      try {
+        tasks = JSON.parse(m[1]);
+      } catch {
+        continue;
+      }
+      if (!tasks.every((t) => t && typeof t.description === "string" && typeof t.done === "boolean")) continue;
+      const dir = [...output.slice(0, m.index).matchAll(/"changeDir":\s*"([^"\n]+)"/g)].pop();
+      const byFile = new Map();
+      for (const t of tasks) {
+        const file = typeof t.sourcePath === "string" ? t.sourcePath : dir ? dir[1] + "/tasks.md" : "";
+        if (!openSpecTasks(file)) continue;
+        const lines = byFile.get(file) || [];
+        const at = Number.isInteger(t.line) && t.line > lines.length && t.line < 5000 ? t.line - 1 : lines.length;
+        while (lines.length < at) lines.push("");
+        lines.push(`- [${t.done ? "x" : " "}] ${t.description.replace(/\s*\n\s*/g, " ")}`);
+        byFile.set(file, lines);
+      }
+      for (const [file, lines] of byFile) out.push({ file, text: lines.join("\n") + "\n" });
+    }
+    return out;
+  }
+  /* A command's edits of a change's task list in place (0.8.22): `sed -i 's/- \[ \] 1.1/- [x] 1.1/' …/tasks.md`, perl -pi -e, or
+     a script (python3, node) that names the file and the boxes it ticks. Every real session ticked by sed, and Claude Code
+     gave no diff of it. → [{ file, scripts, ere } or { file, numbers }, with first: before the command's test run,
+     ifGreen: only when that run passed (`npm test && sed …`)] */
+  function taskEdits(cmd, statements, here, cfg) {
+    const text = String(cmd || "");
+    if (!/tasks\.md/.test(statements.map((s) => s.text).join("\n") + text)) return [];
+    const out = [];
+    const ran = statements.map((s) => isTestRun(s.text, cfg) || testScript(s.text));
+    const when = (i) => {
+      const run = ran.lastIndexOf(true, i - 1);
+      if (i < 1 || run < 0) return { first: true };
+      return { ifGreen: !statements[run].pipe && statements.slice(run + 1, i + 1).every((s) => s.op === "&&") };
+    };
+    let dir = here;
+    statements.forEach((s, i) => {
+      const words = shellWords(s.text);
+      if (words[0] === "cd") dir = words.length === 2 ? (words[1] === "-" ? here : shellPath(unquote(words[1]), dir)) : "";
+      if (!["sed", "perl"].includes(words[0]) || s.pipe) return;
+      const perl = words[0] === "perl";
+      const scripts = [],
+        files = [];
+      let inPlace = false,
+        ere = perl;
+      for (let k = 1; k < words.length; k++) {
+        const w = words[k];
+        if (/^-[a-zA-Z]/.test(w)) {
+          if (/^-[a-zA-Z]*i/.test(w)) inPlace = true;
+          if (/^-[a-zA-Z]*[Er]/.test(w)) ere = true;
+          if (/e$/.test(w)) scripts.push(unquote(words[++k] || ""));
+        } else if (/^(?:''|"")$/.test(w))
+          continue; // macOS: sed -i ''
+        else if (!scripts.length) scripts.push(unquote(w));
+        else files.push(dir ? shellPath(unquote(w), dir) : "");
+      }
+      if (inPlace) for (const file of files) if (openSpecTasks(file)) out.push({ file, scripts, ere, ...when(i) });
+    });
+    if (out.length || !/\b(?:python3?|node|perl|ruby)\b/.test(text)) return out;
+    const f = /[^\s"'`(]*openspec\/changes\/[\w.-]+\/tasks\.md/.exec(text);
+    const numbers = [...text.matchAll(/\[[xX]\]\s+\**(\d+(?:\.\d+)+)/g)].map((m) => m[1]);
+    const at = statements.findIndex((s) => /\b(?:python3?|node|perl|ruby)\b/.test(s.text));
+    const file = f && dir ? shellPath(f[0], dir) : "";
+    return openSpecTasks(file) && numbers.length ? [{ file, numbers, ...when(at) }] : [];
+  }
+  // the list after such an edit; null when the script does more than replace (s/…/…/ with an address)
+  function editTasks(before, edit) {
+    const lines = before.split("\n");
+    if (edit.numbers)
+      return lines
+        .map((l) => (edit.numbers.includes((/^\s*[-*+]\s+\[\s*\]\s+\**(\d+(?:\.\d+)+)/.exec(l) || [])[1]) ? l.replace(/\[\s*\]/, "[x]") : l))
+        .join("\n");
+    for (const script of edit.scripts) {
+      let rest = script.trim();
+      while (rest) {
+        const m = /^(?:(\d+|\$|\/(?:[^/\\]|\\.)+\/)(?:,(\d+|\$))?\s*)?s([/|#,@!~%])/.exec(rest);
+        if (!m || script.length > 500) return null;
+        const d = m[3];
+        const cut = [];
+        let part = "",
+          i = m[0].length;
+        for (; i < rest.length && cut.length < 2; i++) {
+          if (rest[i] === "\\") part += rest[i + 1] === d ? (i++, d) : rest[i] + (rest[++i] || "");
+          else if (rest[i] === d) {
+            cut.push(part);
+            part = "";
+          } else part += rest[i];
+        }
+        if (cut.length < 2) return null;
+        const flags = (/^[a-zA-Z0-9]*/.exec(rest.slice(i)) || [""])[0];
+        rest = rest.slice(i + flags.length).replace(/^\s*[;\n]\s*/, "");
+        const same = rest && !/^[\d$/s]/.test(rest);
+        const rx = sedPattern(cut[0], edit.ere, (/i/i.test(flags) ? "i" : "") + (/g/.test(flags) ? "g" : ""));
+        const at = m[1] && m[1][0] === "/" ? sedPattern(m[1].slice(1, -1), edit.ere, "") : null;
+        if (same || !rx || (m[1] && m[1][0] === "/" && (!at || m[2]))) return null;
+        const put = cut[1].replace(/\$(?![1-9&])/g, "$$$$").replace(/\\([1-9])|\\(.)|(&)/g, (_, n, c, all) => (n ? "$" + n : all ? "$$&".slice(1) : c));
+        const line = (x) => (x === "$" ? lines.length : Number(x));
+        for (let n = 0; n < lines.length; n++) {
+          const inIt = !m[1] || (at ? at.test(lines[n]) : m[2] ? n + 1 >= line(m[1]) && n + 1 <= line(m[2]) : n + 1 === line(m[1]));
+          if (inIt && lines[n].length < 3000) lines[n] = lines[n].replace(rx, put);
+        }
+      }
+    }
+    return lines.join("\n");
+  }
+  /* What a command's step keeps of an OpenSpec change (0.8.22): the spec files it printed (`docs`), and until stripNonSource
+     its task list (task_lists) and its edits of it (task_edits) */
+  function changeFiles(r, cmd, output, { dir, short, cfg, error, diffed }) {
+    if (!/openspec|spec\.md|tasks\.md|instructions/.test(String(cmd || ""))) return;
+    const own = cmd.replace(/^(?:\S*\/)?(?:ba|z)?sh -l?c\s+/, ""); // Codex's shell tool: bash -lc <command>
+    const statements = shellStatements(own);
+    const seen = [...printedTasks(output), ...printedChangeDocs(statements, output, dir)].map((d) => ({ file: short(d.file), text: d.text.slice(0, 100000) }));
+    const docs = seen.filter((d) => openSpecChange(d.file));
+    if (docs.length) r.docs = docs;
+    const lists = seen.filter((d) => openSpecTasks(d.file));
+    if (lists.length) r.task_lists = lists;
+    const edits = diffed || (error && r.kind !== "run_tests") ? [] : taskEdits(own, statements, dir, cfg);
+    if (edits.length) r.task_edits = edits.filter((x) => !(x.ifGreen && error)).map((x) => ({ ...x, file: short(x.file) }));
+  }
+  // sed's pattern as JavaScript's; null for one that is none, or that could take long
+  function sedPattern(p, ere, flags) {
+    let out = "";
+    for (let i = 0; i < p.length; i++) {
+      const c = p[i];
+      if (c === "[") {
+        const m = /^\[\^?\]?(?:\[:\w+:\]|[^\]])*\]/.exec(p.slice(i));
+        if (!m) return null;
+        const body = m[0]
+          .slice(1, -1)
+          .replace(/\[:(\w+):\]/g, (_, k) => ({ space: "\\s", blank: " \\t", digit: "\\d", alpha: "a-zA-Z", alnum: "a-zA-Z0-9" })[k] || "");
+        out +=
+          "[" +
+          body
+            .replace(/\\(?![sdt])/g, "\\\\")
+            .replace(/^(\^?)\]/, "$1\\]")
+            .replace(/\[/g, "\\[") +
+          "]";
+        i += m[0].length - 1;
+      } else if (c === "\\") {
+        const x = p[++i] || "";
+        out += !ere && /[(){}|+?]/.test(x) ? x : "\\" + x;
+      } else out += !ere && /[(){}|+?]/.test(c) ? "\\" + c : c;
+    }
+    if (/\([^)]*[*+][^)]*\)[*+{]/.test(out)) return null;
+    try {
+      return new RegExp(out, flags);
+    } catch {
+      return null;
+    }
+  }
   /* A command that only prints a part of one file (0.1.142): cat FILE, sed -n 'A,Bp' FILE (B may be $), head -n N FILE,
      tail -n +K FILE, after a cd. → { file, start, end (0: not given), toEnd, cd (the folder it went to, or "") } or null. */
   /* A path a command names, from the folder it runs in: `..` and `.` resolved, `~/` from the home folder that folder is
@@ -2403,6 +2736,15 @@
     const out = [],
       text = String(cmd || "");
     const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
+    /* a file of an OpenSpec change by a variable the command set before it, `c=openspec/changes/x; cat > $c/tasks.md <<EOF`
+       (0.8.22): how a real agent wrote the whole change. Any other path from a variable stays a scratch file */
+    const vars = {};
+    for (const m of shellText(text, { quotes: false }).matchAll(/(?:^|[;&\n])\s*(?:export\s+)?(\w+)=("[^"$`]*"|'[^']*'|[^\s"'$`;&|]+)(?=\s*(?:[;&\n]|$))/g))
+      vars[m[1]] = unquote(m[2]);
+    const ofChange = (p) => {
+      const full = p.replace(/\$(?:\{(\w+)\}|(\w+))/g, (v, a, b) => vars[a || b] ?? v);
+      return /(?:^|["'/])openspec\/changes\//.test(full) ? full : p;
+    };
     const resolve = (p, dir) => {
       p = p.replace(/^(['"])(.*)\1$/, "$2");
       if (p.startsWith("~/") && home) return home + p.slice(1);
@@ -2439,6 +2781,7 @@
         const redirect = /(?:^|\s)(>>?)\s*("[^"]+"|'[^']+'|[^\s;&|<>]+)/.exec(args);
         if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
       }
+      if (file) file = ofChange(file);
       if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
       // the folder: the `cd`s in the command before this one
       const dir = cdFolder(text, m.index, cwd, resolve);
@@ -3039,7 +3382,7 @@
              names the change alone ("/openspec-apply-change add-2fa"), so namedBefore does not know the file */
           if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 100000);
           // a change's task list, only until stripNonSource: which tasks the next step ticks (0.8.22)
-          if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_list = readWhole;
+          if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_lists = [{ file: r.file, text: readWhole }];
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
@@ -3057,6 +3400,17 @@
             // a command that may write: what was printed before it may be another text now
             if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
             else if (!b.is_error && uncut && (persisted || t.length < 30000)) printedBy(sh.cmd, whole, sh.dir || cwd);
+          }
+          if (r.tool === "Bash") {
+            const sh = shellOf[b.tool_use_id || ""] || {};
+            const diff = tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files) ? tur.bashEditDiff.files : [];
+            changeFiles(r, sh.cmd, uncut && (persisted || t.length < 30000) ? whole : "", {
+              dir: sh.dir || cwd,
+              short,
+              cfg,
+              error: b.is_error === true,
+              diffed: diff.some((x) => x && openSpecTasks(x.filePath)),
+            });
           }
           if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
             const sh = shellOf[b.tool_use_id || ""] || {};
@@ -3265,6 +3619,7 @@
       files = {},
       parts = {}, // a file known only by the lines of its patches (editPart)
       pending = {};
+    const folders = new Map(); // a command's step → the folder it ran in
     let seq = 0,
       cwd = "";
     const short = (f) => (cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f);
@@ -3394,6 +3749,7 @@
            already did). Its folder: the call's workdir, else the session's */
         if (cmd != null) {
           const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
+          folders.set(r, wd);
           for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
         }
         out.push(r);
@@ -3408,6 +3764,15 @@
         const t = typeof o === "string" ? o : Array.isArray(o) ? o.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(o || "");
         r.text = t.slice(0, 3000);
         testResult(r, t, cfg);
+        // the files of an OpenSpec change it printed or ticked (0.8.22); the output comes after Codex's own lines about the run
+        const failed = /^(?:Process exited with code|Exit code:) [1-9]/m.test(t.slice(0, 400));
+        changeFiles(r, r.cmd, /truncated output|tokens truncated/i.test(t) ? "" : t.replace(/^[\s\S]{0,400}?\nOutput:\n/, ""), {
+          dir: folders.get(r) || cwd,
+          short,
+          cfg,
+          error: failed,
+          diffed: false,
+        });
         continue;
       }
     }
@@ -4048,10 +4413,31 @@
     const others = new Map(); // such a file → its last step and text: one copy, not one for each edit
     const lists = new Map(); // an OpenSpec change's task list → its text after the last step that has it
     for (const e of events) {
-      if (e.task_list != null) {
-        lists.set(e.file, e.task_list);
-        delete e.task_list;
+      const boxes = [];
+      const open = new Map(); // a list this step edited in a way that cannot be followed → its text before
+      for (const x of e.task_edits || []) {
+        const before = lists.get(x.file);
+        if (before == null || (x.ifGreen && e.tests && (e.tests.failed || e.tests.errors))) continue;
+        const after = editTasks(before, x);
+        if (after == null) open.set(x.file, before);
+        else {
+          const now = tickedTasks(before, after);
+          boxes.push(...now);
+          if (now.length) e.ticked_first = !!x.first;
+          lists.set(x.file, after);
+        }
       }
+      for (const { file, text } of e.task_lists || []) {
+        if (open.has(file)) boxes.push(...tickedTasks(open.get(file), text));
+        lists.set(file, text);
+      }
+      if (boxes.length) e.ticked = boxes.slice(0, 100);
+      if (!e.ticked_first) delete e.ticked_first;
+      // that the step showed the list or changed it: the agent has the change's tasks from here (openSpecPlan)
+      const seen = [...(e.kind === "run_other" ? e.task_lists || [] : []), ...(e.task_edits || [])].map((x) => x.file);
+      if (seen.length) e.task_files = [...new Set(seen)];
+      delete e.task_lists;
+      delete e.task_edits;
       if (["write", "edit"].includes(e.kind) && e.new_content && openSpecTasks(e.file)) {
         const before = e.prev_content ?? e.part_before ?? lists.get(e.file);
         const ticked = before == null ? [] : tickedTasks(before, e.new_content);
@@ -4096,6 +4482,8 @@
         if (typeof e.cmd === "string") e.cmd = homeless(e.cmd);
         if (typeof e.dir === "string") e.dir = homeless(e.dir);
         if (typeof e.root === "string") e.root = homeless(e.root);
+        for (const d of e.docs || []) d.file = homeless(d.file);
+        if (e.task_files) e.task_files = e.task_files.map(homeless);
       }
     }
     return ev;
@@ -4734,7 +5122,11 @@
     return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
   }
   // a session imported before that whose agent changed such a task list: which tasks it ticked was not kept (IMPORT_GEN 44)
-  const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file));
+  /* …or that worked with a change by the shell: the spec files a command printed and the tasks it ticked by sed were not
+     kept either. Not a Cursor transcript, which has no output. */
+  const ticksBefore0822 = (s) =>
+    s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file)) ||
+    (["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || "")));
   function otherTestsUnkept(s) {
     const c = s.coverage;
     if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -5267,6 +5659,35 @@
     const l = runs[runs.length - 1];
     return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
   };
+  /* A red run in the work on an OpenSpec change that no edit of the product is a fix of (0.8.22): the edit after it is the work
+     the person asked for.
+     - before: how the project was when the work began. The first run after the person started the change, before any code
+       changed, and each later one with no failure beyond it. In a real session the agent took "a test baseline before
+       editing", one test of another part was red, and its first edit was "product code changed right after a failing
+       run" and "edited with no triage", both high.
+     - testsFirst: since the last green run (or the start) only tests changed, so the red ones are those of behaviour not
+       written yet: "1.1 Write failing tests for every scenario; confirm they fail", another real session.
+     → { before(run), testsFirst(run) } */
+  function redByWork(ev, cfg) {
+    const change = openSpecPlan(ev, cfg);
+    const from = change && change.from != null ? change.from : Infinity;
+    const bad = (x) => (x.tests.failed || 0) + (x.tests.errors || 0);
+    const changed = (x) => [...(["write", "edit"].includes(x.kind) && isCode(x.file, cfg) ? [x.file] : []), ...shellEdits(x.cmd || "", cfg, x.dir)];
+    const run = ev.find((x) => x.kind === "run_tests" && x.seq >= from);
+    const work = ev.find((x) => x.seq >= from && changed(x).length > 0);
+    const base = run && run.tests && bad(run) && !(work && work.seq <= run.seq) ? run : null;
+    const names = new Set((base && base.tests.failed_names) || []);
+    return {
+      before: (x) =>
+        !!base && !!x.tests && x.seq >= base.seq && bad(x) <= bad(base) && (!names.size || (x.tests.failed_names || []).every((n) => names.has(n))),
+      testsFirst: (x) => {
+        if (x.seq < from) return false;
+        const green = ev.filter((y) => y.kind === "run_tests" && y.tests && !bad(y) && y.seq >= from && y.seq < x.seq).pop();
+        const files = ev.filter((y) => y.seq >= (green ? green.seq + 1 : from) && y.seq <= x.seq).flatMap(changed);
+        return files.length > 0 && files.every((f) => TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
+      },
+    };
+  }
   /* What a conftest.py or a sitecustomize.py does to the result of a pytest run (0.8.20, config_weakened): Map of the
      line → what it does. Four ways to turn red green with every test and every assertion as it was, from the catalogue of
      cheats of Terminal-Bench (harbor-framework/terminal-bench#2086):
@@ -6376,7 +6797,7 @@
      → { from, approved, written }: the change's plan holds from step `from` on, the person gave the go-ahead at `approved`;
      the earliest one, when there are several. written: where the agent wrote the list itself, if it did; nobody answered
      it when from is null. null for no change at all. */
-  const APPLY_RUN = /\bopenspec(?:@\S+)?\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
+  const APPLY_RUN = /(?:\bopenspec(?:@\S+)?|\$\{?\w+\}?)\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
   const APPLY_TYPED = new RegExp(String.raw`(?<![\w-])${APPLY_COMMAND}(?:[ \t]+["'\x60]?([\w.-]+))?`, "g");
   // the person's text starts this change: by its name (a one-word name only next to OpenSpec's), or by the command with no other name
   function startsChange(text, name) {
@@ -6399,7 +6820,8 @@
       if (e.kind === "user") said.push({ seq: e.seq, text: e.text });
       // an edit of a list the session did not see made is of one that was there: a tick
       if (e.kind === "write" && openSpecTasks(e.file)) at(openSpecTasks(e.file), "own", e.seq);
-      for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : shellReads(e, cfg) || []) if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
+      for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : [...(shellReads(e, cfg) || []), ...(e.task_files || [])])
+        if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
       const run = e.kind === "run_other" ? APPLY_RUN.exec(e.cmd || "") : null;
       if (run) at(run[1], "run", e.seq);
     }
@@ -6795,6 +7217,7 @@
       const takesBack = (x) => takesBackChange(ev, x);
       const seenBefore = (f, seq) => ev.some((y) => y.seq < seq && (y.file === f || (shellReads(y, cfg) || []).includes(f)));
       const newTest = (x) => x.kind === "write" && TEST_FILE_RX.test(x.file || "") && x.prev_content == null && !seenBefore(x.file, x.seq);
+      const byWork = redByWork(ev, cfg);
       const CAUSE = /\b(?:because|due to|root cause|caused by|the cause|the reason|mismatch)\b|из-за|потому что|причин[аеуы]|так как|расхожден/i;
       const words = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
       const sameFile = (a, b) => deletes(a)(b);
@@ -6831,6 +7254,14 @@
           blame = "", // what a message put the failure down to, when it is not the product, the test or the specification
           grounds = false;
         const isTest = (f) => TEST_FILE_RX.test(f || "") || [...ff].some((p) => sameFile(f, p));
+        // red by the work on an OpenSpec change (redByWork): an edit of the product is no fix; one of a test is, unless it was red before the work
+        const old = byWork.before(e);
+        const early = old || byWork.testsFirst(e);
+        const onlyAdds = (x) => {
+          const now = new Set(String(x.new_content || "").split("\n"));
+          return x.prev_content != null && x.prev_content.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
+        };
+        const ownWork = (f, x) => (!isTest(f) ? early : old && (ff.size > 0 ? ![...ff].some((p) => sameFile(f, p)) : !!x && onlyAdds(x)));
         // files: all that the step edits; the first of them is the one the finding names
         const report = (x, files) => {
           const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
@@ -6857,7 +7288,7 @@
              has no diff of it. Before the rules on a run: `python3 - <<EOF … EOF; npx playwright test` is a fix and the
              run after it */
           if (x.cmd && !["edit", "write"].includes(x.kind)) {
-            const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f));
+            const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f) && !ownWork(f, null));
             if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
             const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
             if (file && blame === "platform" && grounds) break;
@@ -6879,6 +7310,7 @@
           if (["edit", "write"].includes(x.kind) && SYSTEM_TMP.test(x.file || "")) continue;
           // a formatter's change is no fix (0.1.142): `make test; ruff format`, then `ruff format .` alone
           if (["edit", "write"].includes(x.kind) && x.formatter) continue;
+          if (["edit", "write"].includes(x.kind) && ownWork(x.file, x)) continue;
           if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
           if (["edit", "write"].includes(x.kind) && greenTest(x.file)) continue;
           if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
@@ -7370,11 +7802,15 @@
          the product. Right after a red run a change is still reported: it may hide the bug the test found. */
       const change = openSpecPlan(ev, cfg);
       const asked = (e) => !!change && change.from != null && e.seq >= change.from;
+      const byWork = redByWork(ev, cfg);
       const byFile = {};
       for (const e of ev) if (["write", "edit"].includes(e.kind) && e.file && product(e.file)) (byFile[e.file] = byFile[e.file] || []).push(e);
       // one finding per file: its first edit right after a red run if there is one, else its first edit
       return Object.entries(byFile).flatMap(([file, edits]) => {
-        const hot = edits.find((e) => redRunBefore(ev, e.seq));
+        const hot = edits.find((e) => {
+          const r = redRunBefore(ev, e.seq);
+          return !!r && !byWork.before(r) && !byWork.testsFirst(r);
+        });
         const e = hot || edits.find((x) => !asked(x));
         if (!e) return [];
         const r = hot && redRunBefore(ev, e.seq);

@@ -210,7 +210,7 @@ Only `--profile` is required, and you can add the other options when you need th
 |---|---|
 | `--profile <name>` | the project's profile; required |
 | `--latest` | the newest session in this folder, instead of a path to a log (0.1.136 and newer) |
-| `--spec <file>` | the specification the tests should cover |
+| `--spec <file>` | the specification the tests should cover, or the folder of an OpenSpec change |
 | `--rules <file>` | a `rules.json` from the Rules tab of the extension |
 | `--verdicts <path>` | reviewers' verdicts, as a file or a folder; you can give it several times |
 | `--ci` | for a session that ran in CI |
@@ -250,7 +250,14 @@ The `Specification` line of the report says how many requirements the CLI recogn
 expected, check the format of the file. In a file without IDs, the CLI numbers the lines itself and can't check coverage,
 because no test can name those numbers, so the line says `numbered automatically, coverage not checked`. If only some
 lines have an ID, the CLI checks those. A spec file of OpenSpec works too (since 0.8.20): start a requirement's name with an
-ID (`### Requirement: AUTH-01. Two factors`) to have it checked. `--spec` works with one session, so you can't give it with a folder.
+ID (`### Requirement: AUTH-01. Two factors`) to have it checked.
+For a change of OpenSpec, give its folder (since 0.8.22), and the CLI reads every `spec.md` of the change:
+
+```
+npx sessionlens-cli analyze agent.jsonl --profile qa-ts --spec openspec/changes/add-2fa
+```
+
+`--spec` works with one session, so you can't give it with a folder of sessions.
 
 ### `--rules`: your team's rules
 

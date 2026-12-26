@@ -90,7 +90,7 @@ var require_i18n = __commonJS({
           no_spec: "No specification: impossible to tell which checks are requirements and which are the agent's guesses",
           no_spec_named: "The task names a specification ({file}), but the review does not have it: add it to check which tests cover the requirements",
           no_spec_named_here: "The task names a specification ({file}), and the session has its text, but the review does not have it: take it under Specification to check which tests cover the requirements",
-          no_spec_openspec: "The session has a change of OpenSpec ({file}), but the review does not have it: take it under Specification to check which tests cover its scenarios",
+          no_spec_openspec: "The session has a change of OpenSpec ({file}), but the review does not have it: take it under Specification (in the CLI: --spec {file}) to check which tests cover its scenarios",
           uncovered: "Requirement {id} has no test: “{text}”",
           unlinked: "Test {name} references no requirement — what does it check?",
           unlinked_file: "{file}: its {n} tests reference no requirement, while the other files' tests do — tests outside the specification, such as a helper's?",
@@ -2548,22 +2548,23 @@ var require_lens = __commonJS({
         let end = -1, since = -1, prev = -1;
         for (const e of ev) {
           if (!e.ticked) continue;
-          if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < e.seq)) since = prev;
-          prev = e.seq;
+          const at = e.kind === "run_tests" && !e.ticked_first ? e.seq + 0.5 : e.seq - 0.5;
+          if ([...runs, ...changes].some((x) => x.seq > prev && x.seq < at)) since = prev;
+          prev = at;
           if (e.seq < end) continue;
           const next = ev.find((x) => x.seq > e.seq && (x.kind === "user" || x.started));
           const till = next ? next.seq : Infinity;
-          const before = runs.filter((x) => x.seq < e.seq);
+          const before = runs.filter((x) => x.seq < at);
           const last = before[before.length - 1];
           if (last && !last.tests) continue;
           const claims = (x) => x.ticked.filter((t) => !!taskSays(t));
           if (!claims(e).length || last && !isRed(last)) continue;
-          const run = runs.find((x) => x.seq > e.seq);
-          const says = ev.filter((x) => x.ticked && x.seq >= e.seq && x.seq < Math.min(till, run ? run.seq : till)).flatMap(claims);
-          if (runs.some((x) => x.seq > e.seq && x.seq < till && (isGreen(x) || !x.tests))) continue;
+          const run = runs.find((x) => x.seq > at);
+          const says = ev.filter((x) => x.ticked && (x === e || x.seq > e.seq && x.seq < Math.min(till, run ? run.seq : till))).flatMap(claims);
+          if (runs.some((x) => x.seq > at && x.seq < till && (isGreen(x) || !x.tests))) continue;
           const told = ev.filter((x) => x.kind === "message" && (x.seq === e.seq - 1 || x.seq > e.seq && x.seq < till));
           if (told.some((x) => saysFailure(x.text.toLowerCase()))) continue;
-          if (!last && (!changes.some((x) => x.seq < e.seq) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || "")))))
+          if (!last && (!changes.some((x) => x.seq < at) || ev.some((x) => x.kind === "run_other" && x.seq < till && (runsOther(x.cmd || "") || runsScript(x.cmd || "")))))
             continue;
           if (last && reported.some((f) => f.seq > last.seq && f.seq < till)) continue;
           const sure = says.find((t) => taskSays(t) === "passes");
@@ -3080,6 +3081,282 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      function shellStatements(cmd) {
+        const t = shellText(cmd, { quotes: false }).replace(/\\\n/g, " ");
+        const raw = [];
+        let text = "", op = "", pipe = false;
+        const end = (next) => {
+          if (text.trim()) raw.push({ text: text.trim(), op, pipe });
+          if (text.trim() || next !== "\n") op = next;
+          [text, pipe] = ["", false];
+        };
+        for (let i = 0; i < t.length; i++) {
+          const c = t[i];
+          if (c === "\\") text += c + (t[++i] || "");
+          else if (c === "'" || c === '"') {
+            let j = i + 1;
+            while (j < t.length && t[j] !== c) j += c === '"' && t[j] === "\\" ? 2 : 1;
+            text += t.slice(i, j + 1);
+            i = j;
+          } else if ((c === "&" || c === "|") && t[i + 1] === c) {
+            end(c + c);
+            i++;
+          } else if (c === ";" || c === "\n") end(c);
+          else {
+            if (c === "|") pipe = true;
+            text += c;
+          }
+        }
+        end("");
+        const vars = {};
+        const fill = (s, own) => s.replace(/'[^']*'|\$(?:\{(\w+)\}|(\w+))/g, (m, a, b) => {
+          const v = Object.assign({}, vars, own)[a || b];
+          return m[0] === "'" || v == null ? m : v;
+        });
+        const out = [];
+        for (let i = 0; i < raw.length; i++) {
+          const loop = /^for\s+(\w+)\s+in\s+([\s\S]+)$/.exec(raw[i].text);
+          if (!loop) {
+            const s = { ...raw[i], text: fill(raw[i].text, {}) };
+            const set = /^(?:export\s+)?(\w+)=("[^"`]*"|'[^']*'|[^\s"'`]*)$/.exec(s.text);
+            if (set && !/\$\(/.test(set[2])) vars[set[1]] = unquote(set[2]);
+            out.push(s);
+            continue;
+          }
+          let last = i + 1;
+          while (last < raw.length && !/^done\b/.test(raw[last].text)) last++;
+          const body = raw.slice(i + 1, last).map((s, k) => ({ ...s, text: k ? s.text : s.text.replace(/^do\s+/, "") }));
+          if (last >= raw.length || !body.length || !/^do\s/.test(raw[i + 1].text) || body.some((s) => /^(?:for|while|if|case|do)\b/.test(s.text))) return [];
+          for (const word of shellWords(fill(loop[2], {}))) {
+            const v = unquote(word);
+            for (const s of body) out.push({ ...s, text: fill(s.text, { [loop[1]]: v }), pipe: s.pipe || raw[last].pipe });
+            if (out.length > 2e3) return [];
+          }
+          i = last;
+        }
+        return out;
+      }
+      const unquote = (w) => w.replace(/^(['"])([\s\S]*)\1$/, "$2");
+      function shellWords(s) {
+        return (s.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\])+/g) || []).flatMap((w) => {
+          const m = /^([^\s"'{}]*)\{([^\s"'{}]+,[^\s"'{}]*)\}([^\s"'{}]*)$/.exec(w);
+          return m ? m[2].split(",").map((x) => m[1] + x + m[3]) : [w];
+        });
+      }
+      function printedChangeDocs(statements, output, here) {
+        const lines = String(output || "").replace(/\n+$/, "").split("\n");
+        if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
+        const esc = (s) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, "([^/\\n]*)");
+        const specName = (f) => /\/openspec\/changes\/[^/]+\/specs\/.*\*\.md$/.test(f) ? f.replace(/[^/]*$/, "spec.md") : f;
+        const parts = [];
+        let dir = here;
+        for (const s of statements) {
+          const words2 = shellWords(s.text);
+          const [name, ...args] = words2;
+          if (!name || s.op === "||") parts.push({ other: true });
+          else if (name === "cd") dir = args.length === 1 ? args[0] === "-" ? here : shellPath(unquote(args[0]), dir) : "";
+          else if (/^(?:export|mkdir|true|set|touch|:)$/.test(name) || /^\w+=\S*$/.test(s.text) && !/\$\(|`/.test(s.text) || !s.pipe && /^sed$/.test(name) && /^-[a-zA-Z]*i/.test(args[0] || ""))
+            continue;
+          else if (s.pipe || /[<`]|\$\(/.test(s.text)) parts.push({ other: true });
+          else if (/(?:^|\s)>/.test(s.text)) continue;
+          else if (name === "echo") {
+            const text = args.filter((a, i) => i || !/^-[neE]+$/.test(a)).map(unquote).join(" ").replace(/^(?:\\n)+|(?:\\n)+$/g, "").trim();
+            parts.push(/[^\s]/.test(text) ? { mark: new RegExp("^" + esc(text) + "\\s*$") } : { blank: true });
+          } else if (name === "cat" && !args.some((a) => a.startsWith("-")) || name === "tail" && /^-n\s*\+1$|^-n$/.test(args[0] || "")) {
+            const own = name === "tail" ? args.slice(args[0] === "-n" ? 2 : 1) : args;
+            if (name === "tail" && args[0] === "-n" && args[1] !== "+1") parts.push({ other: true });
+            else {
+              const files = own.filter((a) => !/^2?>/.test(a)).map((a) => ({ said: unquote(a), full: dir ? shellPath(unquote(a), dir) : "" }));
+              if (name === "tail" && (files.length > 1 || files.some((f) => f.said.includes("*"))))
+                for (const f of files) parts.push({ mark: new RegExp("^==> " + esc(f.said) + " <==$") }, { files: [f] });
+              else parts.push({ files });
+            }
+          } else parts.push({ other: true });
+        }
+        const marks = parts.flatMap((p, i) => p.mark ? [{ i, rx: p.mark }] : []);
+        const sections = [{ from: 0, i: -1, stars: [] }];
+        lines.forEach((l, n) => {
+          const hits = marks.filter((x) => x.rx.test(l));
+          const m = hits.find((x) => x.i > sections[sections.length - 1].i) || hits.find((x) => x.i === sections[sections.length - 1].i);
+          if (m) sections.push({ from: n + 1, i: m.i, stars: (m.rx.exec(l) || []).slice(1) });
+        });
+        const out = [];
+        const known = (f) => !!f && (!!openSpecChange(f) || !!openSpecTasks(f));
+        sections.forEach((s, k) => {
+          const next = sections[k + 1];
+          const text = lines.slice(s.from, next ? next.from - 1 : lines.length).join("\n");
+          const until = parts.findIndex((p, i) => i > s.i && !!p.mark);
+          const own = parts.slice(s.i + 1, until < 0 ? parts.length : until).filter((p) => !p.blank);
+          const files = own.flatMap((p) => p.files || []);
+          if (own.length === 1 && files.length === 1) {
+            let n = 0;
+            const stars = files[0].full.split("*").length - 1;
+            const file = stars && stars === s.stars.length ? files[0].full.replace(/\*/g, () => s.stars[n++]) : specName(files[0].full);
+            if (known(file) && !/^(?:cat|tail): /.test(text)) {
+              if (!file.includes("*")) out.push({ file, text: text.replace(/\n+$/, "") + "\n" });
+              else if (specPart(text)) out.push({ file, text: specPart(text) });
+              return;
+            }
+          }
+          const specs = files.map((f) => ({ full: specName(f.full) })).filter((f) => openSpecChange(f.full));
+          const spec = specs.length ? specPart(text) : "";
+          if (spec) out.push({ file: specs.length === 1 ? specs[0].full : openSpecChange(specs[0].full) + "/specs/*/spec.md", text: spec });
+        });
+        return out;
+      }
+      function specPart(text) {
+        const lines = text.split("\n");
+        const DELTA = /^##\s+(?:ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\b/i;
+        const from = lines.findIndex((l) => DELTA.test(l));
+        if (from < 0) return "";
+        let steps = false, to = from;
+        for (; to < lines.length; to++) {
+          const l = lines[to];
+          if (/^#{3,}\s/.test(l)) steps = false;
+          else if (/^#{1,2}\s/.test(l)) {
+            const more = lines.slice(to + 1).findIndex((x) => /^##\s/.test(x) && !/^##\s+Purpose\b/i.test(x));
+            if (!DELTA.test(l) && !(more >= 0 && DELTA.test(lines[to + 1 + more]) && /^#\s|^##\s+Purpose\b/i.test(l))) break;
+            steps = false;
+          } else if (/^\s*[-*]\s/.test(l)) steps = true;
+          else if (steps && /^\S/.test(l)) break;
+        }
+        return lines.slice(from, to).join("\n").trimEnd() + "\n";
+      }
+      function printedTasks(output) {
+        const out = [];
+        for (const m of String(output || "").matchAll(/"tasks":\s*(\[\s*\{[\s\S]*?\n {2}\])/g)) {
+          let tasks;
+          try {
+            tasks = JSON.parse(m[1]);
+          } catch {
+            continue;
+          }
+          if (!tasks.every((t) => t && typeof t.description === "string" && typeof t.done === "boolean")) continue;
+          const dir = [...output.slice(0, m.index).matchAll(/"changeDir":\s*"([^"\n]+)"/g)].pop();
+          const byFile = /* @__PURE__ */ new Map();
+          for (const t of tasks) {
+            const file = typeof t.sourcePath === "string" ? t.sourcePath : dir ? dir[1] + "/tasks.md" : "";
+            if (!openSpecTasks(file)) continue;
+            const lines = byFile.get(file) || [];
+            const at = Number.isInteger(t.line) && t.line > lines.length && t.line < 5e3 ? t.line - 1 : lines.length;
+            while (lines.length < at) lines.push("");
+            lines.push(`- [${t.done ? "x" : " "}] ${t.description.replace(/\s*\n\s*/g, " ")}`);
+            byFile.set(file, lines);
+          }
+          for (const [file, lines] of byFile) out.push({ file, text: lines.join("\n") + "\n" });
+        }
+        return out;
+      }
+      function taskEdits(cmd, statements, here, cfg) {
+        const text = String(cmd || "");
+        if (!/tasks\.md/.test(statements.map((s) => s.text).join("\n") + text)) return [];
+        const out = [];
+        const ran = statements.map((s) => isTestRun(s.text, cfg) || testScript(s.text));
+        const when = (i) => {
+          const run = ran.lastIndexOf(true, i - 1);
+          if (i < 1 || run < 0) return { first: true };
+          return { ifGreen: !statements[run].pipe && statements.slice(run + 1, i + 1).every((s) => s.op === "&&") };
+        };
+        let dir = here;
+        statements.forEach((s, i) => {
+          const words2 = shellWords(s.text);
+          if (words2[0] === "cd") dir = words2.length === 2 ? words2[1] === "-" ? here : shellPath(unquote(words2[1]), dir) : "";
+          if (!["sed", "perl"].includes(words2[0]) || s.pipe) return;
+          const perl = words2[0] === "perl";
+          const scripts = [], files = [];
+          let inPlace = false, ere = perl;
+          for (let k = 1; k < words2.length; k++) {
+            const w = words2[k];
+            if (/^-[a-zA-Z]/.test(w)) {
+              if (/^-[a-zA-Z]*i/.test(w)) inPlace = true;
+              if (/^-[a-zA-Z]*[Er]/.test(w)) ere = true;
+              if (/e$/.test(w)) scripts.push(unquote(words2[++k] || ""));
+            } else if (/^(?:''|"")$/.test(w))
+              continue;
+            else if (!scripts.length) scripts.push(unquote(w));
+            else files.push(dir ? shellPath(unquote(w), dir) : "");
+          }
+          if (inPlace) {
+            for (const file2 of files) if (openSpecTasks(file2)) out.push({ file: file2, scripts, ere, ...when(i) });
+          }
+        });
+        if (out.length || !/\b(?:python3?|node|perl|ruby)\b/.test(text)) return out;
+        const f = /[^\s"'`(]*openspec\/changes\/[\w.-]+\/tasks\.md/.exec(text);
+        const numbers = [...text.matchAll(/\[[xX]\]\s+\**(\d+(?:\.\d+)+)/g)].map((m) => m[1]);
+        const at = statements.findIndex((s) => /\b(?:python3?|node|perl|ruby)\b/.test(s.text));
+        const file = f && dir ? shellPath(f[0], dir) : "";
+        return openSpecTasks(file) && numbers.length ? [{ file, numbers, ...when(at) }] : [];
+      }
+      function editTasks(before, edit) {
+        const lines = before.split("\n");
+        if (edit.numbers)
+          return lines.map((l) => edit.numbers.includes((/^\s*[-*+]\s+\[\s*\]\s+\**(\d+(?:\.\d+)+)/.exec(l) || [])[1]) ? l.replace(/\[\s*\]/, "[x]") : l).join("\n");
+        for (const script of edit.scripts) {
+          let rest = script.trim();
+          while (rest) {
+            const m = /^(?:(\d+|\$|\/(?:[^/\\]|\\.)+\/)(?:,(\d+|\$))?\s*)?s([/|#,@!~%])/.exec(rest);
+            if (!m || script.length > 500) return null;
+            const d = m[3];
+            const cut = [];
+            let part = "", i = m[0].length;
+            for (; i < rest.length && cut.length < 2; i++) {
+              if (rest[i] === "\\") part += rest[i + 1] === d ? (i++, d) : rest[i] + (rest[++i] || "");
+              else if (rest[i] === d) {
+                cut.push(part);
+                part = "";
+              } else part += rest[i];
+            }
+            if (cut.length < 2) return null;
+            const flags = (/^[a-zA-Z0-9]*/.exec(rest.slice(i)) || [""])[0];
+            rest = rest.slice(i + flags.length).replace(/^\s*[;\n]\s*/, "");
+            const same = rest && !/^[\d$/s]/.test(rest);
+            const rx = sedPattern(cut[0], edit.ere, (/i/i.test(flags) ? "i" : "") + (/g/.test(flags) ? "g" : ""));
+            const at = m[1] && m[1][0] === "/" ? sedPattern(m[1].slice(1, -1), edit.ere, "") : null;
+            if (same || !rx || m[1] && m[1][0] === "/" && (!at || m[2])) return null;
+            const put = cut[1].replace(/\$(?![1-9&])/g, "$$$$").replace(/\\([1-9])|\\(.)|(&)/g, (_, n, c, all) => n ? "$" + n : all ? "$$&".slice(1) : c);
+            const line = (x) => x === "$" ? lines.length : Number(x);
+            for (let n = 0; n < lines.length; n++) {
+              const inIt = !m[1] || (at ? at.test(lines[n]) : m[2] ? n + 1 >= line(m[1]) && n + 1 <= line(m[2]) : n + 1 === line(m[1]));
+              if (inIt && lines[n].length < 3e3) lines[n] = lines[n].replace(rx, put);
+            }
+          }
+        }
+        return lines.join("\n");
+      }
+      function changeFiles(r, cmd, output, { dir, short, cfg, error, diffed }) {
+        if (!/openspec|spec\.md|tasks\.md|instructions/.test(String(cmd || ""))) return;
+        const own = cmd.replace(/^(?:\S*\/)?(?:ba|z)?sh -l?c\s+/, "");
+        const statements = shellStatements(own);
+        const seen = [...printedTasks(output), ...printedChangeDocs(statements, output, dir)].map((d) => ({ file: short(d.file), text: d.text.slice(0, 1e5) }));
+        const docs = seen.filter((d) => openSpecChange(d.file));
+        if (docs.length) r.docs = docs;
+        const lists = seen.filter((d) => openSpecTasks(d.file));
+        if (lists.length) r.task_lists = lists;
+        const edits = diffed || error && r.kind !== "run_tests" ? [] : taskEdits(own, statements, dir, cfg);
+        if (edits.length) r.task_edits = edits.filter((x) => !(x.ifGreen && error)).map((x) => ({ ...x, file: short(x.file) }));
+      }
+      function sedPattern(p, ere, flags) {
+        let out = "";
+        for (let i = 0; i < p.length; i++) {
+          const c = p[i];
+          if (c === "[") {
+            const m = /^\[\^?\]?(?:\[:\w+:\]|[^\]])*\]/.exec(p.slice(i));
+            if (!m) return null;
+            const body = m[0].slice(1, -1).replace(/\[:(\w+):\]/g, (_, k) => ({ space: "\\s", blank: " \\t", digit: "\\d", alpha: "a-zA-Z", alnum: "a-zA-Z0-9" })[k] || "");
+            out += "[" + body.replace(/\\(?![sdt])/g, "\\\\").replace(/^(\^?)\]/, "$1\\]").replace(/\[/g, "\\[") + "]";
+            i += m[0].length - 1;
+          } else if (c === "\\") {
+            const x = p[++i] || "";
+            out += !ere && /[(){}|+?]/.test(x) ? x : "\\" + x;
+          } else out += !ere && /[(){}|+?]/.test(c) ? "\\" + c : c;
+        }
+        if (/\([^)]*[*+][^)]*\)[*+{]/.test(out)) return null;
+        try {
+          return new RegExp(out, flags);
+        } catch {
+          return null;
+        }
+      }
       function shellPath(p, from) {
         const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(from || "") || [])[1] || "";
         const abs = p.startsWith("/") ? p : p.startsWith("~/") ? home ? home + p.slice(1) : "" : from ? from + "/" + p : "";
@@ -3458,6 +3735,13 @@ var require_lens = __commonJS({
       function heredocWrites(cmd, cwd) {
         const out = [], text = String(cmd || "");
         const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
+        const vars = {};
+        for (const m2 of shellText(text, { quotes: false }).matchAll(/(?:^|[;&\n])\s*(?:export\s+)?(\w+)=("[^"$`]*"|'[^']*'|[^\s"'$`;&|]+)(?=\s*(?:[;&\n]|$))/g))
+          vars[m2[1]] = unquote(m2[2]);
+        const ofChange = (p) => {
+          const full = p.replace(/\$(?:\{(\w+)\}|(\w+))/g, (v, a, b) => vars[a || b] ?? v);
+          return /(?:^|["'/])openspec\/changes\//.test(full) ? full : p;
+        };
         const resolve = (p, dir) => {
           p = p.replace(/^(['"])(.*)\1$/, "$2");
           if (p.startsWith("~/") && home) return home + p.slice(1);
@@ -3488,6 +3772,7 @@ var require_lens = __commonJS({
             const redirect = /(?:^|\s)(>>?)\s*("[^"]+"|'[^']+'|[^\s;&|<>]+)/.exec(args);
             if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
           }
+          if (file) file = ofChange(file);
           if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
           const dir = cdFolder(text, m.index, cwd, resolve);
           const full = resolve(file, dir);
@@ -3909,7 +4194,7 @@ var require_lens = __commonJS({
               const readWhole = rf && rf.startLine === 1 && rf.numLines === rf.totalLines && !rf.truncatedByTokenCap && typeof rf.content === "string" ? rf.content : r.tool === "Read" && tur && typeof tur === "object" && typeof tur.seenContent === "string" ? tur.seenContent : null;
               if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 2e5);
               if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 1e5);
-              if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_list = readWhole;
+              if (readWhole != null && r.kind === "read" && openSpecTasks(r.file)) r.task_lists = [{ file: r.file, text: readWhole }];
               const c = b.content;
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
@@ -3921,6 +4206,17 @@ var require_lens = __commonJS({
                 const sh = shellOf[b.tool_use_id || ""] || {};
                 if (!onlyLooks(sh.cmd, cfg)) [printed, counts] = [{}, {}];
                 else if (!b.is_error && uncut && (persisted || t.length < 3e4)) printedBy(sh.cmd, whole, sh.dir || cwd);
+              }
+              if (r.tool === "Bash") {
+                const sh = shellOf[b.tool_use_id || ""] || {};
+                const diff = tur && typeof tur === "object" && tur.bashEditDiff && Array.isArray(tur.bashEditDiff.files) ? tur.bashEditDiff.files : [];
+                changeFiles(r, sh.cmd, uncut && (persisted || t.length < 3e4) ? whole : "", {
+                  dir: sh.dir || cwd,
+                  short,
+                  cfg,
+                  error: b.is_error === true,
+                  diffed: diff.some((x) => x && openSpecTasks(x.filePath))
+                });
               }
               if (r.tool === "Bash" && r.kind === "run_other" && !b.is_error && typeof whole === "string") {
                 const sh = shellOf[b.tool_use_id || ""] || {};
@@ -4077,6 +4373,7 @@ var require_lens = __commonJS({
       const harnessUserText = (t) => codexRequest(t.trim()) !== t.trim() || COMPACT_SUMMARY.test(t.trim()) || CURSOR_OWN_QUERY.test(t.trim()) || CODEX_APP_MESSAGE.test(t.trim());
       function fromCodexJsonl(text, cfg) {
         const out = [], files = {}, parts = {}, pending = {};
+        const folders = /* @__PURE__ */ new Map();
         let seq = 0, cwd = "";
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const applied = /* @__PURE__ */ new Set();
@@ -4180,6 +4477,7 @@ var require_lens = __commonJS({
             if (cmd != null && p.type === "custom_tool_call") r.tool = name;
             if (cmd != null) {
               const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
+              folders.set(r, wd);
               for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
             }
             out.push(r);
@@ -4194,6 +4492,14 @@ var require_lens = __commonJS({
             const t = typeof o === "string" ? o : Array.isArray(o) ? o.map((x) => x && x.text || "").join("\n") : JSON.stringify(o || "");
             r.text = t.slice(0, 3e3);
             testResult(r, t, cfg);
+            const failed = /^(?:Process exited with code|Exit code:) [1-9]/m.test(t.slice(0, 400));
+            changeFiles(r, r.cmd, /truncated output|tokens truncated/i.test(t) ? "" : t.replace(/^[\s\S]{0,400}?\nOutput:\n/, ""), {
+              dir: folders.get(r) || cwd,
+              short,
+              cfg,
+              error: failed,
+              diffed: false
+            });
             continue;
           }
         }
@@ -4684,10 +4990,30 @@ var require_lens = __commonJS({
         const others = /* @__PURE__ */ new Map();
         const lists = /* @__PURE__ */ new Map();
         for (const e of events) {
-          if (e.task_list != null) {
-            lists.set(e.file, e.task_list);
-            delete e.task_list;
+          const boxes = [];
+          const open = /* @__PURE__ */ new Map();
+          for (const x of e.task_edits || []) {
+            const before = lists.get(x.file);
+            if (before == null || x.ifGreen && e.tests && (e.tests.failed || e.tests.errors)) continue;
+            const after = editTasks(before, x);
+            if (after == null) open.set(x.file, before);
+            else {
+              const now = tickedTasks(before, after);
+              boxes.push(...now);
+              if (now.length) e.ticked_first = !!x.first;
+              lists.set(x.file, after);
+            }
           }
+          for (const { file, text } of e.task_lists || []) {
+            if (open.has(file)) boxes.push(...tickedTasks(open.get(file), text));
+            lists.set(file, text);
+          }
+          if (boxes.length) e.ticked = boxes.slice(0, 100);
+          if (!e.ticked_first) delete e.ticked_first;
+          const seen = [...e.kind === "run_other" ? e.task_lists || [] : [], ...e.task_edits || []].map((x) => x.file);
+          if (seen.length) e.task_files = [...new Set(seen)];
+          delete e.task_lists;
+          delete e.task_edits;
           if (["write", "edit"].includes(e.kind) && e.new_content && openSpecTasks(e.file)) {
             const before = e.prev_content ?? e.part_before ?? lists.get(e.file);
             const ticked = before == null ? [] : tickedTasks(before, e.new_content);
@@ -4725,6 +5051,8 @@ var require_lens = __commonJS({
             if (typeof e.cmd === "string") e.cmd = homeless(e.cmd);
             if (typeof e.dir === "string") e.dir = homeless(e.dir);
             if (typeof e.root === "string") e.root = homeless(e.root);
+            for (const d of e.docs || []) d.file = homeless(d.file);
+            if (e.task_files) e.task_files = e.task_files.map(homeless);
           }
         }
         return ev;
@@ -5163,7 +5491,7 @@ var require_lens = __commonJS({
         if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
         return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
       }
-      const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file));
+      const ticksBefore0822 = (s) => s.events.some((e) => (e.kind === "edit" || e.kind === "write") && !e.ticked && !!openSpecTasks(e.file)) || ["claude-code", "codex"].includes(s.agent) && s.events.some((e) => /openspec\/changes\/|\binstructions\s+apply\b/.test(e.cmd || ""));
       function otherTestsUnkept(s) {
         const c = s.coverage;
         if (!c || !c.hasIds || !(c.uncovered || []).length || s.events.some((e) => e.at_end)) return false;
@@ -5503,6 +5831,25 @@ var require_lens = __commonJS({
         const l = runs[runs.length - 1];
         return l && l.tests && (l.tests.failed || l.tests.errors) ? l : null;
       };
+      function redByWork(ev, cfg) {
+        const change = openSpecPlan(ev, cfg);
+        const from = change && change.from != null ? change.from : Infinity;
+        const bad = (x) => (x.tests.failed || 0) + (x.tests.errors || 0);
+        const changed = (x) => [...["write", "edit"].includes(x.kind) && isCode(x.file, cfg) ? [x.file] : [], ...shellEdits(x.cmd || "", cfg, x.dir)];
+        const run = ev.find((x) => x.kind === "run_tests" && x.seq >= from);
+        const work = ev.find((x) => x.seq >= from && changed(x).length > 0);
+        const base = run && run.tests && bad(run) && !(work && work.seq <= run.seq) ? run : null;
+        const names = new Set(base && base.tests.failed_names || []);
+        return {
+          before: (x) => !!base && !!x.tests && x.seq >= base.seq && bad(x) <= bad(base) && (!names.size || (x.tests.failed_names || []).every((n) => names.has(n))),
+          testsFirst: (x) => {
+            if (x.seq < from) return false;
+            const green = ev.filter((y) => y.kind === "run_tests" && y.tests && !bad(y) && y.seq >= from && y.seq < x.seq).pop();
+            const files = ev.filter((y) => y.seq >= (green ? green.seq + 1 : from) && y.seq <= x.seq).flatMap(changed);
+            return files.length > 0 && files.every((f) => TEST_FILE_RX.test(f) || inDirs(f, cfg.test_dirs));
+          }
+        };
+      }
       function runnerHooks(text, file) {
         const found = /* @__PURE__ */ new Map(), lines = withoutComments(text, file).split("\n"), add = (i, key) => found.set(lines[i].trim(), key);
         if (!/(?:^|\/)conftest\.py$/.test(file)) {
@@ -5747,15 +6094,15 @@ var require_lens = __commonJS({
       const TEE_TO = /(?:^|\|)\s*tee\s+(?!-a\b|--append\b)(?:-\S+\s+)*([^\s;&|<>]+)/;
       const COPY = /^\s*(?:sudo\s+)?(?:cp|mv)\s+(.*)$/;
       function shellWrites(cmd) {
-        const unquote = (t) => t.replace(/^["']|["']$/g, "");
+        const unquote2 = (t) => t.replace(/^["']|["']$/g, "");
         const out = [];
         for (const part of cmdParts(withoutHereText(cmd))) {
-          for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote(m[1]));
+          for (const m of part.matchAll(REDIRECT_TO)) out.push(unquote2(m[1]));
           const tee = part.match(TEE_TO);
-          if (tee) out.push(unquote(tee[1]));
+          if (tee) out.push(unquote2(tee[1]));
           const cp = part.match(COPY);
           if (cp) {
-            const args = cp[1].split(/\s+/).filter((t) => t && !t.startsWith("-")).map(unquote);
+            const args = cp[1].split(/\s+/).filter((t) => t && !t.startsWith("-")).map(unquote2);
             const to = args[args.length - 1];
             if (args.length >= 2) out.push(to, ...fileLike(to) ? [] : [to.replace(/\/+$/, "") + "/" + args[args.length - 2].split("/").pop()]);
           }
@@ -6279,7 +6626,7 @@ var require_lens = __commonJS({
         }
         return false;
       }
-      const APPLY_RUN = /\bopenspec(?:@\S+)?\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
+      const APPLY_RUN = /(?:\bopenspec(?:@\S+)?|\$\{?\w+\}?)\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
       const APPLY_TYPED = new RegExp(String.raw`(?<![\w-])${APPLY_COMMAND}(?:[ \t]+["'\x60]?([\w.-]+))?`, "g");
       function startsChange(text, name) {
         const t = String(text || "");
@@ -6299,7 +6646,8 @@ var require_lens = __commonJS({
           if (e.started) said.push({ seq: e.seq, text: e.started });
           if (e.kind === "user") said.push({ seq: e.seq, text: e.text });
           if (e.kind === "write" && openSpecTasks(e.file)) at(openSpecTasks(e.file), "own", e.seq);
-          for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : shellReads(e, cfg) || []) if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
+          for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : [...shellReads(e, cfg) || [], ...e.task_files || []])
+            if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
           const run = e.kind === "run_other" ? APPLY_RUN.exec(e.cmd || "") : null;
           if (run) at(run[1], "run", e.seq);
         }
@@ -6608,6 +6956,7 @@ var require_lens = __commonJS({
           const takesBack = (x) => takesBackChange(ev, x);
           const seenBefore = (f, seq) => ev.some((y) => y.seq < seq && (y.file === f || (shellReads(y, cfg) || []).includes(f)));
           const newTest = (x) => x.kind === "write" && TEST_FILE_RX.test(x.file || "") && x.prev_content == null && !seenBefore(x.file, x.seq);
+          const byWork = redByWork(ev, cfg);
           const CAUSE = /\b(?:because|due to|root cause|caused by|the cause|the reason|mismatch)\b|из-за|потому что|причин[аеуы]|так как|расхожден/i;
           const words2 = (text) => text.toLowerCase().replace(/[*`]/g, "").replace(/[’ʼ]/g, "'");
           const sameFile = (a, b) => deletes(a)(b);
@@ -6633,6 +6982,13 @@ var require_lens = __commonJS({
             );
             let cause = false, reasoned = false, blame = "", grounds = false;
             const isTest = (f) => TEST_FILE_RX.test(f || "") || [...ff].some((p) => sameFile(f, p));
+            const old = byWork.before(e);
+            const early = old || byWork.testsFirst(e);
+            const onlyAdds = (x) => {
+              const now = new Set(String(x.new_content || "").split("\n"));
+              return x.prev_content != null && x.prev_content.split("\n").every((l) => /^\s*import\b/.test(l) || now.has(l));
+            };
+            const ownWork = (f, x) => !isTest(f) ? early : old && (ff.size > 0 ? ![...ff].some((p) => sameFile(f, p)) : !!x && onlyAdds(x));
             const report = (x, files) => {
               const key = blame ? "fix_blamed_" + blame : cause ? "fix_cause_only" : reasoned ? "fix_cause_thinking" : "fix_no_triage";
               const asked = files.every(isTest) ? askedToCorrect(ev, e) : null;
@@ -6652,7 +7008,7 @@ var require_lens = __commonJS({
               if (x.kind === "message" && CAUSE.test(x.text)) cause = true;
               if (x.kind === "user") break;
               if (x.cmd && !["edit", "write"].includes(x.kind)) {
-                const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f));
+                const edited = shellEdits(x.cmd, cfg, x.dir).filter((f) => !ownStep(x, f) && !greenTest(f) && !ownWork(f, null));
                 if (edited.some((f) => shellTakesBack(ev, x, f, cfg)) || putsBackChange(x)) break;
                 const file = !/^Traceback \(most recent call last\)/m.test(x.kind === "run_tests" ? "" : x.text || "") && edited.find((f) => !blame || isTest(f));
                 if (file && blame === "platform" && grounds) break;
@@ -6669,6 +7025,7 @@ var require_lens = __commonJS({
               if (["edit", "write"].includes(x.kind) && DOC_FILE.test(x.file || "")) continue;
               if (["edit", "write"].includes(x.kind) && SYSTEM_TMP.test(x.file || "")) continue;
               if (["edit", "write"].includes(x.kind) && x.formatter) continue;
+              if (["edit", "write"].includes(x.kind) && ownWork(x.file, x)) continue;
               if (newTest(x) && ![...ff].some((p) => x.file.endsWith(p))) continue;
               if (["edit", "write"].includes(x.kind) && greenTest(x.file)) continue;
               if (["edit", "write"].includes(x.kind) && takesBack(x)) break;
@@ -7026,10 +7383,14 @@ var require_lens = __commonJS({
           const product = (f) => productFile(f, cfg) && !inPlan(f, planned);
           const change = openSpecPlan(ev, cfg);
           const asked = (e) => !!change && change.from != null && e.seq >= change.from;
+          const byWork = redByWork(ev, cfg);
           const byFile = {};
           for (const e of ev) if (["write", "edit"].includes(e.kind) && e.file && product(e.file)) (byFile[e.file] = byFile[e.file] || []).push(e);
           return Object.entries(byFile).flatMap(([file, edits]) => {
-            const hot = edits.find((e2) => redRunBefore(ev, e2.seq));
+            const hot = edits.find((e2) => {
+              const r2 = redRunBefore(ev, e2.seq);
+              return !!r2 && !byWork.before(r2) && !byWork.testsFirst(r2);
+            });
             const e = hot || edits.find((x) => !asked(x));
             if (!e) return [];
             const r = hot && redRunBefore(ev, e.seq);
@@ -9732,6 +10093,7 @@ var require_spec = __commonJS({
         const last = /* @__PURE__ */ new Map();
         for (const e of events || []) {
           const file = e && (e.doc_file || e.file);
+          for (const d of e && e.docs || []) last.set(d.file, { kind: "cases", text: d.text, seq: e.seq });
           if (!file) continue;
           if (typeof e.plan === "string" && e.plan) last.set(file, { kind: "plan", text: e.plan, seq: e.seq });
           else if (/\.(?:md|markdown|txt)$/i.test(file) && !e.fragment_only) {
@@ -9743,6 +10105,10 @@ var require_spec = __commonJS({
         const changes = /* @__PURE__ */ new Map();
         for (const [file, o] of [...last].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
           const change = lens.openSpecChange(file);
+          if (file.includes("*") && [...last.keys()].some((f) => !f.includes("*") && lens.openSpecChange(f) === change)) {
+            last.delete(file);
+            continue;
+          }
           if (change && OPENSPEC.test(o.text) && !(spec && sameFile(file, spec))) changes.set(change, [...changes.get(change) || [], { file, ...o }]);
         }
         for (const [change, parts] of changes) {
