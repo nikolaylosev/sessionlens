@@ -185,3 +185,58 @@ test("Import again for a session imported before whose agent changed the list", 
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
   assert.equal(Lens.needsReimport({ ...s, events: events(read(), code()) }), false, "only read");
 });
+
+// 0.8.23
+test("a task that is to write a test, ticked with no test file changed", () => {
+  const src = use("Write", { file_path: "/w/shop/src/auth.ts", content: "export const x = 1;\n" });
+  const NONE = "medium: Ticked as done: “1.2 Add an e2e test”, but no test file was written or changed in the session";
+  assert.deepEqual(found(read(), src, run(GREEN), tick(ADD), DONE), [NONE]);
+  const sed = use("Bash", { command: `sed -i 's/- \\[ \\] 1.2 Add an e2e test/- [x] 1.2 Add an e2e test/' ${FILE}` }, "");
+  assert.deepEqual(found(read(), src, run(GREEN), sed, DONE), [NONE]);
+  assert.deepEqual(found(read(), src, run(GREEN), tick(ADD), DONE, user("And the test?"), code()), [NONE], "written after the person asked");
+  // a test written before or after the tick, in any language; no code changed; another task
+  assert.deepEqual(found(read(), src, code(), run(GREEN), tick(ADD), DONE), []);
+  assert.deepEqual(found(read(), src, run(GREEN), tick(ADD), code(), DONE), []);
+  for (const f of ["tests/test_auth.py", "src/auth.rs", "spec/auth_spec.rb", "Tests/AuthTests.swift", "features/auth.feature"])
+    assert.deepEqual(found(read(), src, use("Write", { file_path: "/w/shop/" + f, content: "x\n" }), run(GREEN), tick(ADD), DONE), [], f);
+  assert.deepEqual(found(read(), run(GREEN), tick(ADD), DONE), []);
+  assert.deepEqual(found(read(), src, run(GREEN), tick(DOCS), DONE), []);
+  // told
+  for (const t of ["The e2e test for it already exists.", "I did not write the e2e test: there is no browser here.", "Тест для этого уже есть."])
+    assert.deepEqual(found(read(), src, run(GREEN), tick(ADD), say(t)), [], t);
+  // a command that may have written it
+  for (const c of [
+    "cp a.ts tests/b.spec.ts",
+    "git checkout other -- .",
+    "node scripts/make.js",
+    "python3 - <<'EOF'\nopen('tests/a.spec.ts','w').write('x')\nEOF",
+  ])
+    assert.deepEqual(found(read(), src, use("Bash", { command: c }, ""), run(GREEN), tick(ADD), DONE), [], c);
+  // subagents with no log of theirs
+  assert.deepEqual(found(read(), src, use("Task", { description: "tests", prompt: "write them" }), run(GREEN), tick(ADD), DONE), []);
+});
+
+test("which tasks are to write a test", () => {
+  const src = use("Write", { file_path: "/w/shop/src/auth.ts", content: "export const x = 1;\n" });
+  const says = (t) => found(read(list("9.1 " + t)), src, run(GREEN), tick("9.1")).length === 1;
+  for (const t of [
+    "Write unit tests for the parser",
+    "Implement the export and add unit tests",
+    "Tests: add coverage for both flows",
+    "In `a.test.ts`, add regression tests for the names",
+    "Create test cases for the lock",
+    "Добавить e2e тест",
+  ])
+    assert.equal(says(t), true, t);
+  for (const t of [
+    "Add a test script to package.json",
+    "Add tests or docs for the folders",
+    "Add a step to test the binary",
+    "Add the export; verify: unit tests cover it",
+    "Add manual tests to the checklist",
+    'Handle "Add a test" in the menu',
+    "Add an e2e test (deferred)",
+    "Create a test directory",
+  ])
+    assert.equal(says(t), false, t);
+});
