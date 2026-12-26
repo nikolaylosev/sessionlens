@@ -257,6 +257,9 @@ For a change of OpenSpec, give its folder (since 0.8.22), and the CLI reads ever
 npx sessionlens-cli analyze agent.jsonl --profile qa-ts --spec openspec/changes/add-2fa
 ```
 
+The agent can write the IDs itself: see the rules for `openspec/config.yaml` in the
+[readme](../readme.md#specification).
+
 `--spec` works with one session, so you can't give it with a folder of sessions.
 
 ### `--rules`: your team's rules
