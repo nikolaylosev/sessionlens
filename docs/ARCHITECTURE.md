@@ -379,6 +379,7 @@ decided moves into the section it belongs to.
 extension.js          host: activation, views, commands, message handler, migrations, settings
 store.js              host: sessions on disk (two files per session, atomic writes, repair)
 stores.js             host: that store over several folders, a project's sessions in one of its own (0.8.5)
+latest-state.js       host: globalState that does not go back to an older value (0.8.23; RA §15.6.1)
 validate.js           host: the check every webview message passes first
 secrets.js            host: API keys in SecretStorage, migration out of settings
 providers.js          host: HTTP transport to model providers (node:http/https)
@@ -521,7 +522,7 @@ flowchart TB
   LINT -. ensure(language) .-> ENG
   subgraph HostSide["Extension host"]
     EXTJS[extension.js] --> LENS & AI & REP
-    EXTJS --> STOREJS["store.js · stores.js"] & VALJS[validate.js] & SECJS[secrets.js] & PROVJS[providers.js] & CLIJS[cli.js] & CDBJS[cursor-db.js] & DEVJS["devlog.js · usage.js"]
+    EXTJS --> STOREJS["store.js · stores.js"] & VALJS[validate.js] & SECJS[secrets.js] & LATESTJS[latest-state.js] & PROVJS[providers.js] & CLIJS[cli.js] & CDBJS[cursor-db.js] & DEVJS["devlog.js · usage.js"]
   end
   subgraph CLISide["cli/lib, npm sessionlens-cli"]
     CLIL["cli.js · session.js · mcp.js<br/>report.js · verdicts.js · find-session.js"]

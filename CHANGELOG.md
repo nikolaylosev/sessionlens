@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.23
+
+### Fixed
+- **A setting changed just before another one could be lost.** VS Code hands an extension a late copy of what it stored. When
+  it came after a newer change, the older value was back for a moment, and anything saved at that moment made it stay. It
+  took three saves within half a second, and it could reach the panel's settings, the rule overrides and the imported
+  verdicts, never the sessions. The newest value is kept now.
+
 ## 0.8.22
 
 ### Added
