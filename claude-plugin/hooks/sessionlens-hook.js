@@ -3156,6 +3156,7 @@ var require_lens = __commonJS({
         const lines = String(output || "").replace(/\n+$/, "").split("\n");
         if (!statements.some((s) => /openspec|spec\.md|tasks\.md/.test(s.text))) return [];
         const esc = (s) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, "([^/\\n]*)");
+        const specName = (f) => /\/openspec\/changes\/[^/]+\/specs\/.*\*\.md$/.test(f) ? f.replace(/[^/]*$/, "spec.md") : f;
         const parts = [];
         let dir = here;
         for (const s of statements) {
@@ -3199,14 +3200,14 @@ var require_lens = __commonJS({
           if (own.length === 1 && files.length === 1) {
             let n = 0;
             const stars = files[0].full.split("*").length - 1;
-            const file = stars && stars === s.stars.length ? files[0].full.replace(/\*/g, () => s.stars[n++]) : files[0].full;
+            const file = stars && stars === s.stars.length ? files[0].full.replace(/\*/g, () => s.stars[n++]) : specName(files[0].full);
             if (known(file) && !/^(?:cat|tail): /.test(text)) {
               if (!file.includes("*")) out.push({ file, text: text.replace(/\n+$/, "") + "\n" });
               else if (specPart(text)) out.push({ file, text: specPart(text) });
               return;
             }
           }
-          const specs = files.filter((f) => openSpecChange(f.full));
+          const specs = files.map((f) => ({ full: specName(f.full) })).filter((f) => openSpecChange(f.full));
           const spec = specs.length ? specPart(text) : "";
           if (spec) out.push({ file: specs.length === 1 ? specs[0].full : openSpecChange(specs[0].full) + "/specs/*/spec.md", text: spec });
         });
