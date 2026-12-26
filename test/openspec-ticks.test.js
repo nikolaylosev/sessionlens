@@ -1,5 +1,5 @@
 "use strict";
-/* A ticked task of an OpenSpec change that says the tests pass is a claim that they do (0.8.22, pass_claim_without_run,
+/* A ticked task of an OpenSpec change that says the tests pass is a claim that they do (0.9.0, pass_claim_without_run,
    tickedClaims): with the last run red, or no run at all, the box is not true. Until then a session that ended on a red
    run, ticked every task and wrote "3/3 tasks complete" had no finding of it. The import keeps the lines a step ticked
    (`ticked`), not the list. Made-up content only; the forms of the tasks are those of OpenSpec's own changes. */

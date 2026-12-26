@@ -6910,7 +6910,7 @@ var require_lens = __commonJS({
            the owner's test-pw session, in Russian: '"Add a single todo" fails… "Empty input" passes falsely… the seed passes'.
            A failure word with a "no" before it ("nothing fails", 0 failed, no failures) is still a claim that all is well,
            and with no run before it a claim stays one ("The test passes. Checking that it fails without the fix").
-           Since 0.8.22 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
+           Since 0.9.0 a ticked task of an OpenSpec change that says the tests pass is a claim too (tickedClaims). */
         pass_claim_without_run(ev, cfg) {
           const changesCode = (f) => !!f && (isCode(f, cfg) && !NOT_SOURCE.test(f) || isRunnerConfig(f));
           const out = [], pats = cfg.pass_claim_patterns.map(

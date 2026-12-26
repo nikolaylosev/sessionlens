@@ -254,7 +254,7 @@ test("a number the specification has is explained by it", () => {
   assert.equal(with_("R1. The total is 18. The fee is €7, 15% of 1,499, or -5; a price is 12.00 or 3.75", [18, 7, 15, 1499, -5, 12, 3.75]), "");
   assert.equal(with_("R1. The price is € 27.61", [2761]), "", "in cents");
   // part of another number, a word or an ID; a date, a time, a version, the number of a heading or of a line
-  const none = "## 7. Codes\n4. Refused\nCART-03. A code SAVE10 of 180 or 1.8 is refused since 2026-11-13 at 14:45 in v0.8.22, see R9 and PROJ-API-12";
+  const none = "## 7. Codes\n4. Refused\nCART-03. A code SAVE10 of 180 or 1.8 is refused since 2026-11-13 at 14:45 in v0.9.0, see R9 and PROJ-API-12";
   assert.equal(with_(none, [7, 4, 3, 10]), "7, 4, 3, 10");
   assert.equal(with_(none, [18, 11, 13, 14]), "18, 11, 13, 14");
   assert.equal(with_(none, [45, 22, 9, 12]), "45, 22, 9, 12");

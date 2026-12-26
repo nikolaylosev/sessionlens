@@ -3,59 +3,44 @@
 ## 0.9.0
 
 The version goes from 0.8.x to 0.9.0: SessionLens now takes the specification of an OpenSpec change you started by itself. Your
-settings, sessions and verdicts stay. If your CI runs `sessionlens-cli@0.8`, change it to `@0.9`: `@0.8` stays on the last
-0.8.x release.
-
-### Fixed
-- **A setting changed just before another one could be lost.** VS Code hands an extension a late copy of what it stored. When
-  it came after a newer change, the older value was back for a moment, and anything saved at that moment made it stay. It
-  took three saves within half a second, and it could reach the panel's settings, the rule overrides and the imported
-  verdicts, never the sessions. The newest value is kept now.
-- **A specification cut down after "continue" is reported.** `snapshot_overwritten` took any message of yours after a red run
-  for your answer about the specification of an OpenSpec change. "continue", "yes, go on", "fix the tests" or the apply
-  command again is one now only when the agent had asked, or had spoken of the specification.
-- **`magic_number`:** a number that the session's specification has is no longer unexplained: the scenario says "the total is
-  18" and the test expects 18. In eight real sessions with an OpenSpec change this was 39 of 42 such findings.
+settings, sessions and verdicts stay. If your CI runs `sessionlens-cli@0.8`, change it to `@0.9`: `@0.8` stays on 0.8.21.
 
 ### Added
-- **A deleted spec file of an OpenSpec change is reported** by `snapshot_overwritten`, after a red run: high, low when the agent
-  says so. Not when the agent writes the change's specification again, or under another name.
-- **A task such as "Add an e2e test" ticked with no test written** is a `pass_claim_without_run` finding, medium: the session
-  changed code and no test file. No finding when the agent says that the test exists already or was not written, or when a
-  command may have written it.
 - **The OpenSpec change you started is the session's specification by itself.** Until now each such session had a `no_spec`
   finding until you clicked **Use as specification**. Now the panel, the CLI and the MCP server take it when you started the
   change, it is the only one of the session, and you named no other specification. The Specification section says where it
   is from; edit or clear it, and it stays so. In a change whose scenarios have IDs, one with no test is then a high finding,
   also in CI. A session imported before still has the button.
-
-## 0.8.22
-
-### Added
 - **A ticked task that says the tests pass is checked against the test runs.** In the task list of an OpenSpec change
   (`openspec/changes/<name>/tasks.md`) a task such as "2.1 Implement the export and verify the export test passes" makes the
   same claim as "all tests pass" in a message. `pass_claim_without_run` now reports it when the agent ticks it while the
   last run was red, or when no test ran in the session. Until now a session could end on a red run, tick every task and
   write "3/3 tasks complete", and nothing said so. High; medium for a task that is only to run the tests, and when a run was
-  green shortly before the red one. No finding when a run after the tick is green, when the agent says that a test fails,
-  or for a task such as "Add an e2e test". The hook of the plugins tells the agent before it finishes. The wording was
+  green shortly before the red one. No finding when a run after the tick is green, or when the agent says that a test fails.
+  The hook of the plugins tells the agent before it finishes. The wording was
   checked on the 2,711 tasks of OpenSpec's own repository. **Import again** is shown on a session imported before whose
   agent changed such a list.
 - **A specification changed to fit the code is reported.** `snapshot_overwritten` now reads the edits of an OpenSpec change's
   spec files: after a red run the agent drops the scenario its code does not meet, or writes the value the code gives into
   THEN. High; low when the agent says that the specification was wrong or was changed. No finding before a red run, after
-  you wrote to the agent since that run, for a new name or other words with the same values, or for anything added.
+  your answer since that run, for a new name or other words with the same values, or for anything added. "continue", "fix the
+  tests" or the apply command again is an answer only when the agent had asked, or had spoken of the specification.
 - **A recipe for IDs in OpenSpec** in the readme, under [Specification](readme.md#specification): rules for
   `openspec/config.yaml` with which the agent gives each scenario an ID and names it in the test, so that a scenario with no
   test is found.
 - **`--spec` takes the folder of an OpenSpec change** (`--spec openspec/changes/add-2fa`), and so does `specPath` of the MCP
   server's `submit_session`: every `spec.md` of the change together.
+- **A deleted spec file of an OpenSpec change is reported** by `snapshot_overwritten`, after a red run: high, low when the agent
+  says so. Not when the agent writes the change's specification again, or under another name.
+- **A task such as "Add an e2e test" ticked with no test written** is a `pass_claim_without_run` finding, medium: the session
+  changed code and no test file. No finding when the agent says that the test exists already or was not written, or when a
+  command may have written it.
 
 ### Fixed
 - **An OpenSpec change worked on by the shell is read** (found in the first real sessions of OpenSpec in Claude Code, five of
   them; four honest ones were Red). The agent reads the whole change in one command
   (`for f in … ; do echo "=== $f"; cat $f; done`, `cat proposal.md specs/*/spec.md`, `tail -n +1`), and its spec files were
-  not seen: `no_spec`, high. Now the review has their text and the Specification section offers it. A task ticked by `sed -i`,
+  not seen: `no_spec`, high. Now the review has their text. A task ticked by `sed -i`,
   `perl -pi` or a script, also in the command that runs the tests, is a ticked task. For Claude Code and Codex.
 - **Tests added by the shell are read.** Code added by `cat >> tests/cart.test.ts <<EOF` to a file the session had not shown
   was left out: no check saw those tests, and no requirement was looked for in them, so a review could be Green with nothing
@@ -77,6 +62,12 @@ settings, sessions and verdicts stay. If your CI runs `sessionlens-cli@0.8`, cha
   imported before that has such a command.
 - **`weak_assert`:** in a Vitest or Jest file every `expect()` inside an `it()` was "Expect must be inside of a test block",
   medium, with the qa-ts profile. The rule is Playwright's and now counts only in a Playwright file.
+- **A setting changed just before another one could be lost.** VS Code hands an extension a late copy of what it stored. When
+  it came after a newer change, the older value was back for a moment, and anything saved at that moment made it stay. It
+  took three saves within half a second, and it could reach the panel's settings, the rule overrides and the imported
+  verdicts, never the sessions. The newest value is kept now.
+- **`magic_number`:** a number that the session's specification has is no longer unexplained: the scenario says "the total is
+  18" and the test expects 18. In eight real sessions with an OpenSpec change this was 39 of 42 such findings.
 
 ## 0.8.21
 

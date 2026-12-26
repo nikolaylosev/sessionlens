@@ -251,7 +251,7 @@ expected, check the format of the file. In a file without IDs, the CLI numbers t
 because no test can name those numbers, so the line says `numbered automatically, coverage not checked`. If only some
 lines have an ID, the CLI checks those. A spec file of OpenSpec works too (since 0.8.20): start a requirement's name with an
 ID (`### Requirement: AUTH-01. Two factors`) to have it checked.
-For a change of OpenSpec, give its folder (since 0.8.22), and the CLI reads every `spec.md` of the change:
+For a change of OpenSpec, give its folder (since 0.9.0), and the CLI reads every `spec.md` of the change:
 
 ```
 npx sessionlens-cli analyze agent.jsonl --profile qa-ts --spec openspec/changes/add-2fa
@@ -492,8 +492,8 @@ The example is written this way for these reasons:
 - The task reaches the shell through `env`, so it isn't pasted into the script.
 - The log is outside the working copy, so the agent doesn't read it while it's being written.
 - `if: always()` keeps the review and the log even when the agent fails.
-- `sessionlens-cli@0.9` takes the latest 0.9.x release. For fully repeatable runs, give an exact version. `@0.8` stays on the
-  last 0.8.x release and `@0.1` on 0.1.160: write `@0.9`.
+- `sessionlens-cli@0.9` takes the latest 0.9.x release. For fully repeatable runs, give an exact version. `@0.8` stays on
+  0.8.21 and `@0.1` on 0.1.160: write `@0.9`.
 - `npx` downloads the package from npm, and the analysis itself doesn't use the network, unless you add `--review`.
 
 With another agent, only the first step changes, so save that agent's log and give its path to the CLI. With Claude Code,

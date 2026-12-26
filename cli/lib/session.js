@@ -30,7 +30,7 @@ const { withFiles } = require(path.join(MEDIA, "claude-files.js"));
    same holds for a session an orchestrator hands to sessionlens mcp. */
 const ciContext = (hasSpec) => new Set(hasSpec ? ["stop_markers_missing"] : ["no_spec", "stop_markers_missing"]);
 
-/* The specification's text from --spec or specPath: a file, or since 0.8.22 the folder of an OpenSpec change
+/* The specification's text from --spec or specPath: a file, or since 0.9.0 the folder of an OpenSpec change
    (openspec/changes/<name>), a change may touch several specs: every spec.md in its specs/ folder, in the order of their
    paths, each under a heading with its path, as the panel's offer joins them (LensSpec.offers). Throws an error with a
    `reason` for the message. */

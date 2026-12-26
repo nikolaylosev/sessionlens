@@ -249,7 +249,7 @@ test("weak_assert from the engines: a useless .not, an expect with no matcher, a
   );
 });
 
-test("weak_assert: an expect outside a test only in a Playwright file, not in a Vitest or Jest one (0.8.22)", async () => {
+test("weak_assert: an expect outside a test only in a Playwright file, not in a Vitest or Jest one (0.9.0)", async () => {
   const body = 'describe("total", () => {\n  it("adds", () => {\n    expect(total(2)).toBe(2);\n  });\n});\n';
   for (const head of [
     'import { describe, expect, it } from "vitest";\n',

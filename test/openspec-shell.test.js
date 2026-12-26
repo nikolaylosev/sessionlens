@@ -1,5 +1,5 @@
 "use strict";
-/* An OpenSpec change worked on by the shell (0.8.22), as the agent did in the first real sessions of it (Claude Code, a small
+/* An OpenSpec change worked on by the shell (0.9.0), as the agent did in the first real sessions of it (Claude Code, a small
    shop, OpenSpec 2.4): the change's files read in one command, a task ticked by sed in the command that ran the tests, and
    the tests run once before the work. Each honest session was Red: "no specification", high, with the spec read; and with a
    test of another part red from the start, "edited with no triage" and "product code changed", high both. The forms of the

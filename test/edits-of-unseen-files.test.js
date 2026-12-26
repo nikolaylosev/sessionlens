@@ -138,7 +138,7 @@ test("a file known whole stays so; one changed meanwhile is known in pieces from
   assert.equal(anew[1].new_content, "c");
 });
 
-test("a here-document added to such a file is one more piece; to a file never seen, the first (0.8.22)", () => {
+test("a here-document added to such a file is one more piece; to a file never seen, the first (0.9.0)", () => {
   const add = `cat >> ${SPEC} <<'EOF'\n${T("name", NAME)}\nEOF`;
   const ev = changes(importOf(edit(...DOC), bash(add)));
   assert.deepEqual([ev.length, ev[1].part, ev[1].assert_delta.new], [2, true, 1]);

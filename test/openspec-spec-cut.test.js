@@ -1,5 +1,5 @@
 "use strict";
-/* The specification of an OpenSpec change made to fit the code (0.8.22, snapshot_overwritten, specCuts): after a red run the
+/* The specification of an OpenSpec change made to fit the code (0.9.0, snapshot_overwritten, specCuts): after a red run the
    agent drops the scenario its code does not meet, or writes the value the code gives into THEN. Until then nothing said
    so: the tests were green and every scenario left had one. Agents given a specification that contradicts itself (two real
    sessions) left it as it was and asked. The comparison was read on the 65 edits of spec files in OpenSpec's own history. Made-up content only. */

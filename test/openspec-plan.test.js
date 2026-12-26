@@ -1,5 +1,5 @@
 "use strict";
-/* The plan of an OpenSpec change (0.8.22, openSpecPlan): its task list, openspec/changes/<name>/tasks.md, agreed on before
+/* The plan of an OpenSpec change (0.9.0, openSpecPlan): its task list, openspec/changes/<name>/tasks.md, agreed on before
    the work, often in an earlier session. Once the person started the change, its work is no "code written without a plan",
    no look at the product before the plan's approval, and no product change in a testing task. Claude Code's record of the
    command they typed (/opsx:apply add-2fa) is no message, so the import keeps it on the next step (`started`). A task

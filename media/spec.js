@@ -773,7 +773,7 @@
     for (const e of events || []) {
       // a document read in parts by the shell: the command's step has its text and its file (doc_file, 0.1.142)
       const file = e && (e.doc_file || e.file);
-      // the spec files of an OpenSpec change a command printed with other files (0.8.22)
+      // the spec files of an OpenSpec change a command printed with other files (0.9.0)
       for (const d of (e && e.docs) || []) last.set(d.file, { kind: "cases", text: d.text, seq: e.seq });
       if (!file) continue;
       if (typeof e.plan === "string" && e.plan) last.set(file, { kind: "plan", text: e.plan, seq: e.seq });
