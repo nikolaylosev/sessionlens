@@ -71,10 +71,94 @@
     // none is left: they stay as lines whose coverage is not checked, not as a missing specification
     return left.length ? left : requirements.map((r) => ({ ...r, auto: true }));
   }
+  /* A specification of OpenSpec (openspec.dev, 0.8.20): "### Requirement: Name" with its text and its scenarios,
+     "#### Scenario: Name" with GIVEN, WHEN, THEN lines, under "## Requirements" or, in a change, "## ADDED", "## MODIFIED",
+     "## REMOVED" and "## RENAMED Requirements". Read as other text, each GIVEN, WHEN and THEN line was a requirement (in
+     OpenSpec's own repository 11 491 of them for 936 requirements with 3 351 scenarios), the names were lost, and what a
+     change removes was still required.
+     A scenario is what a test covers. OpenSpec gives no IDs, so a scenario is numbered in its requirement, 1.2 (auto), and
+     a test covers it by its title as in a planner's plan (byTitle), but one without a test is no finding: in that
+     repository no test of 4 137 has a scenario's name as its title. An ID the team wrote into a name, "### Requirement:
+     AUTH-01 Two factors", is read, and is checked as any other. group: the name of a scenario's requirement when that has
+     no row of its own; of: the ID of that row, which a test of the scenario covers too. */
+  const OPENSPEC = /^###\s*Requirement:\s*\S/im;
+  const OS_REQ = /^###\s*Requirement:\s*(.+)$/i;
+  const OS_SCENARIO = /^####\s*(?:Scenario:\s*)?(.+)$/i; // OpenSpec takes any heading of level 4 there for a scenario
+  const OS_ID = new RegExp(
+    String.raw`^(?:\[(` + KEY + String.raw`|[RS]\d{1,3})\]|((?:[A-Z]{2,10}-\d+\/)?[RS]\d{1,3}|` + KEY + String.raw`)(?=[.:)\s]))[.:)]?\s*(?:[—–-]\s+)?(.+)$`,
+  );
+  // → { id, text }: the ID a name starts with, or "" (UTF-8, SHA-256 and the like are none: Lens.guessTask)
+  function openSpecName(raw) {
+    const name = raw.replace(/[ \t]+#+[ \t]*$/, "").trim();
+    const m = OS_ID.exec(name);
+    const id = m ? m[1] || m[2] : "";
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
+    if (!id || !(/^(?:.*\/)?[RS]\d+$/.test(id) || lens.guessTask(id) || /[a-z]/.test(id))) return { id: "", text: name };
+    return { id, text: m[3].trim() };
+  }
+  function parseOpenSpec(text, spec) {
+    spec.openspec = true;
+    let section = "", // "gone": what the change removes or renames; "oos"; "open"
+      req = null, // the requirement the lines are under: { id, text, n, scenarios }
+      n = 0,
+      fence = "";
+    const add = (r) => spec.requirements.push(r);
+    // a requirement with no scenario is a row itself; one with an ID already is
+    const close = () => {
+      if (req && !req.id && !req.scenarios) add({ id: String(req.n), text: req.text, auto: true, byTitle: true });
+      req = null;
+    };
+    for (const line of text.split("\n").map((l) => l.trimEnd())) {
+      const f = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (f && (!fence || (f[1][0] === fence[0] && f[1].length >= fence.length))) fence = fence ? "" : f[1];
+      if (f || fence) continue;
+      let m = OS_REQ.exec(line);
+      if (m) {
+        close();
+        if (section === "gone") continue;
+        section = "";
+        req = { ...openSpecName(m[1]), n: ++n, scenarios: 0 };
+        if (req.id) add({ id: req.id, text: req.text });
+        continue;
+      }
+      m = req && OS_SCENARIO.exec(line);
+      if (m) {
+        const s = openSpecName(m[1]);
+        const own = s.id && s.id !== req.id; // the requirement's ID again is no other requirement
+        const row = own ? { id: s.id, text: s.text } : { id: req.n + "." + (req.scenarios + 1), text: s.text, auto: true, byTitle: true };
+        req.scenarios++;
+        add({ ...row, ...(req.id ? { of: req.id } : { group: req.text }) });
+        continue;
+      }
+      if (/^#{1,3}\s/.test(line)) {
+        close();
+        // "### Notes" under a section is still in it; "##" and "#" (the next file) start another
+        if (!/^###/.test(line))
+          section = /^##\s+(?:REMOVED|RENAMED)\s+Requirements\b/i.test(line)
+            ? "gone"
+            : OOS_HEAD.test(line)
+              ? "oos"
+              : /open question|открыт/i.test(line)
+                ? "open"
+                : "";
+        continue;
+      }
+      if (section === "gone") continue;
+      // a line with an ID of its own, as in any other specification
+      m = ID_RE.exec(line);
+      if (m && section !== "oos") add({ id: m[1] || m[2], text: m[3].trim() });
+      else if (section === "oos" && /^\s*[-*]\s+/.test(line)) spec.outOfScope.push(line.replace(/^\s*[-*]\s+/, "").trim());
+      else if (section === "open" && /^\s*[-*]\s+/.test(line)) spec.openQuestions.push(line.replace(/^\s*[-*]\s+/, "").trim());
+    }
+    close();
+    spec.requirements = withoutBackground(text, spec.requirements);
+    return spec;
+  }
   function parse(text) {
     const spec = { requirements: [], outOfScope: [], openQuestions: [], seeds: [], raw: text || "" };
     if (!text || !text.trim()) return spec;
     if (PLAN_HEAD.test(text) && text.split("\n").some((l) => PLAN_ITEM.test(l.trim()))) return parsePlan(text, spec);
+    if (OPENSPEC.test(text)) return parseOpenSpec(text, spec);
     /* inCase (0.1.142): under a heading that is a requirement ("### NAV-01. The menu opens"), up to the next heading, the
        list items are that requirement's steps, not requirements of their own; a line "Steps:" or "Ожидаемый результат:"
        there is part of it. Until then under a heading "Requirements" or "Сценарии" each step was a requirement R1, R2…
@@ -524,7 +608,7 @@
     for (const t of all) {
       const r = idsOf(t);
       if (!r.length && !seeds.some((f) => sameFile(t.file, f)) && !readOnly.has(t.file) && !passing(t.file) && !elsewhereNamed(spec, t)) unlinked.push(t);
-      r.forEach((id) => covered[id].push(t.name));
+      for (const id of new Set(r)) covered[id].push(t.name);
     }
     const linkedFiles = new Set(all.filter((t) => idsOf(t).length || elsewhereNamed(spec, t)).map((t) => t.file));
     if ([...linkedFiles].some((f) => !UNIT_FILE.test(f)))
@@ -548,6 +632,8 @@
     for (const id of ids)
       if (!covered[id].length && spec.requirements.some((q) => q.id === id && !q.byTitle))
         for (const n of ran) if (namesRequirement(id, n)) covered[id].push(n);
+    // a test of a requirement's scenario covers that requirement too (OpenSpec, 0.8.20)
+    for (const q of spec.requirements) if (q.of && covered[q.of]) covered[q.of] = [...new Set([...covered[q.of], ...covered[q.id]])];
     // the requirements the person asked for, when they named some (0.1.142): only those can be "with no test"
     const asked = askedIds(spec, events);
     /* A line the parser numbered has no ID a test can name, so it is never "with no test", also when other lines have IDs
@@ -612,7 +698,8 @@
     const F = (check, severity, seq, message) => ({ check, severity, seq, message, source: "spec" });
     const lastCode = [...events].reverse().find((e) => e.new_content);
     if (!lastCode) return { findings: [], coverage: null };
-    if (!spec || !spec.requirements.length) {
+    // an OpenSpec change that only removes requirements is a specification, with nothing for a test to cover (0.8.20)
+    if (!spec || (!spec.requirements.length && !spec.openspec)) {
       const named = specNamed(events);
       // the session has its text: the Specification section offers it (0.1.140)
       const here = named && offers(events).some((o) => o.kind === "named");
@@ -664,12 +751,16 @@
   /* What the agent wrote in the session that could be its specification (0.1.130): a plan it saved with Playwright's
      planner (the step's plan), or a document it wrote (.md, .txt) whose requirements have IDs, two at least (a document
      of test cases: "### NAV-01. …"). The last version of each file, newest first. The panel offers them while the
-     session has no specification; nothing is taken without the person's click. → [{ file, kind: "plan" | "cases" | "named", n, text }]
+     session has no specification; nothing is taken without the person's click. → [{ file, kind: "plan" | "cases" | "named" | "openspec", n, text }]
      Since 0.1.140 also the specification the person named (specNamed), as the session has its whole text: read whole
      (the import keeps it then) or written. Any requirement counts for it, with an ID or numbered by the parser: the
      person called it the specification. In one of our sessions the task named docs/spec.md, the agent read it, and the
-     review said "no specification" with no way to take it from there. */
+     review said "no specification" with no way to take it from there.
+     Since 0.8.20 also a change of OpenSpec the agent read or wrote (Lens.openSpecChange): the last version of each of its
+     spec files, together, as one change may touch several (kind "openspec", file: the change's folder, files: how many).
+     The person starts it by its name ("/openspec-apply-change add-2fa") and names no file. */
   function offers(events) {
+    const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
     const spec = specNamed(events);
     const last = new Map();
     for (const e of events || []) {
@@ -684,6 +775,18 @@
       }
     }
     const out = [];
+    const changes = new Map(); // an OpenSpec change's folder → its spec files, in the order of their paths
+    for (const [file, o] of [...last].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      const change = lens.openSpecChange(file);
+      if (change && OPENSPEC.test(o.text) && !(spec && sameFile(file, spec))) changes.set(change, [...(changes.get(change) || []), { file, ...o }]);
+    }
+    for (const [change, parts] of changes) {
+      for (const p of parts) last.delete(p.file);
+      // a heading before each file, when there are several: it ends the section of the file before
+      const text = parts.length > 1 ? parts.map((p) => "# " + p.file + "\n\n" + p.text.trim() + "\n").join("\n") : parts[0].text;
+      const n = parse(text).requirements.length;
+      if (n) out.push({ file: change, kind: "openspec", n, files: parts.length, text, seq: Math.max(...parts.map((p) => p.seq)) });
+    }
     for (const [file, o] of last) {
       const reqs = parse(o.text).requirements;
       const n = reqs.filter((r) => !r.auto).length;
@@ -693,7 +796,7 @@
     // the named one first, then the newest
     return out
       .sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq)
-      .map(({ file, kind, n, text }) => ({ file, kind, n, text }));
+      .map(({ file, kind, n, files, text }) => ({ file, kind, n, ...(files ? { files } : {}), text }));
   }
   return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, specNamed, namesRequirement };
 });

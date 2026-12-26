@@ -2610,7 +2610,7 @@
        end); `end` is the last line, from a command that printed to the end, when no Read said it. */
     const docLines = {};
     const docPart = (full, start, text, r, total, to, end) => {
-      if (!DOC_RX.test(full) || !namedBefore(full) || !(start >= 1)) return;
+      if (!DOC_RX.test(full) || !(namedBefore(full) || openSpecChange(full)) || !(start >= 1)) return;
       const d = docLines[full] || (docLines[full] = { lines: [], total: 0, blank: [] });
       const ls = String(text).replace(/\n$/, "").split("\n");
       ls.forEach((l, i) => (d.lines[start - 1 + i] = l));
@@ -2893,6 +2893,9 @@
                 ? tur.seenContent
                 : null;
           if (readWhole != null && r.kind === "read" && r.file && isTestFile(r.file, cfg)) r.seen_content = readWhole.slice(0, 200000);
+          /* a spec file of an OpenSpec change read whole keeps its text (0.8.20), also in a Cursor Agent CLI log: the person
+             names the change alone ("/openspec-apply-change add-2fa"), so namedBefore does not know the file */
+          if (readWhole != null && r.kind === "read" && r.doc_content == null && openSpecChange(r.file)) r.doc_content = readWhole.slice(0, 100000);
           // the output, and a test run's result: before the command's files, which go before a run they came before
           const c = b.content;
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
@@ -3849,6 +3852,12 @@
   /* A document's text is kept as doc_content (0.1.130), for no check: the Specification section offers a document of
      test cases the agent wrote (LensSpec.offers), and its text was dropped here with the rest. */
   const DOC_RX = /\.(?:md|markdown|txt|rst|adoc)$/i;
+  /* The folder of the OpenSpec change a spec file is part of (0.8.20): openspec/changes/add-2fa/specs/auth/spec.md →
+     openspec/changes/add-2fa, or "". Not an archived change, which is done (a folder deeper,
+     changes/archive/2026-01-02-add-2fa/), nor the main specs (openspec/specs/), which
+     say what the product does already and not what this task asks for. */
+  const OPENSPEC_FILE = /^((?:.*\/)?openspec\/changes\/[^/]+)\/specs\/(?:.+\/)?spec\.md$/;
+  const openSpecChange = (/** @type {string} */ f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
   /* A test file in a language the profile does not read (0.8.7): test_k5.py in a qa-ts session. Its text is for the
      specification's coverage alone (other_tests, LensSpec.coverage), no check reads it. By its name, as a runner finds
      it: a helper beside the tests names no requirement. Not a copy in a temporary folder: a mutated one covers nothing. */
@@ -4411,7 +4420,8 @@
   // 38: a here-document's file and an rm's target from all the `cd`s before them in the command (cdFolder, 0.8.10)
   // 39: a call a PreToolUse hook blocked is a refusal too (0.8.11)
   // 40: the text of another single stack's code files is kept, for its own checks (0.8.12)
-  const IMPORT_GEN = 40;
+  // 41: a spec file of an OpenSpec change the agent read keeps its text, to be offered as the specification (0.8.20)
+  const IMPORT_GEN = 41;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4511,6 +4521,17 @@
     if (s.events.some((e) => e.at_end)) return false;
     const cfg = profile(s.profile);
     return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
+  }
+  /* A session with no specification, imported before 0.8.20 (IMPORT_GEN 41), whose agent read a spec file of an OpenSpec
+     change with no text kept. Not a Cursor transcript, which has no results: a new import finds no text either. */
+  function openSpecUnkept(s) {
+    if (String(s.spec || "").trim()) return false;
+    if (s.agent !== "claude-code" && !(s.agent === "cursor" && /"readToolCall"/.test(String(s.source_text || "")))) return false;
+    return s.events.some((e) => {
+      if (e.doc_content != null) return false;
+      const sh = e.kind === "run_other" && e.tool === "Bash" ? shellDocRead(e.cmd) : null;
+      return !!openSpecChange(e.kind === "read" && e.tool === "Read" ? e.file : sh ? sh.file : "");
+    });
   }
   function otherTestsUnkept(s) {
     const c = s.coverage;
@@ -4746,6 +4767,7 @@
     if ((s.importGen || 0) < 38 && cdChainBefore0810(s)) return true;
     if ((s.importGen || 0) < 36 && otherTestsUnkept(s)) return true;
     if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
+    if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -9171,6 +9193,7 @@
     taskId,
     guessTask,
     REQ_KEY,
+    openSpecChange,
     RULES,
     calibLevel,
     parseTests,

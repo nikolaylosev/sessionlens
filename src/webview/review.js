@@ -515,7 +515,7 @@ export function renderReview() {
   $("#spec-offer").innerHTML = offers
     .map(
       (o, i) =>
-        `<div class="row actions"><span class="muted">${esc(T(o.kind === "plan" ? "spec_offer_plan" : o.kind === "named" ? "spec_offer_named" : "spec_offer_cases", { f: o.file, n: o.n }))}</span>` +
+        `<div class="row actions"><span class="muted">${esc(T("spec_offer_" + o.kind, { f: o.file, n: o.n, files: o.files }))}</span>` +
         `<button class="btn tiny" data-offer="${i}">${esc(T("spec_offer_use"))}</button></div>`,
     )
     .join("");
@@ -819,7 +819,10 @@ export function renderCoverage(s) {
      looked like a spec nothing covered, while the high no_spec was gone. Now it says so, and an empty cell is no
      failure. A coverage stored before 0.1.121 has no hasIds and reads as one with IDs, as it did. */
   const ids = c.hasIds !== false;
-  el.innerHTML = `${ids ? "" : `<p class="muted">${T("cov_no_ids")}</p>`}<table class="cov"><tr><th>ID</th><th>${T("cov_requirement")}</th><th>${T("cov_tests")}</th></tr>${spec.requirements
+  // an OpenSpec scenario without an ID, also among others with one (0.8.20)
+  const note = spec.openspec && spec.requirements.some((r) => r.auto) ? "cov_openspec" : ids ? "" : "cov_no_ids";
+  let group = ""; // the requirement the last scenarios were of: its name is a line above them
+  el.innerHTML = `${note ? `<p class="muted">${T(note)}</p>` : ""}<table class="cov"><tr><th>ID</th><th>${T("cov_requirement")}</th><th>${T("cov_tests")}</th></tr>${spec.requirements
     .map((r) => {
       const t = c.covered[r.id] || [];
       // a requirement the task did not ask for, when it asked for some, is no gap (0.1.142)
@@ -830,7 +833,9 @@ export function renderCoverage(s) {
           : Array.isArray(c.asked) && !c.asked.includes(r.id)
             ? ["", T("cov_not_asked")]
             : ["no", T("md_none")];
-      return `<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
+      const head = r.group && r.group !== group ? `<tr><td></td><td colspan="2"><b>${esc(r.group.slice(0, 120))}</b></td></tr>` : "";
+      group = r.group || "";
+      return `${head}<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
     })
     .join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;
 }

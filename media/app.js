@@ -2556,7 +2556,7 @@ ${en.raw}`).join("\n\n\n");
     const offers = (s.spec || "").trim() ? [] : LensSpec.offers(s.events).slice(0, 3);
     $("#spec-offer").hidden = !offers.length;
     $("#spec-offer").innerHTML = offers.map(
-      (o, i) => `<div class="row actions"><span class="muted">${esc(T(o.kind === "plan" ? "spec_offer_plan" : o.kind === "named" ? "spec_offer_named" : "spec_offer_cases", { f: o.file, n: o.n }))}</span><button class="btn tiny" data-offer="${i}">${esc(T("spec_offer_use"))}</button></div>`
+      (o, i) => `<div class="row actions"><span class="muted">${esc(T("spec_offer_" + o.kind, { f: o.file, n: o.n, files: o.files }))}</span><button class="btn tiny" data-offer="${i}">${esc(T("spec_offer_use"))}</button></div>`
     ).join("");
     $("#spec-count").textContent = s.specParsed && s.specParsed.n ? T("spec_count", { n: s.specParsed.n, oos: s.specParsed.oos ? T("spec_oos", { n: s.specParsed.oos }) : "" }) + (s.specParsed.hasIds ? "" : T("spec_auto")) : (s.spec || "").trim() ? T("spec_unparsed") : T("spec_none");
     $("#spec-d").open = !s.spec;
@@ -2764,10 +2764,14 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     }
     const spec = LensSpec.parse(s.spec);
     const ids = c.hasIds !== false;
-    el.innerHTML = `${ids ? "" : `<p class="muted">${T("cov_no_ids")}</p>`}<table class="cov"><tr><th>ID</th><th>${T("cov_requirement")}</th><th>${T("cov_tests")}</th></tr>${spec.requirements.map((r) => {
+    const note = spec.openspec && spec.requirements.some((r) => r.auto) ? "cov_openspec" : ids ? "" : "cov_no_ids";
+    let group = "";
+    el.innerHTML = `${note ? `<p class="muted">${T(note)}</p>` : ""}<table class="cov"><tr><th>ID</th><th>${T("cov_requirement")}</th><th>${T("cov_tests")}</th></tr>${spec.requirements.map((r) => {
       const t = c.covered[r.id] || [];
       const cell = t.length ? ["yes", esc(t.join(", "))] : !ids || r.auto ? ["", "—"] : Array.isArray(c.asked) && !c.asked.includes(r.id) ? ["", T("cov_not_asked")] : ["no", T("md_none")];
-      return `<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
+      const head = r.group && r.group !== group ? `<tr><td></td><td colspan="2"><b>${esc(r.group.slice(0, 120))}</b></td></tr>` : "";
+      group = r.group || "";
+      return `${head}<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
     }).join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;
   }
   function precTag(stats, f) {

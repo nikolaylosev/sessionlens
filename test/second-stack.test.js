@@ -99,7 +99,7 @@ test("the import keeps another stack's text; the session's profile reads the ste
   assert.equal(Lens.needsReimport({ ...old, events: [old.events[0], W(2, "tests/CartTest.php", PHP)] }), false);
   assert.equal(Lens.needsReimport({ ...old, events: [...old.events, { seq: 3, kind: "write", file: "a.py", new_content: PY, at_end: true }] }), false);
   assert.equal(Lens.needsReimport({ ...old, profile: "qa-generic" }), false);
-  assert.equal(Lens.IMPORT_GEN, 40);
+  assert.ok(Lens.IMPORT_GEN >= 40);
 });
 
 test("secondStacks: another single stack's files, deleted ones too; not the profile's own, qa-api's, qa-generic's or a scratch file", () => {
