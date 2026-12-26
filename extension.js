@@ -14,7 +14,7 @@ const { claudeSubagents, claudeProjectsFor } = require("./media/claude-subagents
 const { claudeOutputs } = require("./media/claude-outputs.js"); // shared with the CLI
 const { withFiles } = require("./media/claude-files.js"); // shared with the CLI
 const Inbox = require("./media/inbox.js"); // shared with the CLI's MCP server (exp/mcp)
-const LensSpec = require("./media/spec.js"); // an inbox session's specification, as the panel takes it (0.8.23)
+const LensSpec = require("./media/spec.js"); // an inbox session's specification, as the panel takes it (0.9.0)
 const LensSuggest = require("./media/suggest.js"); // the orchestrator's suggested verdicts into a session (0.1.148)
 const LensReport = require("./media/report.js"); // the Report .json, as the panel exports it: an inbox item's result
 const Secrets = require("./secrets.js");
@@ -3372,7 +3372,7 @@ function activate(context) {
       devWrite("host", { text: String(m) });
     };
   }
-  // from here on a write to globalState does not bring back an older value of another key (0.8.23)
+  // from here on a write to globalState does not bring back an older value of another key (0.9.0)
   context = withLatestState(context, { log: (m) => host.log("globalState: " + m) });
   dev.context = context;
   sourceKey = context.globalState.get(SOURCE_KEY) || null;

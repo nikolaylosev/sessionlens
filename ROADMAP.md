@@ -1,6 +1,6 @@
 # SessionLens roadmap
 
-This is how we see SessionLens developing, as of version 0.8 (December 2026). There are no dates, and the order
+This is how we see SessionLens developing, as of version 0.9 (December 2026). There are no dates, and the order
 can change with feedback. To suggest something, please
 [open an issue](https://github.com/nikolaylosev/sessionlens/issues). What each version changed is in the
 [changelog](CHANGELOG.md).

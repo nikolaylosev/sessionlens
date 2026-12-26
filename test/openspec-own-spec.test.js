@@ -1,5 +1,5 @@
 "use strict";
-/* The OpenSpec change the person started is the session's specification with no click (0.8.23, the owner's decision;
+/* The OpenSpec change the person started is the session's specification with no click (0.9.0, the owner's decision;
    LensSpec.ownSpec, takeSpec, setSpec): until then every such session had no_spec, low, until its offer was taken by
    hand. Made-up content only. */
 const test = require("node:test");

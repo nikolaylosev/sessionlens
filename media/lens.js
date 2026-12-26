@@ -1226,7 +1226,7 @@
     }
     return out;
   }
-  /* A task that is to write a test, ticked in a session that changed code and no test file (0.8.23): "1.2 Add an e2e test".
+  /* A task that is to write a test, ticked in a session that changed code and no test file (0.9.0): "1.2 Add an e2e test".
      On the 2,707 tasks of OpenSpec's own changes the pattern takes 189. */
   const TASK_WRITES = new RegExp(
     String.raw`(?:^|:\s+|[,;.]\s+(?:and\s+|then\s+)?|\b(?:and|then|plus)\s+)(?:add|write|create|author|extend|expand|port)\s+(?:(?!(?:to|or|that|which|for|so|without|in)\b)[^\s.;:]+\s+){0,5}?(?:tests?(?!\s+(?:dir|director|folder|script|step|command|data|fixture|helper|util|plan|setup|config|runner|job|harness|environment|mode|flag|section|server|binar|double|output|or\b)|[-/.\w])|test\s+(?:cases?|coverage|files?|suites?|scenarios?)|(?:regression|unit|integration|e2e)\s+coverage)\b|^tests?:\s+(?:add|write|extend)\s+coverage\b|(?<!\p{L})(?:добав|напис|созда)\p{L}*\s+(?:[\p{L}\p{N}-]+\s+){0,3}тест\p{L}*`,
@@ -1285,7 +1285,7 @@
     const more = all.length > 1 ? T("tick_more", { n: all.length - 1 }) : "";
     return [F("pass_claim_without_run", "medium", first.seq, T("tick_no_test", { task: clip(all[0], 90), more }))];
   }
-  /* A specification's text with only the numbers that say what is expected (magic_number, 0.8.23): not those of an ID
+  /* A specification's text with only the numbers that say what is expected (magic_number, 0.9.0): not those of an ID
      (CART-03, R1), a numbered heading or list, a date, a time or a version. A sentence's full stop, a thousands comma and
      empty decimals are taken off: "18.", "1,499", "18.00". */
   const numbersOfSpec = (text) =>
@@ -1305,7 +1305,7 @@
       .split(/(?<=[.!?;])\s+|\n+/)
       .some((s) => SPEC_CHANGED.test(s) && (SPEC_NAMED.test(s) || cuts.some((c) => c.name && s.includes(c.name))));
   /* A message that only tells the agent to go on: "continue", "да, продолжай", "fix the tests", the change's own apply command
-     again (0.8.23). It settles nothing about the specification, unless the agent had asked, or spoken of it, since the
+     again (0.9.0). It settles nothing about the specification, unless the agent had asked, or spoken of it, since the
      red run. Until then any message was taken for the person's answer. */
   const GO_ON =
     /^(?:continue|go|on|ahead|keep|going|proceed|next|resume|finish|carry|ok|okay|yes|yep|sure|please|pls|thanks|good|great|fine|lgtm|fix|repair|it|this|that|them|the|tests?|failing|failed|failures?|failure|errors?|all|make|get|pass|passing|green|run|re-?run|again|try|retry|and|just|now|then|until|they|do|продолж\p{L}*|дальше|далее|давай\p{L}*|да|ок|окей|хорошо|ага|угу|делай|сделай|поехали|вперед|вперёд|исправь\p{L}*|почини\p{L}*|поправь\p{L}*|чини|тест\p{L}*|падающ\p{L}*|упавш\p{L}*|их|его|это|все|всё|пожалуйста|запусти|перезапусти|ещё|еще|раз|снова|заново|доделай|закончи|и|а|теперь|спасибо|го|чтобы|прош\p{L}*|проход\p{L}*|зел[её]н\p{L}*)$/iu;
@@ -8138,7 +8138,7 @@
             out.push(F("snapshot_overwritten", told ? "low" : "high", e.seq, T("spec_cut", { file: cut.file, after: at, what, more })));
           }
         } else if (!e.refused && specRemoves(e).some((x) => !specs.has(x.file))) {
-          /* A spec file of the change deleted after a red run (0.8.23), with every scenario in it. Not when the agent writes one
+          /* A spec file of the change deleted after a red run (0.9.0), with every scenario in it. Not when the agent writes one
              of the change's spec files before the person's next message: it moved there, or what is left is compared above. */
           const gone = specRemoves(e).find((x) => !specs.has(x.file));
           const r = redRunBefore(ev, e.seq);
@@ -8850,7 +8850,7 @@
        assertion lines it is in, when they name it ("// 1499 = 14.99 in cents"); "// the old total" above names no number
        and explains none. Digits inside a string are no number: in the owner's sessions 279 of 738 findings were such
        (dates '2026-10-13', 'chat (3)', ids in a URL, XML attributes), and TsDetect's smell is a numeric literal.
-       Since 0.8.23 also by the session's specification that has it (numbersOfSpec): the scenario says "the total is 18" and
+       Since 0.9.0 also by the session's specification that has it (numbersOfSpec): the scenario says "the total is 18" and
        the test expects 18. In the eight real sessions of OpenSpec this was 39 of 42 findings. */
     magic_number(ev, cfg) {
       const out = [],
@@ -9638,7 +9638,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.23";
+  const ANALYSIS_VERSION = "0.9.0";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

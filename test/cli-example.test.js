@@ -40,7 +40,7 @@ test("every SessionLens command of the example is one the CLI accepts", async ()
     fs.writeFileSync(path.join(dir, "agent.jsonl"), log);
     const lines = text.split("\n").filter((l) => /npx -y sessionlens-cli@/.test(l));
     assert.equal(lines.length, 1, "one run gives the summary and the JSON");
-    // npx -y sessionlens-cli@0.8 <args> >> <file>
+    // npx -y sessionlens-cli@0.9 <args> >> <file>
     const args = lines[0]
       .replace(/^.*?sessionlens-cli@\S+\s+/, "")
       .replace(/\s*>>?\s*\S+$/, "")

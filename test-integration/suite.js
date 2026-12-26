@@ -70,7 +70,7 @@ it("migrates sessions from globalState (the 0.1.100 format) into files", async (
   );
 });
 
-// 0.8.23: VS Code's late copy of an older write (latest-state.js), which made the case above fail once
+// 0.9.0: VS Code's late copy of an older write (latest-state.js), which made the case above fail once
 it("a write keeps what was written just before it", async () => {
   const gs = api.context.globalState;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

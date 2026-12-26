@@ -757,7 +757,7 @@
   /* What the agent wrote in the session that could be its specification (0.1.130): a plan it saved with Playwright's
      planner (the step's plan), or a document it wrote (.md, .txt) whose requirements have IDs, two at least (a document
      of test cases: "### NAV-01. …"). The last version of each file, newest first. The panel offers them while the
-     session has no specification; only a change the person started is taken with no click (ownSpec, 0.8.23).
+     session has no specification; only a change the person started is taken with no click (ownSpec, 0.9.0).
      → [{ file, kind: "plan" | "cases" | "named" | "openspec", n, text }]
      Since 0.1.140 also the specification the person named (specNamed), as the session has its whole text: read whole
      (the import keeps it then) or written. Any requirement counts for it, with an ID or numbered by the parser: the
@@ -812,7 +812,7 @@
       .sort((a, b) => Number(b.kind === "named") - Number(a.kind === "named") || b.seq - a.seq)
       .map(({ file, kind, n, files, text }) => ({ file, kind, n, ...(files ? { files } : {}), text }));
   }
-  /* The specification a session takes at import with no click (0.8.23, the owner's decision): the OpenSpec change the person
+  /* The specification a session takes at import with no click (0.9.0, the owner's decision): the OpenSpec change the person
      started (Lens.openSpecPlan), when it is the only one of the session and the person named no specification. Not one the
      agent took something out of: what is left would read as covered. → an offer, or null */
   function ownSpec(events, cfg) {

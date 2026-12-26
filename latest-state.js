@@ -1,6 +1,6 @@
 // @ts-check
 "use strict";
-/* globalState that does not go back to an older value (0.8.23). Nothing here requires "vscode".
+/* globalState that does not go back to an older value (0.9.0). Nothing here requires "vscode".
 
    VS Code sends each write of an extension's globalState back to the extension about 0.2 s later (the window writes
    to disk after 100 ms, the main process tells the windows after another 100 ms), and the extension takes that copy

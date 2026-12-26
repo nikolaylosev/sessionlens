@@ -241,7 +241,7 @@ test("not magic: a regex literal, cents named with two decimals, a named option,
   assert.deepEqual(py("    assert wait_for(page, delay=7) == 2\n"), ["low: tests/test_cart.py: test_total"], "a time keyword");
 });
 
-// 0.8.23
+// 0.9.0
 test("a number the specification has is explained by it", () => {
   const cfg = () => Lens.profile("qa-ts");
   const with_ = (spec, nums) => {

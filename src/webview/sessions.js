@@ -283,7 +283,7 @@ export async function importText(text, name, from = {}) {
       seg: null,
       importGen: Lens.IMPORT_GEN,
     };
-    LensSpec.takeSpec(s, cfg); // the OpenSpec change the person started (0.8.23)
+    LensSpec.takeSpec(s, cfg); // the OpenSpec change the person started (0.9.0)
     analyze(s, "import");
     await putNew(s);
     last = id;
