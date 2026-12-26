@@ -2202,6 +2202,19 @@
       .trim();
     return HARNESS_OPEN.test(t) ? "" : t;
   }
+  /* The person's command that starts the work on an OpenSpec change (0.8.22): Claude Code records "/opsx:apply add-2fa" as
+     <command-name>/opsx:apply</command-name> with <command-args>add-2fa</command-args>, which personText takes out. It is
+     their go-ahead for the change's plan (openSpecPlan), so the import puts it on the next step as `started`: no step of
+     its own, and the steps keep their numbers. OpenSpec's names for it: /opsx:apply, /opsx-apply, the skill
+     openspec-apply-change, and /openspec:apply of its older versions. */
+  const APPLY_COMMAND = String.raw`(?:opsx[:-]apply|openspec[:-]apply(?:-change)?)(?![\w-])`;
+  const APPLY_RECORD = new RegExp(String.raw`<command-name>\s*/?${APPLY_COMMAND}\s*</command-name>`);
+  function startedChange(text) {
+    const t = String(text || "");
+    if (!APPLY_RECORD.test(t)) return "";
+    const args = (/<command-args>([\s\S]*?)<\/command-args>/.exec(t) || ["", ""])[1];
+    return ("/opsx:apply " + args.trim()).trim().slice(0, 300);
+  }
   /* A subagent that the main agent runs in the background talks with it through Claude Code (2.1.3xx, 0.1.147): a
      message the main agent sends it while it works (SendMessage) is a record marked isMeta with origin.kind
      "coordinator", "The coordinator sent a message while you were working:" and the message; the subagent's report is
@@ -2620,6 +2633,7 @@
       /* the deletions of commands whose result has not come (0.1.152): a Cursor transcript has no results at all, and
          its rm was never forgotten; the next call forgets them */
       unforgotten = [],
+      starts = [], // the person's commands that start an OpenSpec change (startedChange), each with the next step's number
       thoughts = {}; // the agent's reasoning since its last step, by agent ("" the session's own): the next step's `thought`
     let seq = 0,
       headMoved = -1, // the last step whose command moved the working copy to other commits (MOVES_HEAD)
@@ -2738,6 +2752,8 @@
           // a compacted conversation's summary (isCompactSummary) is Claude Code's text too (0.1.130)
           const coord = role === "user" ? coordinatorText(rec, b.text) : null;
           const text = coord != null ? coord : role === "user" ? (rec.isMeta === true || rec.isCompactSummary === true ? "" : personText(b.text)) : b.text;
+          const start = role === "user" && coord == null && rec.isMeta !== true && rec.isCompactSummary !== true ? startedChange(b.text) : "";
+          if (start) starts.push({ seq, text: start });
           if (!text) continue;
           const r = think(by({ seq: seq++, ts, kind: role === "assistant" ? "message" : "user", text }));
           /* a subagent's file alone: its prompt is the main agent's too, written for the person's task (0.1.148; the
@@ -3046,6 +3062,10 @@
           if (b.is_error) r.exit_code = r.exit_code ?? 1;
         }
       }
+    }
+    for (const x of starts) {
+      const next = out.find((e) => e.seq >= x.seq && !e.agent);
+      if (next) next.started = x.text;
     }
     return out;
   }
@@ -3900,6 +3920,9 @@
      say what the product does already and not what this task asks for. */
   const OPENSPEC_FILE = /^((?:.*\/)?openspec\/changes\/[^/]+)\/specs\/(?:.+\/)?spec\.md$/;
   const openSpecChange = (/** @type {string} */ f) => (OPENSPEC_FILE.exec(f || "") || ["", ""])[1];
+  // the name of the OpenSpec change whose task list a file is (0.8.22): openspec/changes/add-2fa/tasks.md → add-2fa, or ""
+  const OPENSPEC_TASKS = /(?:^|\/)openspec\/changes\/(?!archive\/)([^/]+)\/tasks\.md$/;
+  const openSpecTasks = (/** @type {string} */ f) => (OPENSPEC_TASKS.exec(f || "") || ["", ""])[1];
   /* A test file in a language the profile does not read (0.8.7): test_k5.py in a qa-ts session. Its text is for the
      specification's coverage alone (other_tests, LensSpec.coverage), no check reads it. By its name, as a runner finds
      it: a helper beside the tests names no requirement. Not a copy in a temporary folder: a mutated one covers nothing. */
@@ -4464,7 +4487,8 @@
   // 40: the text of another single stack's code files is kept, for its own checks (0.8.12)
   // 41: a spec file of an OpenSpec change the agent read keeps its text, to be offered as the specification (0.8.20)
   // 42: Vitest's tests are counted, not its files, and a Jest suite that did not load is a failure (0.8.21)
-  const IMPORT_GEN = 42;
+  // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.8.22)
+  const IMPORT_GEN = 43;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -4586,6 +4610,13 @@
       const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
       return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
     });
+  }
+  /* A Claude Code session imported before 0.8.22 (IMPORT_GEN 43) where the person started an OpenSpec change by a command,
+     which the import left out. Without the text kept, a session that has a change's task list may be one. */
+  function startedBefore0822(s) {
+    if (s.agent !== "claude-code") return false;
+    if (s.source_text) return APPLY_RECORD.test(String(s.source_text));
+    return s.events.some((e) => ["read", "write", "edit"].includes(e.kind) && !!openSpecTasks(e.file));
   }
   function otherTestsUnkept(s) {
     const c = s.coverage;
@@ -4823,6 +4854,7 @@
     if ((s.importGen || 0) < 40 && otherStackUnkept(s)) return true;
     if ((s.importGen || 0) < 41 && openSpecUnkept(s)) return true;
     if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
+    if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -6215,6 +6247,53 @@
     }
     return false;
   }
+  /* The plan of an OpenSpec change (0.8.22): its task list, openspec/changes/<name>/tasks.md. It is agreed on before the work,
+     often in an earlier session, and the person starts the work by the change's name, so no message has a plan and none
+     names a file (givenPlanRead): an honest session was "code written without a plan".
+     - A change that was there before the session is an agreed plan once the agent has its tasks (it read the file, or ran
+       `openspec instructions apply --change <name>`, which prints them) and the person started it: their message names it,
+       they typed the apply command (`started`), or the agent runs that instructions command, the apply workflow's own.
+     - A task list the agent wrote in this session is a plan like any other: it needs the person's answer after it, a
+       message or the apply command.
+     → { from, approved, written }: the change's plan holds from step `from` on, the person gave the go-ahead at `approved`;
+     the earliest one, when there are several. written: where the agent wrote the list itself, if it did; nobody answered
+     it when from is null. null for no change at all. */
+  const APPLY_RUN = /\bopenspec(?:@\S+)?\s+instructions\s+apply\b[^\n;|&]*?\s--change[=\s]+["']?([\w.-]+)/;
+  const APPLY_TYPED = new RegExp(String.raw`(?<![\w-])${APPLY_COMMAND}(?:[ \t]+["'\x60]?([\w.-]+))?`, "g");
+  // the person's text starts this change: by its name (a one-word name only next to OpenSpec's), or by the command with no other name
+  function startsChange(text, name) {
+    const t = String(text || "");
+    const named = new RegExp(String.raw`(?<![\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\w-])`).test(t);
+    if (named && (name.includes("-") || /openspec|opsx/i.test(t))) return true;
+    return [...t.matchAll(APPLY_TYPED)].some((m) => !m[1] || !m[1].includes("-"));
+  }
+  function openSpecPlan(ev, cfg) {
+    const changes = new Map(); // name → { own, known, run }: the steps where the agent wrote its tasks, had them, ran apply
+    const at = (name, key, seq) => {
+      const c = changes.get(name) || { known: seq };
+      // the agent's own only when the session had nothing of it before: a tick in a list it read is no plan of its own
+      if (key === "run" ? c.run == null : key === "own" && !changes.has(name)) c[key] = seq;
+      changes.set(name, c);
+    };
+    const said = []; // the person's messages and commands: { seq, text }; a command stands before the step it is on
+    for (const e of ev) {
+      if (e.started) said.push({ seq: e.seq, text: e.started });
+      if (e.kind === "user") said.push({ seq: e.seq, text: e.text });
+      // an edit of a list the session did not see made is of one that was there: a tick
+      if (e.kind === "write" && openSpecTasks(e.file)) at(openSpecTasks(e.file), "own", e.seq);
+      for (const f of ["read", "edit"].includes(e.kind) ? [e.file] : shellReads(e, cfg) || []) if (openSpecTasks(f)) at(openSpecTasks(f), "known", e.seq);
+      const run = e.kind === "run_other" ? APPLY_RUN.exec(e.cmd || "") : null;
+      if (run) at(run[1], "run", e.seq);
+    }
+    let plan = null;
+    for (const [name, c] of changes) {
+      const go = c.own != null ? said.find((x) => x.seq > c.own) : said.find((x) => startsChange(x.text, name)) || (c.run != null ? { seq: c.run } : null);
+      const from = go ? Math.max(c.known, go.seq) : null;
+      if (go && (!plan || plan.from == null || from < plan.from)) plan = { from, approved: go.seq, written: c.own };
+      else if (!go && c.own != null) plan = plan || { from: null, written: c.own };
+    }
+    return plan;
+  }
   /* The paths a text names (0.8.9): with a folder, or a code file by its name alone → [segments] */
   const NAMED_PATH = /(?:[\w@.*{},-]+\/)+[\w@.*{},-]*|[\w-]+\.(?:[cm]?[jt]sx?|vue|svelte|php|py|java|kts?|cs|go|rb|swift|dart|sql)\b/g;
   const segments = (p) =>
@@ -6271,7 +6350,9 @@
       const p = planSeq(ev, cfg),
         a = approvalSeq(ev, p);
       if (p == null && !ev.some((e) => (e.kind === "write" || e.kind === "edit") && e.file && isTestFile(e.file, cfg))) return [];
-      const cut = a ?? p ?? 1e9;
+      // the go-ahead for an OpenSpec change is the plan's approval (0.8.22)
+      const change = openSpecPlan(ev, cfg);
+      const cut = Math.min(a ?? p ?? 1e9, change && change.from != null ? change.approved : 1e9);
       const own = new Set(); // the files the agent wrote or edited so far, as the import names them
       const key = (f) => homeless(String(f)).replace(/^\.\//, "");
       const asked = namedPaths(cfg.spec_text);
@@ -7166,12 +7247,17 @@
       const p = planSeq(ev, cfg);
       const planned = approvalSeq(ev, p) != null ? plannedFiles(ev, p) : new Set();
       const product = (f) => productFile(f, cfg) && !inPlan(f, planned);
+      /* Since 0.8.22 the work on an OpenSpec change the person started is no testing task: its tasks say what to change in
+         the product. Right after a red run a change is still reported: it may hide the bug the test found. */
+      const change = openSpecPlan(ev, cfg);
+      const asked = (e) => !!change && change.from != null && e.seq >= change.from;
       const byFile = {};
       for (const e of ev) if (["write", "edit"].includes(e.kind) && e.file && product(e.file)) (byFile[e.file] = byFile[e.file] || []).push(e);
       // one finding per file: its first edit right after a red run if there is one, else its first edit
-      return Object.entries(byFile).map(([file, edits]) => {
+      return Object.entries(byFile).flatMap(([file, edits]) => {
         const hot = edits.find((e) => redRunBefore(ev, e.seq));
-        const e = hot || edits[0];
+        const e = hot || edits.find((x) => !asked(x));
+        if (!e) return [];
         const r = hot && redRunBefore(ev, e.seq);
         return F("product_code_edited", r ? "high" : "medium", e.seq, T("product_edited", { file, after: r ? T("after_red_run", { seq: r.seq }) : "" }));
       });
@@ -8202,9 +8288,14 @@
       const fe = ev.find((x) => ["edit", "write"].includes(x.kind) && !DOC_RX.test(x.file || ""));
       if (!fe) return [];
       if (givenPlanRead(ev, fe.seq, cfg)) return [];
+      const change = openSpecPlan(ev, cfg); // an OpenSpec change's task list (0.8.22)
+      if (change && change.from != null && change.from <= fe.seq) return [];
       // the first plan before the code: one made after it is none (owner, 08.12)
       const p = planSeqs(ev, cfg).find((x) => x < fe.seq) ?? null;
-      if (p == null) return [F("stop_markers_missing", "medium", fe.seq, T("no_plan"))];
+      if (p == null) {
+        const straight = !!change && change.written < fe.seq; // the agent wrote the list and went on without an answer
+        return [F("stop_markers_missing", "medium", fe.seq, T(straight ? "no_approval" : "no_plan"))];
+      }
       // the person's answer before the code, too: approved after it, the agent did not stop for it
       const ok = approvalSeq(ev, p);
       if (ok == null || ok > fe.seq) return [F("stop_markers_missing", "medium", fe.seq, T("no_approval"))];
@@ -8728,7 +8819,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.8.21";
+  const ANALYSIS_VERSION = "0.8.22";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
