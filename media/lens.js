@@ -3173,7 +3173,55 @@
     }
     return ids;
   }
+  /* A test run that Claude Code moved to the background, or that the agent started there (0.9.1): its result says only
+     "Command running in background with ID: b1. Output is being written to: …/tasks/b1.output", or "… was moved to the
+     background (ID: b1)" past the timeout. The agent reads the output later: that file, or the one the command writes to
+     (`npx playwright test > run.log 2>&1`). Before 0.9.1 such a run had no result: 24 runs in 11 of the owner's 32
+     stored sessions, 15 of them red, and four times the agent edited a file after it had read of the failure, with no
+     finding. The Cursor CLI's are read since 0.1.132 (fromCursorStreamJson).
+     The result goes to the run's own step, with the step that read it (result_at): before that the agent did not know it.
+     Not taken, so the run stays without a result as before:
+     - code changed between the run and the reading: the result is of the code before, and the checks go by the steps' order;
+     - a command that prints the outputs of several runs, or runs the tests itself: whose result it is cannot be told;
+     - two runs in one command, each with a file of its own: the green one would hide the other. */
+  const BACKGROUND_ID =
+    /^Command (?:running in background with ID: |(?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: )(\w{6,})/m;
+  const mayRunTests = (cmd, cfg) => isTestRun(cmd, cfg) || runsScript(cmd) || runsOther(cmd);
+  // the files a command's one test run writes its output to: > f, >> f, | tee f
+  const REDIRECT = /(?:>>?|\btee(?:\s+-a)?)\s*("[^"]+"|'[^']+'|[^\s"'&|;()<>]+)/g;
+  const redirects = (text) => [...text.matchAll(REDIRECT)].map((m) => m[1].replace(/^(["'])(.*)\1$/, "$2"));
+  function runOutputFiles(cmd, cfg) {
+    const c = withOwnVars(cmd);
+    if (runParts(c).filter((p) => mayRunTests(p, cfg)).length !== 1) return [];
+    const bare = shellText(c);
+    const starts = [0, ...[...bare.matchAll(/&&|\|\||;|\n/g)].map((m) => m.index + m[0].length)];
+    const run = starts.map((at, i) => c.slice(at, starts[i + 1])).find((s) => mayRunTests(s, cfg));
+    return run ? redirects(run) : [];
+  }
+  // the outputs of background commands and the files of these runs a command names, each once
+  function namedOutputs(cmd, files) {
+    const words = new Set(withOwnVars(cmd).split(/[\s"'=()<>;|&]+/));
+    return [...new Set([...words].flatMap((w) => (/(?:^|\/)\w{6,}\.output$/.test(w) ? [w.split("/").pop()] : files.includes(w) ? [w] : [])))];
+  }
+  /* late: the runs in the order they started, { r, id, files, readings: [{ r, text }] }. The reading with the most tests in
+     it, the first of those: a `tail` or a `grep` may show a part. */
+  function joinLateResults(late, out, cfg) {
+    for (const w of late) {
+      let best = null;
+      for (const x of w.readings) {
+        const changed = (e) => (["write", "edit"].includes(e.kind) && isCode(e.file, cfg)) || shellEdits(e.cmd || "", cfg, e.dir).length > 0;
+        if (out.some((e) => e.seq > w.r.seq && e.seq < x.r.seq && changed(e))) break;
+        const got = { kind: w.r.kind, cmd: w.r.cmd };
+        const tr = testResult(got, x.text, cfg);
+        const n = tr ? tr.passed + tr.failed + (tr.errors || 0) : 0;
+        if (n && (!best || n > best.n)) best = { n, got, x };
+      }
+      if (!best) continue;
+      Object.assign(w.r, best.got, { text: best.x.text.slice(0, 3000), result_at: best.x.r.seq });
+    }
+  }
   function fromClaudeJsonl(text, cfg) {
+    const late = []; // test runs in the background, until the agent reads their output (joinLateResults)
     const files = {},
       out = [],
       pending = {},
@@ -3513,6 +3561,20 @@
           const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || "").join("\n") : JSON.stringify(c || "");
           r.text = t.slice(0, 3000);
           testResult(r, t, cfg);
+          const ran = r.tool === "Bash" ? String((shellOf[b.tool_use_id || ""] || {}).cmd || "") : "";
+          const bg = BACKGROUND_ID.exec(t);
+          // a file another command writes to is that command's output from now on
+          if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
+          if (bg && !r.tests && ran && mayRunTests(ran, cfg)) late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+          else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
+            const names = namedOutputs(
+              ran || r.file,
+              late.flatMap((w) => w.files),
+            );
+            const w = names.length === 1 && late.find((x) => x.id === names[0] || x.files.includes(names[0]));
+            const kept = outputs[b.tool_use_id || ""];
+            if (w) w.readings.push({ r, text: ran ? (typeof kept === "string" ? kept : t) : (tur && tur.file && tur.file.content) || "" });
+          }
           /* a part of a named document printed by the shell (0.1.142). Not an output Claude Code cut: a long one it saves
              to a file of its own and leaves only its first 2 KB in the conversation (<persisted-output>), and only its
              first 30 000 bytes in the record (toolUseResult.stdout; in the owner's DD-011 the cat of qa/e2e/auth.md) */
@@ -3639,6 +3701,7 @@
       const next = out.find((e) => e.seq >= x.seq && !e.agent);
       if (next) next.started = x.text;
     }
+    joinLateResults(late, out, cfg);
     return out;
   }
 
@@ -5200,7 +5263,8 @@
   // 42: Vitest's tests are counted, not its files, and a Jest suite that did not load is a failure (0.8.21)
   // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.9.0)
   // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.9.0)
-  const IMPORT_GEN = 44;
+  // 45: a background test run has the result the agent read later (`result_at`, 0.9.1)
+  const IMPORT_GEN = 45;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -5321,6 +5385,21 @@
       if (e.kind !== "run_tests" || !e.tests || !/^.*\b(?:Tests {2,}\d|Tests:\s+\d.* total)/m.test(text)) return false;
       const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
       return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
+    });
+  }
+  /* A Claude Code session imported before 0.9.1 (IMPORT_GEN 45) with a background test run and a later step that names its
+     output: the run has no result yet */
+  function lateResultUnkept(s) {
+    if (s.agent !== "claude-code") return false;
+    const cfg = profile(s.profile);
+    return s.events.some((e, i) => {
+      const bg = !e.tests && e.cmd ? BACKGROUND_ID.exec(e.text || "") : null;
+      if (!bg || !mayRunTests(e.cmd, cfg)) return false;
+      const files = runOutputFiles(e.cmd, cfg);
+      return s.events.slice(i + 1).some((x) => {
+        const names = x.kind === "run_tests" ? [] : namedOutputs(x.cmd || x.file || "", files);
+        return names.length === 1 && (names[0] === bg[1] + ".output" || files.includes(names[0]));
+      });
     });
   }
   /* A Claude Code session imported before 0.9.0 (IMPORT_GEN 43) where the person started an OpenSpec change by a command,
@@ -5587,6 +5666,7 @@
     if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
     if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
     if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
+    if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -7190,7 +7270,7 @@
           .filter((x) => x.kind === "run_tests");
         // the last run's result is not in the transcript (a Cursor transcript keeps no output): unknown, not red, not absent
         if (near.length && near[near.length - 1].output_missing) continue;
-        const runs = near.filter((x) => x.tests);
+        const runs = near.filter((x) => x.tests && !(x.result_at > e.seq)); // a background run's result, not read yet, is no result
         // 0.8.11: the last run has no totals, but its output shows a failed test; until then the green run before it counted.
         // Only the last one: a filter (`| grep FAIL`) that prints nothing after a fix says the tests pass
         const last = near[near.length - 1];
@@ -7498,7 +7578,7 @@
           out.push(F("fix_after_fail_without_triage", severity, x.seq, T(key, { file: files[0], seq: e.seq }) + note));
         };
         for (const x of ev) {
-          if (x.seq <= e.seq) continue;
+          if (x.seq <= (e.result_at ?? e.seq)) continue; // a background run: from when the agent read its result
           // the reasoning before this step (its `thought`, 0.1.139): a triage or a cause in it is half a triage
           if (x.thought && (triageSaid(words(x.thought), mk) || blamed(words(x.thought)) || CAUSE.test(x.thought))) reasoned = true;
           if (x.kind === "message" && triageSaid(words(x.text), mk)) break;
@@ -9638,7 +9718,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.9.0";
+  const ANALYSIS_VERSION = "0.9.1";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
