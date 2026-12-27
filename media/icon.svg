@@ -3,6 +3,15 @@
     <mask id="lens-cut">
       <rect width="24" height="24" fill="#fff"/>
       <circle cx="14.6" cy="14.9" r="5.4" fill="#000"/>
+      <g transform="translate(-5.9 -4.4) scale(.0335)" fill="#000" stroke="#000">
+        <path d="M384 300C400 206 474 154 562 162C672 172 748 244 772 366L744 400L388 304Z" stroke-width="110"/>
+        <path d="M388 304L632 370" stroke-width="150"/>
+      </g>
+    </mask>
+    <mask id="hat-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff" stroke="none"/>
+      <path d="M340 291L720 394" stroke="#000" stroke-width="124"/>
+      <circle cx="744" cy="386" r="86" fill="#000" stroke="none"/>
     </mask>
   </defs>
   <g mask="url(#lens-cut)">
@@ -15,4 +24,9 @@
   <line x1="17.4" y1="17.7" x2="21.8" y2="22.1" stroke-width="2"/>
   <line x1="12.9" y1="14" x2="16.3" y2="14"/>
   <line x1="12.9" y1="15.9" x2="15" y2="15.9"/>
+  <g transform="translate(-5.9 -4.4) scale(.0335)">
+    <path d="M384 300C400 206 474 154 562 162C672 172 748 244 772 366L744 400L388 304Z" fill="currentColor" stroke="none" mask="url(#hat-cut)"/>
+    <path d="M388 304L632 370" stroke-width="68"/>
+    <circle cx="744" cy="386" r="54" fill="currentColor" stroke="none"/>
+  </g>
 </svg>
