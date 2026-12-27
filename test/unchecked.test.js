@@ -86,6 +86,9 @@ test("the notes: what was not checked, and the profile the session looks like", 
     ["yellow", false, "Not checked"],
     "yellow: code without a plan, which says nothing of the work",
   );
+  // the run itself is seen since 0.9.1, and with one of the profile's own runners beside it the session is checked
+  assert.equal(of(PY, "qa-ts").events.filter((e) => e.kind === "run_tests").length, 1);
+  assert.equal(LensReport.checked(of(PY + "\n" + tool("p", "Bash", { command: "npx playwright test" }, "  1 passed (2s)").join("\n"), "qa-ts")), true);
   const ok = LensReport.json(of(TS, "qa-ts"));
   assert.ok(!("checked" in ok));
   assert.deepEqual([LensReport.verdictLabel(ok), LensReport.verdictLabel({ verdict: "red" })], ["Red", "Red"]);

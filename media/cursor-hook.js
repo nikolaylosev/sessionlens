@@ -2210,9 +2210,10 @@ var require_lens = __commonJS({
       }
       const runners = {
         pytest(out) {
-          if (!/\d+ (passed|failed|error)/.test(out)) return null;
+          const counts = [...out.matchAll(/(?<![=\d.])(\d+) (passed|failed|error)/g)];
+          if (!counts.length) return null;
           const r = { passed: 0, failed: 0, errors: 0, failed_names: [] };
-          for (const m of out.matchAll(/(\d+) (passed|failed|error)/g)) {
+          for (const m of counts) {
             const n = +m[1];
             if (m[2] === "passed") r.passed = n;
             else if (m[2] === "failed") r.failed = n;
@@ -3079,7 +3080,8 @@ var require_lens = __commonJS({
       }
       const LIST_ONLY = /(?:^|\s)(?:--list|--listTests|--list-tests|--collect-only|--co)(?=[\s=]|$)|\bvitest\s+list\b/;
       const NOT_A_RUN = /(?:pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|npm|pnpm|yarn|bun|brew|apt(?:-get)?|gem|cargo)\s+(?:install|i|add|ci|uninstall|remove|rm|show|list|info|outdated)|\bcomposer\s+(?:require|remove|install|update|show|info|outdated|dump-autoload)\b|^\s*(?:which|where|type|command\s+-v)\s|(?:^|\s)--(?:version|help)(?=\s|$)/;
-      const SEARCH_PART = /^\s*\(?\s*(?:(?:do|then|else)\s+)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+      const SEARCH_PART = /^\s*\(?\s*(?:(?:do|then|else|while|until|if|elif)\s+)?(?:!\s+)?(?:\[\[?\s+(?:-\w\s+)?["']?\$\(\s*)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+      const WAIT_SHELL = /^\s*(?:timeout\s+\S+\s+)?(?:bash|sh|zsh)\s+-c\s+(["'])\s*(?:while|until)\s+(?:!\s+)?(?:pgrep|ps)\b[^;]*;\s*do\s+sleep\s+[\d.]+[smh]?\s*;?\s*done\s*(?:;\s*echo\b[^;&|"']*)?\1/;
       function runParts(cmd) {
         const text = shellText(cmd, { quotes: false }), bare = shellText(cmd);
         const parts = [], rx = /&&|\|\|?|;|\n/g;
@@ -3102,7 +3104,7 @@ var require_lens = __commonJS({
       };
       function isTestRun(cmd, cfg) {
         return runParts(cmd).some(
-          (part) => cfg.test_runner_patterns.some((p) => runnerIn(part, p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part)
+          (part) => cfg.test_runner_patterns.some((p) => runnerIn(part, p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part) && !WAIT_SHELL.test(part)
         );
       }
       const runBefore159 = (cmd, cfg) => String(cmd).split(/&&|\|\|?|;|\n/).some((part) => cfg.test_runner_patterns.some((p) => part.includes(p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
@@ -3612,7 +3614,7 @@ var require_lens = __commonJS({
       const runsScript = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => testScript(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part));
       const FORMATTER = /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
       const FORMAT_SCRIPT = /* @__PURE__ */ new Set(["format", "fmt", "prettier", "fix"]);
-      const OTHER_RUNNER = /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
+      const OTHER_RUNNER = /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|(?:\S*\/)?python3?(?:\s+-[A-Za-z]+)*?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|unittest|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
       const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
       const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
       const looksOnly = (part) => LOOKS.test(part) || (FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part);
@@ -4090,6 +4092,13 @@ var require_lens = __commonJS({
           }
         return { runs, changes };
       }
+      function noteScripts(scripts, files, cmd, here) {
+        for (const w of heredocWrites(withOwnVars(cmd), here, true))
+          if (SHELL_SCRIPT.test(w.file)) {
+            const at = shellPath(w.file, here);
+            scripts.set(at, (w.append ? scripts.get(at) ?? files[at] ?? "" : "") + w.text);
+          }
+      }
       function markOwnScript(r, cmd, here, textOf, cfg) {
         if (r.kind !== "run_other" || runsScript(cmd) || runsOther(cmd) || FOR_MUTANTS.test(cmd)) return;
         const does = shellScripts(cmd, here).map((file) => ({ file, ...scriptDoes(file, textOf, cfg, 0) }));
@@ -4283,11 +4292,7 @@ var require_lens = __commonJS({
                 }
               const r = think(by({ seq: seq++, ts, kind, tool: b.name, file: short(f), cmd }));
               if (b.name === "Bash") {
-                for (const w of heredocWrites(withOwnVars(String(inp.command || "")), here, true))
-                  if (SHELL_SCRIPT.test(w.file)) {
-                    const at = shellPath(w.file, here);
-                    scripts.set(at, (w.append ? scripts.get(at) ?? files[at] ?? "" : "") + w.text);
-                  }
+                noteScripts(scripts, files, String(inp.command || ""), here);
                 markOwnScript(r, String(inp.command || ""), here, (p) => scripts.get(p) ?? files[p], cfg);
               } else if (kind === "write" || kind === "edit") scripts.delete(f);
               if (b.name === "Bash" && here !== cwd) r.dir = short(here);
@@ -4383,8 +4388,9 @@ var require_lens = __commonJS({
               const ran = r.tool === "Bash" ? String((shellOf[b.tool_use_id || ""] || {}).cmd || "") : "";
               const bg = BACKGROUND_ID.exec(t);
               if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
-              if (bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg)))
-                late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+              const into = !r.tests && ran && (r.script || mayRunTests(ran, cfg)) ? runOutputFiles(ran, cfg) : [];
+              if (into.length || bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg)))
+                late.push({ r, id: bg ? bg[1] + ".output" : "", files: into, readings: [] });
               else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
                 const names = namedOutputs(
                   ran || r.file,
@@ -4577,6 +4583,7 @@ var require_lens = __commonJS({
       function fromCodexJsonl(text, cfg) {
         const out = [], files = {}, parts = {}, pending = {};
         const folders = /* @__PURE__ */ new Map();
+        const scripts = /* @__PURE__ */ new Map();
         let seq = 0, cwd = "";
         const short = (f) => cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
         const applied = /* @__PURE__ */ new Set();
@@ -4586,6 +4593,7 @@ var require_lens = __commonJS({
           applied.add(key);
           for (const [path2, ch] of Object.entries(changes)) {
             if (!ch) continue;
+            scripts.delete(path2);
             if (ch.type === "delete") {
               out.push({ seq: seq++, ts, kind: "delete", file: short(path2) });
               delete files[path2];
@@ -4681,6 +4689,9 @@ var require_lens = __commonJS({
             if (cmd != null) {
               const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
               folders.set(r, wd);
+              const own = cmd.replace(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c /, "");
+              noteScripts(scripts, files, own, wd);
+              markOwnScript(r, own, wd, (f) => scripts.get(f) ?? files[f], cfg);
               for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
             }
             out.push(r);
@@ -5460,7 +5471,10 @@ var require_lens = __commonJS({
         const order = { manifest: 0, run: 1, file: 2 };
         return { profile: ranked[0], reasons: best.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 3) };
       }
-      const sawWork = (events, cfg) => (events || []).some((e) => e.kind === "run_tests" || !!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true)) || scriptEdits(events || [], cfg).length > 0;
+      const foreignUnittest = (cmd, cfg) => /\bunittest\b/.test(cmd) && !isTestRun(cmd, cfg) && !runsScript(cmd);
+      const sawWork = (events, cfg) => (events || []).some(
+        (e) => e.kind === "run_tests" && !foreignUnittest(e.cmd || "", cfg) || !!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true)
+      ) || scriptEdits(events || [], cfg).length > 0;
       const MANIFEST_NAMES = [
         "package.json",
         "pyproject.toml",
@@ -5675,7 +5689,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 46;
+      const IMPORT_GEN = 47;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5735,8 +5749,8 @@ var require_lens = __commonJS({
         const cfg = profile(s.profile);
         return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
       }
-      function ownScriptUnkept(s) {
-        if (s.agent !== "claude-code") return false;
+      function ownScriptUnkept(s, agent = "claude-code") {
+        if (s.agent !== agent) return false;
         const cfg = profile(s.profile);
         const texts = /* @__PURE__ */ new Map();
         const name = (p) => p.split("/").pop();
@@ -5768,17 +5782,26 @@ var require_lens = __commonJS({
           return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
         });
       }
-      function lateResultUnkept(s) {
+      function lateResultUnkept(s, inFile = false) {
         if (s.agent !== "claude-code") return false;
         const cfg = profile(s.profile);
         return s.events.some((e, i) => {
           const bg = !e.tests && e.cmd ? BACKGROUND_ID.exec(e.text || "") : null;
-          if (!bg || !mayRunTests(e.cmd, cfg)) return false;
+          if (!bg && !(inFile && !e.tests && e.cmd) || !mayRunTests(e.cmd, cfg)) return false;
           const files = runOutputFiles(e.cmd, cfg);
           return s.events.slice(i + 1).some((x) => {
             const names = x.kind === "run_tests" ? [] : namedOutputs(x.cmd || x.file || "", files);
-            return names.length === 1 && (names[0] === bg[1] + ".output" || files.includes(names[0]));
+            return names.length === 1 && (!!bg && names[0] === bg[1] + ".output" || files.includes(names[0]));
           });
+        });
+      }
+      function runsReadOtherwise(s) {
+        const cfg = profile(s.profile);
+        return s.events.some((e) => {
+          const cmd = e.cmd || "";
+          if (e.kind === "run_tests" && !e.tests) return !e.script && /\b(?:pgrep|ps|grep)\b/.test(cmd) && !mayRunTests(cmd, cfg);
+          if (e.kind === "run_tests") return !(e.tests.passed || e.tests.failed || e.tests.errors) && /=0 errors=/.test(e.text || "");
+          return e.kind === "run_other" && /\bunittest\b/.test(cmd) && runsOther(cmd) && (!!parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3e3);
         });
       }
       function startedBefore0822(s) {
@@ -5951,6 +5974,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
         if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
         if ((s.importGen || 0) < 46 && ownScriptUnkept(s)) return true;
+        if ((s.importGen || 0) < 47 && (ownScriptUnkept(s, "codex") || lateResultUnkept(s, true) || runsReadOtherwise(s))) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))

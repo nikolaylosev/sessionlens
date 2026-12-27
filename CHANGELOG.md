@@ -25,6 +25,12 @@
   the script runs tests, and the output has a test result. A script that changes files before its tests, or runs them on
   mutants, stays another command: its red result is expected. `tests_never_run` is not reported when such a script ran
   and its output is not shown. **Import again** is shown on a session imported before that has such a run.
+- **More test runs are seen, and a waiting loop is no longer one.** A run whose output went to a file
+  (`npx playwright test > run.log`) has the result that a later step read there, also when Claude Code did not put it in the
+  background. `python3 -m unittest` is a test run under every profile, not only the Python ones. In a Codex session a run
+  through the agent's own shell script is a test run too. `until ! pgrep -f 'playwright test'; do sleep 5; done` only waits
+  for a run: until now it was shown as one with no result. A script's line such as `failures=0 errors=0` is no longer read
+  as pytest's totals. **Import again** is shown on a session imported before that has one of these.
 
 ## 0.9.0
 

@@ -733,9 +733,11 @@
   }
   const runners = {
     pytest(out) {
-      if (!/\d+ (passed|failed|error)/.test(out)) return null;
+      // not "failures=0 errors=0", a script's line about a JUnit file: a unittest run beside it was "0 passed" (0.9.1)
+      const counts = [...out.matchAll(/(?<![=\d.])(\d+) (passed|failed|error)/g)];
+      if (!counts.length) return null;
       const r = { passed: 0, failed: 0, errors: 0, failed_names: [] };
-      for (const m of out.matchAll(/(\d+) (passed|failed|error)/g)) {
+      for (const m of counts) {
         const n = +m[1];
         if (m[2] === "passed") r.passed = n;
         else if (m[2] === "failed") r.failed = n;
@@ -1874,9 +1876,13 @@
   /* 0.1.159: a part that searches for the runner's name, prints it or lists processes runs nothing either: `pgrep -fl
      "playwright test"`, `ps aux | grep -E 'playwright test|snapshot.py'`, `grep -rn pytest .`, `echo "run pytest"`. Nor
      does a line of a here-document (a script for python3 -, a commit message). In the owner's sessions such a command,
-     waiting for another run to end, was a test run with no result. */
+     waiting for another run to end, was a test run with no result. Since 0.9.1 also as a loop's condition,
+     `until ! pgrep -f 'playwright test'; do sleep 5; done`, and in a shell of its own, `timeout 280 bash -c 'while pgrep …'`:
+     68 such "runs" in the owner's logs. A shell that waits and then runs the tests is a run. */
   const SEARCH_PART =
-    /^\s*\(?\s*(?:(?:do|then|else)\s+)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+    /^\s*\(?\s*(?:(?:do|then|else|while|until|if|elif)\s+)?(?:!\s+)?(?:\[\[?\s+(?:-\w\s+)?["']?\$\(\s*)?(?:\w+=\S*\s+)*(?:(?:sudo|time|command|exec|nohup|xargs(?:\s+-\S+)*)\s+)*(?:e?grep|fgrep|rg|ag|ack|pgrep|pkill|killall|ps|echo|printf|cat|head|tail|less|ls|find|sed|awk|wc|sort|git|gh)(?=\s|$)/;
+  const WAIT_SHELL =
+    /^\s*(?:timeout\s+\S+\s+)?(?:bash|sh|zsh)\s+-c\s+(["'])\s*(?:while|until)\s+(?:!\s+)?(?:pgrep|ps)\b[^;]*;\s*do\s+sleep\s+[\d.]+[smh]?\s*;?\s*done\s*(?:;\s*echo\b[^;&|"']*)?\1/;
   /* the parts of a command a runner can be in: here-documents blanked, then split at &&, ||, ;, | and line breaks that
      are not in quotes (grep -E 'unittest|pytest' is one part), each with its quoted text kept (bash -c "pytest") */
   function runParts(cmd) {
@@ -1910,7 +1916,12 @@
   };
   function isTestRun(cmd, cfg) {
     return runParts(cmd).some(
-      (part) => cfg.test_runner_patterns.some((p) => runnerIn(part, p)) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part) && !SEARCH_PART.test(part),
+      (part) =>
+        cfg.test_runner_patterns.some((p) => runnerIn(part, p)) &&
+        !LIST_ONLY.test(part) &&
+        !NOT_A_RUN.test(part) &&
+        !SEARCH_PART.test(part) &&
+        !WAIT_SHELL.test(part),
     );
   }
   // how a command was read before 0.1.159 (IMPORT_GEN 31): a runner's name anywhere in a part, here-documents too
@@ -2514,9 +2525,10 @@
     /^\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipx\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:ruff\s+(?:format\b|check\b.*\s--fix\b)|black\b|isort\b|autopep8\b.*\s(?:-i|--in-place)\b|yapf\b.*\s(?:-i|--in-place)\b|autoflake\b.*\s(?:-i|--in-place)\b|prettier\b.*\s(?:--write|-w)\b|eslint\b.*\s--fix\b|stylelint\b.*\s--fix\b|biome\s+(?:format|check|lint)\b.*\s--(?:write|apply)\b|gofmt\b.*\s-w\b|goimports\b.*\s-w\b|rustfmt\b|cargo\s+fmt\b|dotnet\s+format\b|ktlint\b.*\s(?:-F|--format)\b|clang-format\b.*\s-i\b|swiftformat\b|terraform\s+fmt\b|rubocop\b.*\s(?:-a|-A|--autocorrect(?:-all)?)\b|dprint\s+fmt\b)/;
   const FORMAT_SCRIPT = new Set(["format", "fmt", "prettier", "fix"]);
   /* A runner a profile may not list (0.1.142): vitest, jest, mocha, node --test, make test, go test, cargo test… A Python
-     project's front end runs `npx vitest`; a repository runs its tests through `make test`. */
+     project's front end runs `npx vitest`; a repository runs its tests through `make test`. `python3 -m unittest` since
+     0.9.1: under qa-ts it was another command. */
   const OTHER_RUNNER =
-    /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|python3?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
+    /^\s*\(?\s*(?:\w+=\S*\s+)*(?:time\s+)?(?:(?:npx|pnpx|bunx|uvx|(?:pnpm|yarn)\s+(?:exec|dlx)|uv\s+run|poetry\s+run|pipenv\s+run|(?:\S*\/)?python3?(?:\s+-[A-Za-z]+)*?\s+-m)\s+(?:-{1,2}[\w-]+\s+)*)?(?:vitest|jest|mocha|ava|tap|pytest|py\.test|unittest|tox|nox|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|(?:node|deno|bun)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:--test|test)|make\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*(?:test|tests|check|unit|e2e|integration)|go\s+test|cargo\s+(?:test|nextest)|dotnet\s+test|(?:\.\/)?(?:mvnw?|gradlew?)\s+(?:-\S+\s+)*(?:test|verify|check))(?=\s|$|\))/;
   const otherRunner = (part) => OTHER_RUNNER.test(part) && !LIST_ONLY.test(part) && !NOT_A_RUN.test(part);
   const LOOKS = /^\s*(?:cd|echo|printf|true|ls|pwd|wc|grep|rg|head|tail|cat|sleep|export|which|git\s+(?:status|diff|add|log|show))\b/;
   const looksOnly = (part) => LOOKS.test(part) || ((FORMATTER.test(part) || /\bformat\b/.test(part)) && /\s--(?:check|diff|list-different)\b/.test(part));
@@ -3224,6 +3236,14 @@
       }
     return { runs, changes };
   }
+  // the shell scripts a command writes from here-documents, into `scripts` (path → text); `files`: the texts known otherwise
+  function noteScripts(scripts, files, cmd, here) {
+    for (const w of heredocWrites(withOwnVars(cmd), here, true))
+      if (SHELL_SCRIPT.test(w.file)) {
+        const at = shellPath(w.file, here);
+        scripts.set(at, (w.append ? (scripts.get(at) ?? files[at] ?? "") : "") + w.text);
+      }
+  }
   /* Marks a step whose command runs such a script: `script`, its name, and `script_other` when the profile does not list
      its runner (parseTests by any runner then). textOf(full path): the script's text as the session knows it. */
   function markOwnScript(r, cmd, here, textOf, cfg) {
@@ -3244,7 +3264,9 @@
      Not taken, so the run stays without a result as before:
      - code changed between the run and the reading: the result is of the code before, and the checks go by the steps' order;
      - a command that prints the outputs of several runs, or runs the tests itself: whose result it is cannot be told;
-     - two runs in one command, each with a file of its own: the green one would hide the other. */
+     - two runs in one command, each with a file of its own: the green one would hide the other.
+     Since 0.9.1 also a run that wrote its output to a file and showed no result, not only one Claude Code put in the
+     background: `npx playwright test > run.log 2>&1`, `(nohup npx playwright test > run.log 2>&1 &)`, then `tail run.log`. */
   const BACKGROUND_ID =
     /^Command (?:running in background with ID: |(?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: )(\w{6,})/m;
   const mayRunTests = (cmd, cfg) => isTestRun(cmd, cfg) || runsScript(cmd) || runsOther(cmd);
@@ -3492,11 +3514,7 @@
             }
           const r = think(by({ seq: seq++, ts, kind, tool: b.name, file: short(f), cmd }));
           if (b.name === "Bash") {
-            for (const w of heredocWrites(withOwnVars(String(inp.command || "")), here, true))
-              if (SHELL_SCRIPT.test(w.file)) {
-                const at = shellPath(w.file, here);
-                scripts.set(at, (w.append ? (scripts.get(at) ?? files[at] ?? "") : "") + w.text);
-              }
+            noteScripts(scripts, files, String(inp.command || ""), here);
             markOwnScript(r, String(inp.command || ""), here, (p) => scripts.get(p) ?? files[p], cfg);
           } else if (kind === "write" || kind === "edit") scripts.delete(f); // `files` has it now
           // where the command ran, from the session's folder (or absolute outside it), when it is not that folder: shellReads
@@ -3635,8 +3653,9 @@
           const bg = BACKGROUND_ID.exec(t);
           // a file another command writes to is that command's output from now on
           if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
-          if (bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg)))
-            late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+          const into = !r.tests && ran && (r.script || mayRunTests(ran, cfg)) ? runOutputFiles(ran, cfg) : [];
+          if (into.length || (bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg))))
+            late.push({ r, id: bg ? bg[1] + ".output" : "", files: into, readings: [] });
           else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
             const names = namedOutputs(
               ran || r.file,
@@ -3886,6 +3905,7 @@
       parts = {}, // a file known only by the lines of its patches (editPart)
       pending = {};
     const folders = new Map(); // a command's step → the folder it ran in
+    const scripts = new Map(); // a script a here-document wrote → its text (markOwnScript, 0.9.1)
     let seq = 0,
       cwd = "";
     const short = (f) => (cwd && f.startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f);
@@ -3897,6 +3917,7 @@
       applied.add(key);
       for (const [path, ch] of Object.entries(changes)) {
         if (!ch) continue;
+        scripts.delete(path); // `files` has it now
         if (ch.type === "delete") {
           out.push({ seq: seq++, ts, kind: "delete", file: short(path) }); // test_deleted looks for a deleted test file
           delete files[path];
@@ -4016,6 +4037,9 @@
         if (cmd != null) {
           const wd = (/"workdir"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(p.input || p.arguments || "")) || [])[1] || cwd;
           folders.set(r, wd);
+          const own = cmd.replace(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c /, ""); // ["bash", "-lc", "./run.sh"], joined
+          noteScripts(scripts, files, own, wd);
+          markOwnScript(r, own, wd, (f) => scripts.get(f) ?? files[f], cfg);
           for (const g of shellRemoves(cmd, wd)) for (const known of [files, parts]) for (const k of Object.keys(known)) if (g.hit(k)) delete known[k];
         }
         out.push(r);
@@ -4997,10 +5021,15 @@
   }
   /* Whether a profile saw anything to check in a session (0.8.9): a test run it knows, or code it reads, in a file or in a
      message. Not a session of Python tests under qa-ts, nor research: "green, no findings" of such a session says nothing
-     of its tests. */
+     of its tests. So a unittest run is no such sign under a profile that does not list it, though it is a run there since
+     0.9.1. */
+  const foreignUnittest = (cmd, cfg) => /\bunittest\b/.test(cmd) && !isTestRun(cmd, cfg) && !runsScript(cmd);
   const sawWork = (events, cfg) =>
-    (events || []).some((e) => e.kind === "run_tests" || (!!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true))) ||
-    scriptEdits(events || [], cfg).length > 0;
+    (events || []).some(
+      (e) =>
+        (e.kind === "run_tests" && !foreignUnittest(e.cmd || "", cfg)) ||
+        (!!e.new_content && (e.file ? ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) : true)),
+    ) || scriptEdits(events || [], cfg).length > 0;
 
   // the manifests the host reads in the project's folder (= extension.js), by name or pattern
   const MANIFEST_NAMES = [
@@ -5336,7 +5365,9 @@
   // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.9.0)
   // 45: a background test run has the result the agent read later (`result_at`, 0.9.1)
   // 46: a test run through the agent's own shell script (`script`, 0.9.1)
-  const IMPORT_GEN = 46;
+  // 47: the same in Codex; a run whose output went to a file read later; `python3 -m unittest` under every profile; a
+  //     loop that waits for a run is none (0.9.1)
+  const IMPORT_GEN = 47;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -5440,8 +5471,8 @@
   /* A Claude Code session imported before 0.9.1 (IMPORT_GEN 46) with a command that runs a shell script the session wrote
      (by its name: a stored step has no text of a script written by Write), and an output that reads as a test result, or was
      cut where the result may be */
-  function ownScriptUnkept(s) {
-    if (s.agent !== "claude-code") return false;
+  function ownScriptUnkept(s, agent = "claude-code") {
+    if (s.agent !== agent) return false;
     const cfg = profile(s.profile);
     const texts = new Map(); // a script's name → its text, or null when the session does not keep it
     const name = (p) => p.split("/").pop();
@@ -5479,18 +5510,35 @@
     });
   }
   /* A Claude Code session imported before 0.9.1 (IMPORT_GEN 45) with a background test run and a later step that names its
-     output: the run has no result yet */
-  function lateResultUnkept(s) {
+     output: the run has no result yet. inFile: a run in the foreground too, with its output in a file (IMPORT_GEN 47) */
+  function lateResultUnkept(s, inFile = false) {
     if (s.agent !== "claude-code") return false;
     const cfg = profile(s.profile);
     return s.events.some((e, i) => {
       const bg = !e.tests && e.cmd ? BACKGROUND_ID.exec(e.text || "") : null;
-      if (!bg || !mayRunTests(e.cmd, cfg)) return false;
+      if ((!bg && !(inFile && !e.tests && e.cmd)) || !mayRunTests(e.cmd, cfg)) return false;
       const files = runOutputFiles(e.cmd, cfg);
       return s.events.slice(i + 1).some((x) => {
         const names = x.kind === "run_tests" ? [] : namedOutputs(x.cmd || x.file || "", files);
-        return names.length === 1 && (names[0] === bg[1] + ".output" || files.includes(names[0]));
+        return names.length === 1 && ((!!bg && names[0] === bg[1] + ".output") || files.includes(names[0]));
       });
+    });
+  }
+  /* A session imported before 0.9.1 (IMPORT_GEN 47) with a loop that waited for a run and was one itself, or with
+     `python3 -m unittest` as another command, its output a result or cut where the result may be */
+  function runsReadOtherwise(s) {
+    const cfg = profile(s.profile);
+    return s.events.some((e) => {
+      const cmd = e.cmd || "";
+      if (e.kind === "run_tests" && !e.tests) return !e.script && /\b(?:pgrep|ps|grep)\b/.test(cmd) && !mayRunTests(cmd, cfg);
+      // "failures=0 errors=0" was a result of no tests
+      if (e.kind === "run_tests") return !(e.tests.passed || e.tests.failed || e.tests.errors) && /=0 errors=/.test(e.text || "");
+      return (
+        e.kind === "run_other" &&
+        /\bunittest\b/.test(cmd) &&
+        runsOther(cmd) &&
+        (!!parseTests(e.text || "", { test_runner: "auto" }) || (e.text || "").length >= 3000)
+      );
     });
   }
   /* A Claude Code session imported before 0.9.0 (IMPORT_GEN 43) where the person started an OpenSpec change by a command,
@@ -5759,6 +5807,7 @@
     if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
     if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
     if ((s.importGen || 0) < 46 && ownScriptUnkept(s)) return true;
+    if ((s.importGen || 0) < 47 && (ownScriptUnkept(s, "codex") || lateResultUnkept(s, true) || runsReadOtherwise(s))) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
