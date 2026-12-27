@@ -1023,7 +1023,7 @@ flowchart TD
   Not taken: a reading after a change of code (the checks go by the steps' order, and the result is of the code before), a
   command that names the outputs of several commands or runs the tests itself, and two runs in one command. Such a run has no
   `tests`, as before.
-- **A test run through the agent's own shell script** (since 0.9.2, IMPORT_GEN 46, Claude Code; `markOwnScript`,
+- **A test run through the agent's own shell script** (since 0.9.1, IMPORT_GEN 46, Claude Code; `markOwnScript`,
   `scriptDoes`). A step whose command runs a `.sh`, `.bash` or `.zsh` file the session wrote or read whole, whose text runs
   tests (also through another such script), has `script`, the file's name, and `script_other` when the profile does not list
   the runner. It becomes a `run_tests` step when the output reads as a result (`testResult`), also one read later from the
@@ -1241,7 +1241,21 @@ buttons, the findings with filters (source, severity, without verdict) and, per 
 **Confirm**, **False** and a comment. The tag (0.1.117) reads regex, gherkin, spec or model as the filter does; a
 `lint` finding names the engine of the session's profile (eslint, tree-sitter or robot), while the filter and the
 Calibration table say "lint". Verdicts are stored in the session under the finding's key. The tab also has the raw timeline (every event
-with its `seq`, linked from the findings) and the coverage matrix.
+with its `seq`, linked from the findings), the coverage matrix and the new tests (below).
+
+**New tests** (since 0.9.1, `LensSpec.newTests`, `s.newTests`): the tests the session added to its test files and that are
+still there at the end, each with `passed`, the last step whose output shows it green, and `failed`, the first that shows it
+red, or null. A reference, no finding: `LensReport.newTestsLine` gives the reports' line, and the Report .json has the list.
+The MCP server does not give it, so that an orchestrator does not take "never seen failing" for a fault. A result comes from
+- a line of the runner's that names the test, in the output of any command (a printed log, a script's run on mutants), or a
+  name in `tests.failed_names`;
+- the totals of a run that took the test (`tookTest`: by the files, folders, title filter and project its command names),
+  when nothing failed or every failed test is named, nothing was skipped, and the totals have at least as many tests as the
+  session knows in the files it took. Only for Playwright, Vitest, Jest and the like, pytest and unittest.
+
+Anything else is null: a renamed test begins anew, a step keeps the first 3,000 characters of an output, and a package
+script's totals (`npm run unit`) do not say which files it ran. In 32 of the owner's sessions with 259 new tests, 65 were
+seen red and green, 138 only green, 11 only red and 45 not at all.
 
 Exports from the tab: **PR report (.md)** (only reviewed findings; high findings without a verdict block it) and
 **Report .json** (an open schema, `reportObj`). Since 0.1.116 both include what calibration hides: Report .json as

@@ -68,6 +68,7 @@ export function initCalibration() {
                   : "",
           })
         : T("md_no_spec"),
+      ...((l) => (l ? [l] : []))(LensReport.newTestsLine(s)),
       ...LensReport.fileNotes(s),
       ``,
       T("md_confirmed"),

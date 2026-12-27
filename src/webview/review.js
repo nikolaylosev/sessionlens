@@ -532,6 +532,7 @@ export function renderReview() {
         : T("spec_none");
   $("#spec-d").open = !s.spec;
   renderCoverage(s);
+  renderNewTests(s);
   $("#ai-status").textContent = s.ai_at
     ? T("ai_last", { at: s.ai_at.slice(0, 16).replace("T", " ") }) +
       (s.ai_truncated ? T("ai_truncated") : "") +
@@ -842,6 +843,28 @@ export function renderCoverage(s) {
       return `${head}<tr><td>${esc(r.id)}</td><td>${esc(r.text.slice(0, 70))}</td><td class="${cell[0]}">${cell[1]}</td></tr>`;
     })
     .join("")}</table>${ids && c.unlinked.length ? `<p class="muted">${T("cov_unlinked")}: ${esc(c.unlinked.map((t) => t.name).join(", "))}</p>` : ""}`;
+}
+
+/* The tests the session added (0.9.1, LensSpec.newTests), by file: the last step that shows each one green and the first that
+   shows it red. No colour: a missing red is no failure */
+function renderNewTests(s) {
+  const list = s.newTests || [];
+  $("#new-tests-d").hidden = !list.length;
+  $("#new-tests-count").textContent = list.length ? `(${list.length})` : "";
+  const step = (seq) => (seq == null ? "—" : `<a href="#e${esc(seq)}">seq ${esc(seq)}</a>`);
+  const files = [...new Set(list.map((x) => x.file))];
+  $("#new-tests").innerHTML = !list.length
+    ? ""
+    : `<p class="muted">${esc(T("nt_hint"))}</p><table class="cov"><tr><th>${T("nt_test")}</th><th>${T("nt_failed")}</th><th>${T("nt_passed")}</th></tr>${files
+        .map(
+          (file) =>
+            `<tr><td colspan="3"><b>${esc(file)}</b></td></tr>` +
+            list
+              .filter((x) => x.file === file)
+              .map((x) => `<tr><td>${escVis(x.test)}</td><td>${step(x.failed)}</td><td>${step(x.passed)}</td></tr>`)
+              .join(""),
+        )
+        .join("")}</table>`;
 }
 
 /* The precision of a finding's check for its source (0.8.16), next to the finding: from the person's verdicts as the

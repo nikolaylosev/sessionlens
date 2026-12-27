@@ -1,5 +1,5 @@
 "use strict";
-/* A test run through a shell script of the agent's own (0.9.2). The command names only the script ($S/run.sh php83-1), so
+/* A test run through a shell script of the agent's own (0.9.1). The command names only the script ($S/run.sh php83-1), so
    until then it was another command: in an owner's session ten runs went that way, and no check saw them. The scripts, the
    tests and the numbers below are made up. */
 const test = require("node:test");

@@ -383,6 +383,17 @@ var require_i18n = __commonJS({
           unread_group: "{p} for {list}",
           // a second stack (0.8.12): files of another language, checked with that profile's code checks
           stacks_files: "{n} code {n|file|files} of another language {n|was|were} checked with the code checks of {n|its|their} own profile as well, the process with {p}: {list}",
+          // the tests the session added, and what its log shows of each (0.9.1)
+          nt_line: "**New tests:** {n} ({list})",
+          nt_both: "{n} seen failing and passing",
+          nt_green: "{n} only passing",
+          nt_red: "{n} only failing",
+          nt_unknown: "{n} with no result in the log",
+          nt_sum: "New tests",
+          nt_hint: "The tests this session added, with the last step that shows each one passing and the first that shows it failing. This is a reference, not a finding. A test only seen passing may be a good one, but nothing here shows that it can fail. “—” means that the log shows no such result, for example because the output was cut off.",
+          nt_test: "test",
+          nt_passed: "passed",
+          nt_failed: "failed",
           md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
           md_unc: ", untested: {list}",
           md_none: "none",
@@ -6367,6 +6378,7 @@ var require_lens = __commonJS({
         return run >= 0 && rm > run;
       };
       const runBefore = (ev, e, cfg) => ranFirst(e, cfg) ? e : [...ev].reverse().find((x) => x.seq < e.seq && x.kind === "run_tests" && x.tests) || null;
+      const testRunParts = (cmd, cfg) => runParts(withOwnVars(String(cmd || ""))).filter((p) => isTestRun(p, cfg) || otherRunner(p));
       const ranFile = (run, f, cfg) => {
         const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
         const name = f.split("/").pop();
@@ -9042,7 +9054,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.9.2";
+      const ANALYSIS_VERSION = "0.9.1";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -9354,6 +9366,7 @@ ${String(f.message || "")}`;
         joinOutputs,
         docOutputSaved,
         heredocWrites,
+        testRunParts,
         personText,
         browserTool,
         mcpParts,
@@ -10127,6 +10140,130 @@ var require_spec = __commonJS({
             }
         return "";
       }
+      const PASS_LINE = /^\s*(?:[✓✔√]|ok\s+\d+\b)|\b(?:PASSED|ok)\s*(?:\[\s*\d+%\])?\s*$/;
+      const FAIL_LINE = /^\s*(?:[✘✗×✕✖]|not ok\s+\d+\b|\d+\)\s|FAIL(?:ED)?\b|ERROR\b)|\b(?:FAILED|FAIL|ERROR)\s*(?:\[\s*\d+%\])?\s*$/;
+      const FAIL_LIST = /^[ \t]*\d+ (?:failed|flaky)[ \t]*\n((?:[ \t]+\[[^\]\n]*\] › [^\n]*(?:\n|$))+)/gm;
+      const NOT_ALL_RAN = /\b[1-9]\d* (?:skipped|did not run|flaky|interrupted|xfailed|deselected|todo)\b|skipped=[1-9]|^# skipped [1-9]|^ℹ skipped [1-9]/m;
+      function resultLines(e) {
+        const text = String(e.text || ""), lines = text.split("\n");
+        const listed = [...text.matchAll(FAIL_LIST)].flatMap((m) => m[1].split("\n"));
+        return {
+          red: [...lines.filter((l) => FAIL_LINE.test(l)), ...listed, ...e.tests && e.tests.failed_names || []].filter((l) => l.trim()),
+          green: lines.filter((l) => PASS_LINE.test(l) && !FAIL_LINE.test(l))
+        };
+      }
+      const escRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const baseOf = (file) => file.split("/").pop() || "";
+      const JS_FILE = /\.[cm]?[jt]sx?$/;
+      const JS_RUNNER = /\b(?:playwright|vitest|jest|mocha|cypress|ava|node|deno|bun)\b/;
+      function namer(test, file) {
+        const base = baseOf(file);
+        const ofFile = (line) => (line.match(/[\w.-]+\.(?:[cm]?[jt]sx?|py)\b/g) || [base]).includes(base);
+        if (/\.py$/.test(base)) {
+          const rx2 = new RegExp("(?:^|::|\\.|\\s)" + escRx(test) + "(?!\\w)");
+          return (line) => {
+            const mod = (/\(([\w.]+)\)/.exec(line) || ["", ""])[1].split(".");
+            return rx2.test(line) && ofFile(line) && (mod.length < 2 || mod[0] === "__main__" || mod.includes(base.slice(0, -3)));
+          };
+        }
+        if (!JS_FILE.test(base)) {
+          const word = new RegExp("(?<!\\w)" + escRx(test) + "(?!\\w)");
+          return (line) => word.test(line);
+        }
+        const parts = test.split(/\$\{[^}]*\}/);
+        if (parts.length > 1 && (parts.join("").match(/[\p{L}\d]/gu) || []).length < 4) return () => false;
+        const rx = new RegExp(
+          "(?:^|[›>\\s])\\s*" + parts.map(escRx).join(".+?") + "\\s*(?:@\\S+\\s*)*(?:\\(retry #\\d+\\)\\s*)?(?:\\(?\\d[\\d.]*\\s*m?s\\)?\\s*|[─━]+\\s*)?$"
+        );
+        return (line) => rx.test(line) && ofFile(line);
+      }
+      const SOME_ONLY = /\s(?:--grep-invert|-gv|-k|--last-failed|--lf|--only-changed|--shard|--changed|--exclude|--ignore)(?=[\s=]|$)|\s-m\s+(?!unittest|pytest)/;
+      const TITLE_FILTER = /\s(?:-g|--grep|-t|--testNamePattern|--test-name-pattern)(?:\s+|=)("[^"]*"|'[^']*'|\S+)/;
+      const TAKES_VALUE = /^(?:-c|--config|--project|--reporter|--workers|-j|--retries|--timeout|--output|-p|-n|--rootdir|--repeat-each|--trace|-e)$/;
+      function tookTest(parts, t) {
+        const py = /\.py$/.test(t.file);
+        if (!py && !JS_FILE.test(t.file)) return false;
+        return parts.some((part) => {
+          if (!(py ? /\b(?:pytest|unittest)\b/ : JS_RUNNER).test(part) || SOME_ONLY.test(part)) return false;
+          const filter = TITLE_FILTER.exec(part);
+          let rest = part;
+          if (filter) {
+            rest = part.replace(filter[0], " ");
+            try {
+              if (!new RegExp(filter[1].replace(/^(['"])(.*)\1$/, "$2"), "i").test(t.test)) return false;
+            } catch {
+              return false;
+            }
+          }
+          const pattern = py && /\bunittest\b/.test(rest) ? /\s(?:-p|--pattern)(?:\s+|=)(\S+)/.exec(rest) : null;
+          if (pattern) {
+            const glob = pattern[1].replace(/^(['"])(.*)\1$/, "$2").split("*").map(escRx).join(".*");
+            if (!new RegExp("^" + glob + "$").test(baseOf(t.file))) return false;
+            rest = rest.replace(pattern[0], " ");
+          }
+          if (/[$*`]/.test(rest)) return false;
+          const words = rest.trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
+          const args = [];
+          for (let i = words.findIndex((w) => /(?:^|\/)(?:pytest|unittest|test|vitest|jest|mocha|--test)$/.test(w)) + 1; i < words.length; i++) {
+            if (/^\d?[<>]/.test(words[i])) break;
+            if (/^(?:-s|--start-directory)$/.test(words[i])) args.push(words[++i] || "");
+            else if (TAKES_VALUE.test(words[i])) i++;
+            else if (!words[i].startsWith("-") && !/^(?:discover|run)$/.test(words[i])) args.push(words[i]);
+          }
+          const project = /\s--project(?:=|\s+)(\S+)/.exec(rest);
+          if (!args.length) return !!filter || !project || ("/" + t.file).includes("/" + project[1] + "/");
+          return args.some((a) => {
+            if (/::|:\d+$/.test(a)) return false;
+            let p = a.replace(/^\.\//, "").replace(/\/+$/, "");
+            if (py && /^[\w.]+$/.test(p) && /\./.test(p) && !/\.py$/.test(p)) p = p.replace(/\./g, "/") + ".py";
+            return p === "." || ("/" + t.file).includes("/" + p) || p.endsWith("/" + t.file);
+          });
+        });
+      }
+      function newTests(events, cfg) {
+        const lens = typeof Lens !== "undefined" ? Lens : require_lens();
+        const names = (code, file) => supports(cfg.language, file) ? tests(code, cfg.language, file).map((t) => t.name) : [];
+        const has = /* @__PURE__ */ new Map();
+        const made = /* @__PURE__ */ new Map();
+        const add = (file, now, before) => {
+          for (const test of now)
+            if (!before.includes(test) && !made.has(file + "\n" + test))
+              made.set(file + "\n" + test, { test, file, passed: null, failed: null, named: namer(test, file) });
+        };
+        for (const e of events || []) {
+          if (e.file && lens.isTestFile(e.file, cfg)) {
+            const known = has.get(e.file) || [];
+            if (e.kind === "delete") has.set(e.file, []);
+            else if (e.seen_content && !has.has(e.file)) has.set(e.file, names(e.seen_content, e.file));
+            else if (["write", "edit"].includes(e.kind) && e.new_content) {
+              const now = names(e.new_content, e.file);
+              if (!e.fragment_only) {
+                add(e.file, now, e.prev_content != null ? names(e.prev_content, e.file) : known);
+                has.set(e.file, now);
+              } else if (e.part) {
+                add(e.file, now, [...known, ...names(e.part_before || "", e.file)]);
+                has.set(e.file, [.../* @__PURE__ */ new Set([...known, ...now])]);
+              }
+            }
+          }
+          if (!made.size || !["run_tests", "run_other"].includes(e.kind) || !(e.text || e.tests)) continue;
+          const { red, green } = resultLines(e);
+          const at = e.result_at ?? e.seq, t = e.tests;
+          const all = t && t.passed > 0 && !t.errors && !NOT_ALL_RAN.test(e.text || "") && new Set(t.failed_names || []).size >= t.failed;
+          const parts = all ? lens.testRunParts(e.cmd, cfg) : [];
+          const took = new Set(
+            parts.length ? [...has].flatMap(([file, list]) => list.filter((test) => tookTest(parts, { test, file })).map((test) => file + "\n" + test)) : []
+          );
+          const whole = all && took.size <= t.passed + t.failed;
+          for (const x of made.values()) {
+            const isRed = red.some(x.named);
+            if (isRed && x.failed == null) x.failed = at;
+            if (green.some(x.named) || !isRed && whole && took.has(x.file + "\n" + x.test)) x.passed = at;
+          }
+        }
+        const gone = new Set(lens.filesAtEnd(events || []).flatMap((f) => f.gone ? [f.file] : []));
+        return [...made.values()].filter((x) => !gone.has(x.file) && !/^tmp-/i.test(baseOf(x.file)) && has.get(x.file).includes(x.test)).map(({ test, file, passed, failed }) => ({ test, file, passed, failed }));
+      }
       function checks(spec, events, language) {
         const F = (check, severity, seq, message) => ({ check, severity, seq, message, source: "spec" });
         const lastCode = [...events].reverse().find((e) => e.new_content);
@@ -10228,7 +10365,7 @@ var require_spec = __commonJS({
         if (text !== (s.spec || "")) s.spec_from = "";
         s.spec = text;
       }
-      return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, ownSpec, takeSpec, setSpec, specNamed, namesRequirement };
+      return { parse, tests, coverage, checks, refs, supports, extractorFor, offers, ownSpec, takeSpec, setSpec, specNamed, namesRequirement, newTests };
     });
   }
 });
@@ -11468,6 +11605,9 @@ var require_analyze = __commonJS({
         const unread = lens.unreadFiles(own.events, cfg).filter((g) => !stacks.some((x) => x.profile === g.profile));
         if (unread.length) s.unread = unread;
         else delete s.unread;
+        const added = S().newTests(own.events, cfg);
+        if (added.length) s.newTests = added.slice(0, 1e3);
+        else delete s.newTests;
         s.task = s.task || lens.taskId(s.events);
         return s;
       }

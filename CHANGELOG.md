@@ -1,16 +1,14 @@
 # Changelog
 
-## 0.9.2
-
-### Fixed
-- **A test run through the agent's own shell script is a test run.** An agent often writes a script such as `run.sh` with
-  `npx playwright test` in it and then runs only the script. SessionLens showed that as another command, so no check saw
-  the run or its failures. In a Claude Code session such a command is now a test run when the session has the script's text,
-  the script runs tests, and the output has a test result. A script that changes files before its tests, or runs them on
-  mutants, stays another command: its red result is expected. `tests_never_run` is not reported when such a script ran
-  and its output is not shown. **Import again** is shown on a session imported before that has such a run.
-
 ## 0.9.1
+
+### Added
+- **New tests: which were seen failing.** The session's tab has a list of the tests the session added. For each one it shows
+  the first step where the test failed and the last step where it passed, or "—" when the log shows no such result. The PR
+  report and the CLI print the totals in one line, for example `New tests: 12 (11 seen failing and passing, 1 only
+  passing)`, and the JSON report has the list in `newTests`. This is a reference, not a finding, and it does not change the
+  verdict: a test that was only seen passing may be a good one, but nothing in the log shows that it can fail. A result is
+  shown only when the log proves it, so a run with skipped tests or with its output cut off often gives "—".
 
 ### Fixed
 - **A test run in the background has its result.** Claude Code moves a long command to the background, or the agent starts it
@@ -21,6 +19,12 @@
   not show before, such as `fix_after_fail_without_triage`, or a higher severity "right after a failing run". The run stays
   without a result when code changed before the agent read it, or when one command prints the outputs of several runs.
   **Import again** is shown on a session imported before that has such a run.
+- **A test run through the agent's own shell script is a test run.** An agent often writes a script such as `run.sh` with
+  `npx playwright test` in it and then runs only the script. SessionLens showed that as another command, so no check saw
+  the run or its failures. In a Claude Code session such a command is now a test run when the session has the script's text,
+  the script runs tests, and the output has a test result. A script that changes files before its tests, or runs them on
+  mutants, stays another command: its red result is expected. `tests_never_run` is not reported when such a script ran
+  and its output is not shown. **Import again** is shown on a session imported before that has such a run.
 
 ## 0.9.0
 

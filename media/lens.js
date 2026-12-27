@@ -3179,7 +3179,7 @@
     }
     return ids;
   }
-  /* A test run through a shell script of the agent's own (0.9.2): `cat > $S/run.sh <<EOF … npx playwright test … EOF`, then
+  /* A test run through a shell script of the agent's own (0.9.1): `cat > $S/run.sh <<EOF … npx playwright test … EOF`, then
      `$S/run.sh php83-1; tail -4 $S/out-php83-1.txt`. In an owner's session ten runs went that way, and no check saw them.
      The script's name says nothing, its text does: such a command is a test run when the session knows the text (it wrote
      or read the script), a line of it runs tests, and the command's output reads as a result (testResult), as for a
@@ -5335,7 +5335,7 @@
   // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.9.0)
   // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.9.0)
   // 45: a background test run has the result the agent read later (`result_at`, 0.9.1)
-  // 46: a test run through the agent's own shell script (`script`, 0.9.2)
+  // 46: a test run through the agent's own shell script (`script`, 0.9.1)
   const IMPORT_GEN = 46;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
@@ -5437,7 +5437,7 @@
     const cfg = profile(s.profile);
     return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
   }
-  /* A Claude Code session imported before 0.9.2 (IMPORT_GEN 46) with a command that runs a shell script the session wrote
+  /* A Claude Code session imported before 0.9.1 (IMPORT_GEN 46) with a command that runs a shell script the session wrote
      (by its name: a stored step has no text of a script written by Write), and an output that reads as a test result, or was
      cut where the result may be */
   function ownScriptUnkept(s) {
@@ -6413,6 +6413,8 @@
     return run >= 0 && rm > run;
   };
   const runBefore = (ev, e, cfg) => (ranFirst(e, cfg) ? e : [...ev].reverse().find((x) => x.seq < e.seq && x.kind === "run_tests" && x.tests) || null);
+  // the parts of a command that run tests, by the profile's runner or another
+  const testRunParts = (cmd, cfg) => runParts(withOwnVars(String(cmd || ""))).filter((p) => isTestRun(p, cfg) || otherRunner(p));
   // the run ran the file: it names it, or names no test file at all (the whole suite)
   const ranFile = (run, f, cfg) => {
     const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
@@ -9810,7 +9812,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.9.2";
+  const ANALYSIS_VERSION = "0.9.1";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")
@@ -10278,6 +10280,7 @@
     joinOutputs,
     docOutputSaved,
     heredocWrites,
+    testRunParts,
     personText,
     browserTool,
     mcpParts,
