@@ -141,5 +141,7 @@ test("Import again is offered for a session these change, and for no other", () 
   assert.equal(offered("claude-code", script), false); // read since the import before
   assert.equal(offered("claude-code", [{ kind: "run_tests", cmd: "npx playwright test", text: "" }]), false);
   assert.equal(offered("claude-code", [{ ...ut, text: "usage" }]), false);
+  // a run whose output went through grep, and showed nothing
+  assert.equal(offered("claude-code", [{ kind: "run_tests", cmd: "npx playwright test 2>&1 | grep -c flaky" }]), false);
   assert.equal(offered("claude-code", [file[0], { kind: "run_other", cmd: "cat other.log" }]), false);
 });
