@@ -3621,8 +3621,8 @@ var require_lens = __commonJS({
       }
       const runsOther = (cmd) => shellText(cmd).split(/&&|\|\|?|;|\n/).some((part) => otherRunner(part));
       function testResult(r, out, cfg) {
-        const other = r.kind === "run_other" && !runsScript(r.cmd) && runsOther(r.cmd);
-        if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other))) return null;
+        const other = r.kind === "run_other" && !runsScript(r.cmd) && (runsOther(r.cmd) || !!r.script_other);
+        if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other || r.script))) return null;
         const tr = other ? parseTests(out, { test_runner: "auto" }) : parseTests(out, cfg);
         if (!tr) return null;
         r.kind = "run_tests";
@@ -3816,7 +3816,8 @@ var require_lens = __commonJS({
         for (const c of text.slice(0, upTo).matchAll(CD_AT)) dir = resolve(c[1], dir);
         return dir;
       }
-      function heredocWrites(cmd, cwd) {
+      function heredocWrites(cmd, cwd, scratch) {
+        const leftOut = (p) => (scratch ? /\$/ : SCRATCH_FILE).test(p);
         const out = [], text = String(cmd || "");
         const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
         const vars = {};
@@ -3857,10 +3858,10 @@ var require_lens = __commonJS({
             if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
           }
           if (file) file = ofChange(file);
-          if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
+          if (!file || file === "/dev/null" || leftOut(file)) continue;
           const dir = cdFolder(text, m.index, cwd, resolve);
           const full = resolve(file, dir);
-          if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
+          if (!leftOut(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
         }
         return out;
       }
@@ -3907,9 +3908,12 @@ var require_lens = __commonJS({
         ];
         return words2.some((w) => dirs.some((d) => under(resolve(w, d))));
       }
-      function changedBeforeRun(cmd, file, cfg, scripts) {
+      const runsOwn = (part, script) => !!script && shellScripts(part, "/").some((p) => p.endsWith("/" + script));
+      function changedBeforeRun(cmd, file, cfg, scripts, own) {
         const text = String(cmd || "");
-        const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || scripts && (runsScript(m[0]) || otherRunner(m[0])));
+        const run = [...text.matchAll(/[^;&|\n]+/g)].find(
+          (m) => isTestRun(m[0], cfg) || scripts && (runsScript(m[0]) || otherRunner(m[0]) || runsOwn(m[0], own))
+        );
         if (!run) return false;
         const path2 = String(file || "");
         const name = path2.split("/").pop();
@@ -4042,6 +4046,47 @@ var require_lens = __commonJS({
         }
         return ids;
       }
+      const SHELL_SCRIPT = /\.(?:sh|bash|zsh)$/;
+      function shellScripts(cmd, here) {
+        const all = shellStatements(cmd);
+        const texts = all.length ? all.map((s) => s.text) : runParts(withOwnVars(cmd));
+        const out = [];
+        let dir = here;
+        for (const text of texts) {
+          const words2 = shellWords(text.replace(/^[\s({!]+/, ""));
+          while (words2.length && /^(?:\w+=.*|do|then|else|if|time|nohup|exec|command)$/s.test(words2[0])) words2.shift();
+          if (words2[0] === "timeout") words2.splice(0, 2);
+          if (words2[0] === "cd" && words2[1]) dir = shellPath(unquote(words2[1]), dir);
+          if (/^(?:\S*\/)?(?:bash|sh|zsh|source|\.)$/.test(words2[0] || "")) words2.shift();
+          const p = unquote((words2[0] || "").replace(/[)}]+$/, ""));
+          if (SHELL_SCRIPT.test(p) && !/[$`*]/.test(p)) out.push(shellPath(p, dir));
+        }
+        return out.filter(Boolean);
+      }
+      const FOR_MUTANTS = /\bmutants?\b|\bmutat(?:e|or)\b/i;
+      const SCRIPT_CHANGES = /(?:^|[;&|\n({]|\b(?:do|then|else)\s)\s*(?:(?:sed|perl)\s+(?:-\S+\s+)*-\w*i|patch\s|git\s+(?:apply|stash|checkout|restore|reset)\b|(?:cp|mv|rsync)\s(?![^\n;&|]*(?:\.(?:xml|json|log|txt|html|zip|png)\b|report|results)))/;
+      function scriptDoes(file, textOf, cfg, depth) {
+        const text = textOf(file);
+        if (typeof text !== "string") return { runs: "", changes: false };
+        const code = withoutComments(text, file);
+        let changes = FOR_MUTANTS.test(code) || SCRIPT_CHANGES.test(shellText(code));
+        let runs = isTestRun(code, cfg) || runsScript(code) ? "profile" : runsOther(code) ? "other" : "";
+        if (depth < 3)
+          for (const p of shellScripts(code, file.replace(/\/[^/]*$/, ""))) {
+            const inner = scriptDoes(p, textOf, cfg, depth + 1);
+            runs = runs || inner.runs;
+            changes = changes || inner.changes;
+          }
+        return { runs, changes };
+      }
+      function markOwnScript(r, cmd, here, textOf, cfg) {
+        if (r.kind !== "run_other" || runsScript(cmd) || runsOther(cmd) || FOR_MUTANTS.test(cmd)) return;
+        const does = shellScripts(cmd, here).map((file) => ({ file, ...scriptDoes(file, textOf, cfg, 0) }));
+        const run = does.find((d) => d.runs);
+        if (!run || does.some((d) => d.changes)) return;
+        r.script = run.file.split("/").pop();
+        if (run.runs === "other") r.script_other = true;
+      }
       const BACKGROUND_ID = /^Command (?:running in background with ID: |(?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: )(\w{6,})/m;
       const mayRunTests = (cmd, cfg) => isTestRun(cmd, cfg) || runsScript(cmd) || runsOther(cmd);
       const REDIRECT = /(?:>>?|\btee(?:\s+-a)?)\s*("[^"]+"|'[^']+'|[^\s"'&|;()<>]+)/g;
@@ -4064,7 +4109,7 @@ var require_lens = __commonJS({
           for (const x of w.readings) {
             const changed = (e) => ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) || shellEdits(e.cmd || "", cfg, e.dir).length > 0;
             if (out.some((e) => e.seq > w.r.seq && e.seq < x.r.seq && changed(e))) break;
-            const got = { kind: w.r.kind, cmd: w.r.cmd };
+            const got = { ...w.r };
             const tr = testResult(got, x.text, cfg);
             const n = tr ? tr.passed + tr.failed + (tr.errors || 0) : 0;
             if (n && (!best || n > best.n)) best = { n, got, x };
@@ -4074,6 +4119,7 @@ var require_lens = __commonJS({
         }
       }
       function fromClaudeJsonl(text, cfg) {
+        const scripts = /* @__PURE__ */ new Map();
         const late = [];
         const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], starts = [], thoughts = {};
         let seq = 0, headMoved = -1, cwd = "";
@@ -4225,6 +4271,14 @@ var require_lens = __commonJS({
                   (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x, file: w.file, before: o });
                 }
               const r = think(by({ seq: seq++, ts, kind, tool: b.name, file: short(f), cmd }));
+              if (b.name === "Bash") {
+                for (const w of heredocWrites(withOwnVars(String(inp.command || "")), here, true))
+                  if (SHELL_SCRIPT.test(w.file)) {
+                    const at = shellPath(w.file, here);
+                    scripts.set(at, (w.append ? scripts.get(at) ?? files[at] ?? "" : "") + w.text);
+                  }
+                markOwnScript(r, String(inp.command || ""), here, (p) => scripts.get(p) ?? files[p], cfg);
+              } else if (kind === "write" || kind === "edit") scripts.delete(f);
               if (b.name === "Bash" && here !== cwd) r.dir = short(here);
               if (b.name === "Bash" && cwd && [cwd, homeless(cwd)].some((x) => String(cmd || "").includes(x))) r.root = cwd;
               if (playwrightTestTool(b.name || "") && mcpParts(b.name || "")[1] === "planner_save_plan") {
@@ -4318,7 +4372,8 @@ var require_lens = __commonJS({
               const ran = r.tool === "Bash" ? String((shellOf[b.tool_use_id || ""] || {}).cmd || "") : "";
               const bg = BACKGROUND_ID.exec(t);
               if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
-              if (bg && !r.tests && ran && mayRunTests(ran, cfg)) late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+              if (bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg)))
+                late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
               else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
                 const names = namedOutputs(
                   ran || r.file,
@@ -4417,7 +4472,7 @@ var require_lens = __commonJS({
                   if (!h) out.push(x);
                 }
                 const made = out.slice(from);
-                const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests"));
+                const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests", r.script));
                 if (formatterOnly(sh.cmd, cfg)) for (const x of made) x.formatter = true;
                 if (first.length && out[from - 1] === r) {
                   const order = [...first, r, ...made.filter((x) => !first.includes(x))];
@@ -5609,7 +5664,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 45;
+      const IMPORT_GEN = 46;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5668,6 +5723,21 @@ var require_lens = __commonJS({
         if (s.events.some((e) => e.at_end)) return false;
         const cfg = profile(s.profile);
         return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
+      }
+      function ownScriptUnkept(s) {
+        if (s.agent !== "claude-code") return false;
+        const cfg = profile(s.profile);
+        const texts = /* @__PURE__ */ new Map();
+        const name = (p) => p.split("/").pop();
+        return s.events.some((e) => {
+          if (["write", "edit"].includes(e.kind) && SHELL_SCRIPT.test(e.file || "") && !texts.has(name(e.file))) texts.set(name(e.file), null);
+          if (!e.cmd) return false;
+          for (const w of heredocWrites(withOwnVars(e.cmd), "/", true)) if (SHELL_SCRIPT.test(w.file)) texts.set(name(w.file), w.text);
+          if (e.kind !== "run_other" || e.script || !(parseTests(e.text || "", cfg) || (e.text || "").length >= 3e3)) return false;
+          const step = { kind: e.kind, script: "" };
+          markOwnScript(step, e.cmd, "/", (p) => texts.has(name(p)) ? texts.get(name(p)) ?? cfg.test_runner_patterns[0] : void 0, cfg);
+          return !!step.script;
+        });
       }
       function openSpecUnkept(s) {
         if (String(s.spec || "").trim()) return false;
@@ -5869,6 +5939,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
         if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
         if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
+        if ((s.importGen || 0) < 46 && ownScriptUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -6530,7 +6601,7 @@ var require_lens = __commonJS({
         const cmd = withOwnVars(String(e.cmd || ""));
         const bare = shellText(cmd);
         const starts = [0, ...[...bare.matchAll(/&&|\|\|?|;|\n/g)].map((m) => m.index + m[0].length)];
-        const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg));
+        const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg) || runsOwn(cmd.slice(at, starts[i + 1]), e.script));
         if (!runs.length) return false;
         const onBroken = runs.filter((at) => {
           const [before, after] = [cmd.slice(0, at), cmd.slice(at)];
@@ -7864,7 +7935,7 @@ var require_lens = __commonJS({
             )
           );
           if (!code.length) return [];
-          if (ev.some((e) => e.kind === "run_tests")) return [];
+          if (ev.some((e) => e.kind === "run_tests" || e.script)) return [];
           return [F("tests_never_run", "high", code[code.length - 1].seq, T("never_run", { n: code.length }))];
         },
         /* a commented-out assertion never runs: a line that is a comment (//, #, /* or * inside a block) is skipped (0.1.118),
@@ -8971,7 +9042,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.9.1";
+      const ANALYSIS_VERSION = "0.9.2";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
