@@ -2559,8 +2559,8 @@
       .some((part) => otherRunner(part));
   // a step's kind and test result from its command and output: a script's run becomes run_tests when its output has one
   function testResult(r, out, cfg) {
-    const other = r.kind === "run_other" && !runsScript(r.cmd) && runsOther(r.cmd);
-    if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other))) return null;
+    const other = r.kind === "run_other" && !runsScript(r.cmd) && (runsOther(r.cmd) || !!r.script_other);
+    if (r.kind !== "run_tests" && !(r.kind === "run_other" && (runsScript(r.cmd) || other || r.script))) return null;
     const tr = other ? parseTests(out, { test_runner: "auto" }) : parseTests(out, cfg);
     if (!tr) return null;
     r.kind = "run_tests";
@@ -2855,7 +2855,9 @@
     for (const c of text.slice(0, upTo).matchAll(CD_AT)) dir = resolve(c[1], dir);
     return dir;
   }
-  function heredocWrites(cmd, cwd) {
+  // scratch: the files in a temporary folder too, which are left out else (markOwnScript)
+  function heredocWrites(cmd, cwd, scratch) {
+    const leftOut = (p) => (scratch ? /\$/ : SCRATCH_FILE).test(p);
     const out = [],
       text = String(cmd || "");
     const home = (/^(\/Users\/[^/]+|\/home\/[^/]+)/.exec(cwd || "") || [])[1] || "";
@@ -2905,11 +2907,11 @@
         if (redirect) [file, append] = [redirect[2], redirect[1] === ">>"];
       }
       if (file) file = ofChange(file);
-      if (!file || file === "/dev/null" || SCRATCH_FILE.test(file)) continue;
+      if (!file || file === "/dev/null" || leftOut(file)) continue;
       // the folder: the `cd`s in the command before this one
       const dir = cdFolder(text, m.index, cwd, resolve);
       const full = resolve(file, dir);
-      if (!SCRATCH_FILE.test(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
+      if (!leftOut(full)) out.push({ file: full, text: body.join("\n") + "\n", append, at: m.index });
     }
     return out;
   }
@@ -2986,10 +2988,14 @@
      before the first part of the command that runs tests; or the command does not name the file, and a folder of it
      comes before the run (`npx prettier --write src tests; npx vitest run`, `ruff format .`), not as the folder of a
      `cd`. A file named only after the run, or whose folder comes only after it, stays after it. */
-  function changedBeforeRun(cmd, file, cfg, scripts) {
+  // whether a part of a command runs the step's own script (markOwnScript)
+  const runsOwn = (part, script) => !!script && shellScripts(part, "/").some((p) => p.endsWith("/" + script));
+  function changedBeforeRun(cmd, file, cfg, scripts, own) {
     const text = String(cmd || "");
-    // scripts: the step is a test run by its output (testResult), so a package script's part may be the run
-    const run = [...text.matchAll(/[^;&|\n]+/g)].find((m) => isTestRun(m[0], cfg) || (scripts && (runsScript(m[0]) || otherRunner(m[0]))));
+    // scripts: the step is a test run by its output (testResult), so a package script's part may be the run, or its own script's
+    const run = [...text.matchAll(/[^;&|\n]+/g)].find(
+      (m) => isTestRun(m[0], cfg) || (scripts && (runsScript(m[0]) || otherRunner(m[0]) || runsOwn(m[0], own))),
+    );
     if (!run) return false;
     const path = String(file || "");
     const name = path.split("/").pop();
@@ -3173,6 +3179,61 @@
     }
     return ids;
   }
+  /* A test run through a shell script of the agent's own (0.9.2): `cat > $S/run.sh <<EOF … npx playwright test … EOF`, then
+     `$S/run.sh php83-1; tail -4 $S/out-php83-1.txt`. In an owner's session ten runs went that way, and no check saw them.
+     The script's name says nothing, its text does: such a command is a test run when the session knows the text (it wrote
+     or read the script), a line of it runs tests, and the command's output reads as a result (testResult), as for a
+     package script.
+     Not a script that changes files before its tests, nor a command with one or with "mutant" in it: there the red result
+     is what the run is for. Not a Python or Node script: in the owner's 342 logs those that name a runner in a string made
+     three wrong runs, and no right one. */
+  const SHELL_SCRIPT = /\.(?:sh|bash|zsh)$/;
+  // the shell scripts a command runs: full paths, in order
+  function shellScripts(cmd, here) {
+    const all = shellStatements(cmd);
+    const texts = all.length ? all.map((s) => s.text) : runParts(withOwnVars(cmd));
+    const out = [];
+    let dir = here;
+    for (const text of texts) {
+      const words = shellWords(text.replace(/^[\s({!]+/, ""));
+      while (words.length && /^(?:\w+=.*|do|then|else|if|time|nohup|exec|command)$/s.test(words[0])) words.shift();
+      if (words[0] === "timeout") words.splice(0, 2);
+      if (words[0] === "cd" && words[1]) dir = shellPath(unquote(words[1]), dir);
+      if (/^(?:\S*\/)?(?:bash|sh|zsh|source|\.)$/.test(words[0] || "")) words.shift();
+      const p = unquote((words[0] || "").replace(/[)}]+$/, "")); // bash -n and bash -c have an option here, and run no file
+      if (SHELL_SCRIPT.test(p) && !/[$`*]/.test(p)) out.push(shellPath(p, dir));
+    }
+    return out.filter(Boolean);
+  }
+  const FOR_MUTANTS = /\bmutants?\b|\bmutat(?:e|or)\b/i;
+  // a line that changes files: sed -i, patch, git stash…, or a copy that is not of a report
+  const SCRIPT_CHANGES =
+    /(?:^|[;&|\n({]|\b(?:do|then|else)\s)\s*(?:(?:sed|perl)\s+(?:-\S+\s+)*-\w*i|patch\s|git\s+(?:apply|stash|checkout|restore|reset)\b|(?:cp|mv|rsync)\s(?![^\n;&|]*(?:\.(?:xml|json|log|txt|html|zip|png)\b|report|results)))/;
+  // what a script does, with the scripts it runs: { runs: "" | "profile" | "other" (a runner the profile does not list), changes }
+  function scriptDoes(file, textOf, cfg, depth) {
+    const text = textOf(file);
+    if (typeof text !== "string") return { runs: "", changes: false };
+    const code = withoutComments(text, file);
+    let changes = FOR_MUTANTS.test(code) || SCRIPT_CHANGES.test(shellText(code));
+    let runs = isTestRun(code, cfg) || runsScript(code) ? "profile" : runsOther(code) ? "other" : "";
+    if (depth < 3)
+      for (const p of shellScripts(code, file.replace(/\/[^/]*$/, ""))) {
+        const inner = scriptDoes(p, textOf, cfg, depth + 1);
+        runs = runs || inner.runs;
+        changes = changes || inner.changes;
+      }
+    return { runs, changes };
+  }
+  /* Marks a step whose command runs such a script: `script`, its name, and `script_other` when the profile does not list
+     its runner (parseTests by any runner then). textOf(full path): the script's text as the session knows it. */
+  function markOwnScript(r, cmd, here, textOf, cfg) {
+    if (r.kind !== "run_other" || runsScript(cmd) || runsOther(cmd) || FOR_MUTANTS.test(cmd)) return;
+    const does = shellScripts(cmd, here).map((file) => ({ file, ...scriptDoes(file, textOf, cfg, 0) }));
+    const run = does.find((d) => d.runs);
+    if (!run || does.some((d) => d.changes)) return;
+    r.script = run.file.split("/").pop();
+    if (run.runs === "other") r.script_other = true;
+  }
   /* A test run that Claude Code moved to the background, or that the agent started there (0.9.1): its result says only
      "Command running in background with ID: b1. Output is being written to: …/tasks/b1.output", or "… was moved to the
      background (ID: b1)" past the timeout. The agent reads the output later: that file, or the one the command writes to
@@ -3211,7 +3272,7 @@
       for (const x of w.readings) {
         const changed = (e) => (["write", "edit"].includes(e.kind) && isCode(e.file, cfg)) || shellEdits(e.cmd || "", cfg, e.dir).length > 0;
         if (out.some((e) => e.seq > w.r.seq && e.seq < x.r.seq && changed(e))) break;
-        const got = { kind: w.r.kind, cmd: w.r.cmd };
+        const got = { ...w.r };
         const tr = testResult(got, x.text, cfg);
         const n = tr ? tr.passed + tr.failed + (tr.errors || 0) : 0;
         if (n && (!best || n > best.n)) best = { n, got, x };
@@ -3221,6 +3282,7 @@
     }
   }
   function fromClaudeJsonl(text, cfg) {
+    const scripts = new Map(); // a script a here-document wrote, also in a temporary folder → its text (markOwnScript)
     const late = []; // test runs in the background, until the agent reads their output (joinLateResults)
     const files = {},
       out = [],
@@ -3429,6 +3491,14 @@
               (heredocsOf[b.id || ""] = heredocsOf[b.id || ""] || []).push({ x, file: w.file, before: o });
             }
           const r = think(by({ seq: seq++, ts, kind, tool: b.name, file: short(f), cmd }));
+          if (b.name === "Bash") {
+            for (const w of heredocWrites(withOwnVars(String(inp.command || "")), here, true))
+              if (SHELL_SCRIPT.test(w.file)) {
+                const at = shellPath(w.file, here);
+                scripts.set(at, (w.append ? (scripts.get(at) ?? files[at] ?? "") : "") + w.text);
+              }
+            markOwnScript(r, String(inp.command || ""), here, (p) => scripts.get(p) ?? files[p], cfg);
+          } else if (kind === "write" || kind === "edit") scripts.delete(f); // `files` has it now
           // where the command ran, from the session's folder (or absolute outside it), when it is not that folder: shellReads
           if (b.name === "Bash" && here !== cwd) r.dir = short(here);
           /* the command names the session's folder (`cd /…/shop/login`, `cd ~/shop`, `cat /…/shop/src/a.ts`): that folder
@@ -3565,7 +3635,8 @@
           const bg = BACKGROUND_ID.exec(t);
           // a file another command writes to is that command's output from now on
           if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
-          if (bg && !r.tests && ran && mayRunTests(ran, cfg)) late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+          if (bg && !r.tests && ran && (r.script || mayRunTests(ran, cfg)))
+            late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
           else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
             const names = namedOutputs(
               ran || r.file,
@@ -3678,7 +3749,7 @@
             /* the files it changed before its tests ran go before the run (changedBeforeRun), with the reasoning before
                the command; only when nothing came between the command and its result (a call made along with it) */
             const made = out.slice(from);
-            const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests"));
+            const first = made.filter((x) => changedBeforeRun(sh.cmd, x.file, cfg, r.kind === "run_tests", r.script));
             // a command that only formats: its files are the formatter's (0.1.142)
             if (formatterOnly(sh.cmd, cfg)) for (const x of made) x.formatter = true;
             if (first.length && out[from - 1] === r) {
@@ -5264,7 +5335,8 @@
   // 43: the person's command that starts an OpenSpec change is on the next step (`started`, 0.9.0)
   // 44: a step that ticks tasks of an OpenSpec change has them (`ticked`, 0.9.0)
   // 45: a background test run has the result the agent read later (`result_at`, 0.9.1)
-  const IMPORT_GEN = 45;
+  // 46: a test run through the agent's own shell script (`script`, 0.9.2)
+  const IMPORT_GEN = 46;
   /* A Claude Code session imported before 0.1.139 whose shell left the session's folder: a file a command wrote may sit
      at a path that does not exist, and a command's step has no `dir`. With the text kept, the text says so: a record's
      cwd other than the first one. Without it, a file written by a shell command stands for it: a stored step does not
@@ -5364,6 +5436,25 @@
     if (s.events.some((e) => e.at_end)) return false;
     const cfg = profile(s.profile);
     return s.events.some((e) => (e.kind === "write" || e.kind === "edit") && otherStackFile(e.file, cfg) && typeof e.new_content !== "string");
+  }
+  /* A Claude Code session imported before 0.9.2 (IMPORT_GEN 46) with a command that runs a shell script the session wrote
+     (by its name: a stored step has no text of a script written by Write), and an output that reads as a test result, or was
+     cut where the result may be */
+  function ownScriptUnkept(s) {
+    if (s.agent !== "claude-code") return false;
+    const cfg = profile(s.profile);
+    const texts = new Map(); // a script's name → its text, or null when the session does not keep it
+    const name = (p) => p.split("/").pop();
+    return s.events.some((e) => {
+      if (["write", "edit"].includes(e.kind) && SHELL_SCRIPT.test(e.file || "") && !texts.has(name(e.file))) texts.set(name(e.file), null);
+      if (!e.cmd) return false;
+      for (const w of heredocWrites(withOwnVars(e.cmd), "/", true)) if (SHELL_SCRIPT.test(w.file)) texts.set(name(w.file), w.text);
+      if (e.kind !== "run_other" || e.script || !(parseTests(e.text || "", cfg) || (e.text || "").length >= 3000)) return false;
+      const step = { kind: e.kind, script: "" };
+      // a text that is not kept: taken for one that runs the tests
+      markOwnScript(step, e.cmd, "/", (p) => (texts.has(name(p)) ? (texts.get(name(p)) ?? cfg.test_runner_patterns[0]) : undefined), cfg);
+      return !!step.script;
+    });
   }
   /* A session with no specification, imported before 0.8.20 (IMPORT_GEN 41), whose agent read a spec file of an OpenSpec
      change with no text kept. Not a Cursor transcript, which has no results: a new import finds no text either. */
@@ -5667,6 +5758,7 @@
     if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
     if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
     if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
+    if ((s.importGen || 0) < 46 && ownScriptUnkept(s)) return true;
     // a runner named in a search, a printed text or a here-document was a test run (0.1.159)
     if (
       (s.importGen || 0) < 31 &&
@@ -6618,7 +6710,7 @@
     const cmd = withOwnVars(String(e.cmd || ""));
     const bare = shellText(cmd);
     const starts = [0, ...[...bare.matchAll(/&&|\|\|?|;|\n/g)].map((m) => m.index + m[0].length)];
-    const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg));
+    const runs = starts.filter((at, i) => isTestRun(cmd.slice(at, starts[i + 1]), cfg) || runsOwn(cmd.slice(at, starts[i + 1]), e.script));
     if (!runs.length) return false;
     const onBroken = runs.filter((at) => {
       const [before, after] = [cmd.slice(0, at), cmd.slice(at)];
@@ -8417,7 +8509,7 @@
           ),
       );
       if (!code.length) return [];
-      if (ev.some((e) => e.kind === "run_tests")) return [];
+      if (ev.some((e) => e.kind === "run_tests" || e.script)) return []; // script: one that runs tests, its output not shown
       return [F("tests_never_run", "high", code[code.length - 1].seq, T("never_run", { n: code.length }))];
     },
     /* a commented-out assertion never runs: a line that is a comment (//, #, /* or * inside a block) is skipped (0.1.118),
@@ -9718,7 +9810,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.9.1";
+  const ANALYSIS_VERSION = "0.9.2";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

@@ -1023,6 +1023,13 @@ flowchart TD
   Not taken: a reading after a change of code (the checks go by the steps' order, and the result is of the code before), a
   command that names the outputs of several commands or runs the tests itself, and two runs in one command. Such a run has no
   `tests`, as before.
+- **A test run through the agent's own shell script** (since 0.9.2, IMPORT_GEN 46, Claude Code; `markOwnScript`,
+  `scriptDoes`). A step whose command runs a `.sh`, `.bash` or `.zsh` file the session wrote or read whole, whose text runs
+  tests (also through another such script), has `script`, the file's name, and `script_other` when the profile does not list
+  the runner. It becomes a `run_tests` step when the output reads as a result (`testResult`), also one read later from the
+  background. The import keeps the texts of scripts in a temporary folder for this only. Not marked: a script with a line
+  that changes files (`sed -i`, `patch`, `git stash`, a copy that is no report), "mutant" in the script or the command, and a
+  Python or Node script, where a runner's name is often only a string.
 - **Cursor Agent CLI log** (since 0.1.121; `agent -p --output-format stream-json`): `tool_call` lines, started and
   completed, each with `args` and `result` under `<kind>ToolCall`. `isCursorStreamJson` looks for such a line (Claude
   Code's own stream-json has `tool_use` blocks and an init with `tools`), and `fromCursorStreamJson` rewrites the calls

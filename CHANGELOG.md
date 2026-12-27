@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+### Fixed
+- **A test run through the agent's own shell script is a test run.** An agent often writes a script such as `run.sh` with
+  `npx playwright test` in it and then runs only the script. SessionLens showed that as another command, so no check saw
+  the run or its failures. In a Claude Code session such a command is now a test run when the session has the script's text,
+  the script runs tests, and the output has a test result. A script that changes files before its tests, or runs them on
+  mutants, stays another command: its red result is expected. `tests_never_run` is not reported when such a script ran
+  and its output is not shown. **Import again** is shown on a session imported before that has such a run.
+
 ## 0.9.1
 
 ### Fixed
