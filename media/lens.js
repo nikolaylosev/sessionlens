@@ -10038,6 +10038,49 @@
     }
     return out;
   }
+  /* The same log sent once more (0.9.1). A worker's log grows with each round, and each round is a session of its own with
+     no verdicts, so the person judged the same findings again: 77 of the owner's 243 decisions.
+     logKey(s): what the rounds of one log share, "" when nothing tells: the times of its first three steps, to the
+     millisecond, and the start of the first text.
+     priorVerdicts(s, rounds): the person's verdict on each finding of s in an earlier round, the newest first in
+     `rounds`: { fkey: { v, notWorker?, note, at, seq, session, name } }. The finding is the one of the same check and the
+     same text, its numbers aside, on the same step (stepMap), or the only one of its text in both rounds: a check that
+     speaks of the whole session is on the last step. Never put on the session by itself: of 61 such findings the owner
+     had decided 13 otherwise the next time, mostly because the work had changed since. */
+  function logKey(s) {
+    const ev = (s && Array.isArray(s.events) && s.events) || [];
+    const at = ev.filter((e) => e && typeof e.ts === "string" && e.ts).slice(0, 3);
+    if (!at.length) return "";
+    const said = ev.find((e) => e && e.text && ["user", "message"].includes(e.kind));
+    return textHash(at.map((e) => e.ts).join("|")) + textHash(String((said && said.text) || "").slice(0, 200));
+  }
+  function priorVerdicts(s, rounds) {
+    const all = (x) => [...(Array.isArray(x.findings) ? x.findings : []), ...(Array.isArray(x.calibHidden) ? x.calibHidden : [])];
+    const words = (f) => f.check + "\n" + String(f.message || "").replace(/\d+/g, "#");
+    const text = (f) => f.check + "\n" + String(f.message || "");
+    const now = all(s);
+    const out = {};
+    for (const r of rounds) {
+      const was = all(r);
+      const verdicts = r.verdicts || {};
+      if (!was.some((f) => decided(verdicts[fkey(f)]))) continue;
+      const steps = stepMap(r.events, s.events);
+      for (const f of was) {
+        const vd = verdicts[fkey(f)];
+        if (!decided(vd)) continue;
+        const at = steps[f.seq];
+        let hits = at === undefined ? [] : now.filter((x) => x.seq === at && words(x) === words(f));
+        if (hits.length > 1) hits = hits.filter((x) => text(x) === text(f));
+        if (!hits.length && was.filter((x) => text(x) === text(f)).length === 1) hits = now.filter((x) => text(x) === text(f));
+        if (new Set(hits.map(fkey)).size !== 1 || out[fkey(hits[0])]) continue;
+        out[fkey(hits[0])] = Object.assign(
+          { v: vd.v, note: String(vd.note || ""), at: vd.at || "", seq: f.seq, session: r.id, name: displayName(r) },
+          notWorker(vd) ? { notWorker: true } : {},
+        );
+      }
+    }
+    return out;
+  }
   /* When the agent ran: the time of the session's first step that has one, as an ISO string; "" when the transcript
      has no times (a claude.ai export). created is when the session was imported, which can be much later. */
   function sessionStarted(events) {
@@ -10090,8 +10133,11 @@
   /* A verdict that calibrates a check: True or False the person gave on their own. One taken from a model's suggestion
      (by "suggestion", exp/verdict-suggest) is still the person's verdict for the review, the rules and the orchestrator,
      but not for calibration: otherwise the checks would be calibrated by the model's answers, and a later measurement
-     of the suggestions against the person's verdicts would compare the model with itself. */
-  const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
+     of the suggestions against the person's verdicts would compare the model with itself. Nor does one taken over from
+     the round before (by "previous", 0.9.1, priorVerdicts): the same decision on the same finding would count twice.
+     takenOver(by): either of them, also in a row of verdicts.json. */
+  const takenOver = (by) => by === "suggestion" || by === "previous";
+  const calibrates = (vd) => decided(vd) && !takenOver(vd.by);
   /* A verdict "right, not the work" (0.8.12): Confirm with notWorker, for a finding that is right while the work is not at
      fault: the brief or the task was wrong and the agent found it itself, the plan was the person's, or a later commit
      fixed it already (one of the owner's sessions: a right ai_spec_defect, confirmed, sent the work back to the agent
@@ -10182,6 +10228,7 @@
       project: origin.project,
       group: cleanGroup(s.group),
       folder: cleanProject(s.folder), // the project it came in with, when the host knows one (0.8.5)
+      log: logKey(s), // the rounds of one log share it (0.9.1, summary schema 6)
       checkStats,
       sourceStats,
       blindStats,
@@ -10399,6 +10446,9 @@
     moveLegacyKeys,
     carryVerdicts,
     stepMap,
+    logKey,
+    priorVerdicts,
+    takenOver,
     snippet,
     analysisGen,
     ANALYSIS_VERSION,

@@ -1116,6 +1116,7 @@ export async function importVerdicts(text) {
     const pool = s ? [...s.findings, ...(s.calibHidden || [])] : [];
     const f = pool.find(exact) || pool.find(same);
     const raw = r.verdict && (r.verdict.v || r.verdict);
+    const by = r.by || (r.verdict && r.verdict.by); // a Report .json keeps it in the verdict
     const v = raw === "ok" || raw === "fp" ? raw : null; // what the panel gives; anything else counts as no verdict
     if (s && f && v) {
       const k = fkey(f);
@@ -1126,7 +1127,7 @@ export async function importVerdicts(text) {
           at: r.at || new Date().toISOString(),
           imported: true,
           ...(r.notWorker === true ? { notWorker: true } : {}), // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
-          ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
+          ...(Lens.takenOver(by) ? { by } : {}),
           ...(r.blind === "ok" || r.blind === "fp" ? { blind: { v: r.blind, at: r.blindAt || r.at || "" } } : {}),
         };
         (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
@@ -1140,7 +1141,7 @@ export async function importVerdicts(text) {
         session: r.session,
         source: r.source || "external",
         verdict: v,
-        ...(r.by === "suggestion" ? { by: "suggestion" } : {}),
+        ...(Lens.takenOver(by) ? { by } : {}),
         ...(r.blind === "ok" || r.blind === "fp" ? { blind: r.blind } : {}),
       };
       if (known.has(extKey(row))) {

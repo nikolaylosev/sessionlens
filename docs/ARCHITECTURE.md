@@ -695,6 +695,7 @@ classDiagram
     findingsCount
     hiddenCount
     openCount
+    log
     agent
     project
     group

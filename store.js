@@ -18,8 +18,9 @@ const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const META = ".meta.json";
 // 2 (0.1.112): the summary has sourceStats. 3 (0.1.116): it has started, the time of the session's first step.
 // 4 (0.1.124): it has agent, project and openCount. 5 (0.1.142): it has usage, the session's tokens by model (Settings →
-// Statistics). open() rebuilds a summary of an older schema from its session, once.
-const META_SCHEMA = 5;
+// Statistics). 6 (0.9.1): it has log, what the rounds of one log share (Lens.logKey). open() rebuilds a summary of an
+// older schema from its session, once.
+const META_SCHEMA = 6;
 const RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 const RETRY_MS = [20, 40, 80, 160, 320];
 // open() leaves a younger temporary file alone: another window may be writing it right now (0.1.120)

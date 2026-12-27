@@ -122,6 +122,7 @@ export function initCommon() {
     external: [],
     ruleOverrides: {},
     current: null,
+    rounds: {}, // session id → the earlier rounds of its log, read once (review.js, roundsOf)
     filter: { src: { formal: true, lint: true, spec: true, ai: true }, sev: { high: true, medium: true, low: true }, undecided: false },
   };
   SMALL_KEYS = ["settings", "rulesApplied", "rulesDismissed", "external", "ruleOverrides", "calibLog", "compressResults", "skillResults", "analysisEpoch"];

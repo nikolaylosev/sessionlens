@@ -9,6 +9,11 @@
   passing)`, and the JSON report has the list in `newTests`. This is a reference, not a finding, and it does not change the
   verdict: a test that was only seen passing may be a good one, but nothing in the log shows that it can fail. A result is
   shown only when the log proves it, so a run with skipped tests or with its output cut off often gives "—".
+- **Your verdict in the previous round, under the finding.** When an agent works in rounds, you review the same log several
+  times, each time longer, and until now every round started with no verdicts. Now a finding you already judged shows what
+  you said and your note, with **Use**. Nothing is taken over by itself, because the work may have changed since: in one
+  reviewer's sessions 14 of 78 such verdicts were different the next time. A verdict taken with **Use** does not count for
+  the precision of a check again. A finding in the blind sample shows it only after your verdict.
 
 ### Fixed
 - **A test run in the background has its result.** Claude Code moves a long command to the background, or the agent starts it
@@ -31,6 +36,8 @@
   through the agent's own shell script is a test run too. `until ! pgrep -f 'playwright test'; do sleep 5; done` only waits
   for a run: until now it was shown as one with no result. A script's line such as `failures=0 errors=0` is no longer read
   as pytest's totals. **Import again** is shown on a session imported before that has one of these.
+- **A verdict taken from a suggestion no longer calibrates through a Report .json.** `--verdicts` and the import on the
+  Calibration tab left such verdicts out of a `verdicts.json`, but not out of a Report .json.
 
 ## 0.9.0
 
