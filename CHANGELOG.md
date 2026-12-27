@@ -15,6 +15,10 @@
   reviewer's sessions 14 of 78 such verdicts were different the next time. A verdict taken with **Use** does not count for
   the precision of a check again. A finding in the blind sample shows it only after your verdict.
 
+### Changed
+- **The icon wears a Santa hat for the holidays.** Only the pictures changed: the extension's icon, also on a session's tab,
+  and the one in the activity bar. The usual icons come back in a version after the holidays.
+
 ### Fixed
 - **A test run in the background has its result.** Claude Code moves a long command to the background, or the agent starts it
   there, and the agent reads the output later from a file. SessionLens showed such a run with no result, so a failure read
