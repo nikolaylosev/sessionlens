@@ -334,13 +334,19 @@
       btn_later_hint:
         'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
       ph_note: "comment",
+      pr_label: "Previous round",
+      pr_from: "Your verdict in the previous round · {name} · {at}",
+      pr_hint:
+        "You gave this verdict to the same finding in an earlier round of this log. The agent has worked on it since, so look again: the decision is yours.",
+      pr_use_hint:
+        "Take this verdict again, and its note when you have written none. It counted for the precision of the checks in that round, so it does not count once more.",
       sg_label: "Suggested",
       sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
       sg_label_hint_orch:
         "Variants of a verdict for this finding: the orchestrator's first (the agent that gave the task), then a model's ({m}). Read the reason and the quote: the decision is yours.",
       sg_blind: "Hidden until your verdict: this finding is in the blind sample ({n}).",
       sg_blind_hint:
-        "Of the findings with no verdict yet, {n} hides its suggested verdicts, the model's and the orchestrator's, until you decide it, so that the precision of the checks is measured on verdicts given without a suggestion in sight. Later does not open them. The share is set under Check precision on the Calibration tab.",
+        "Of the findings with no verdict yet, {n} hides its suggested verdicts, the model's and the orchestrator's, and your own of the previous round, until you decide it, so that the precision of the checks is measured on verdicts given without a suggestion in sight. Later does not open them. The share is set under Check precision on the Calibration tab.",
       sg_blind_opened: "opened after your verdict",
       sg_by_orch: "Orchestrator",
       sg_status_orch: "the orchestrator's for {n} of {total} {total|finding|findings} · {at}",

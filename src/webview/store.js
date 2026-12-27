@@ -246,7 +246,7 @@ export function calibStatsBySource() {
     const x = at(f.check, f.source || "external");
     x.total++;
     // a blind verdict (Lens.calibVerdict, 0.8.14) counts even when the row's verdict was taken from a suggestion after it
-    const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion" ? f.verdict : null;
+    const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && !Lens.takenOver(f.by) ? f.verdict : null;
     if (v) x[v]++;
   }
   return st;

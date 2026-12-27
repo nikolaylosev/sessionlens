@@ -105,6 +105,8 @@
       external: [],
       ruleOverrides: {},
       current: null,
+      rounds: {},
+      // session id → the earlier rounds of its log, read once (review.js, roundsOf)
       filter: { src: { formal: true, lint: true, spec: true, ai: true }, sev: { high: true, medium: true, low: true }, undecided: false }
     };
     SMALL_KEYS = ["settings", "rulesApplied", "rulesDismissed", "external", "ruleOverrides", "calibLog", "compressResults", "skillResults", "analysisEpoch"];
@@ -1189,6 +1191,7 @@ ${en.raw}`).join("\n\n\n");
       const pool = s ? [...s.findings, ...s.calibHidden || []] : [];
       const f = pool.find(exact) || pool.find(same);
       const raw = r.verdict && (r.verdict.v || r.verdict);
+      const by = r.by || r.verdict && r.verdict.by;
       const v = raw === "ok" || raw === "fp" ? raw : null;
       if (s && f && v) {
         const k = fkey(f);
@@ -1200,7 +1203,7 @@ ${en.raw}`).join("\n\n\n");
             imported: true,
             ...r.notWorker === true ? { notWorker: true } : {},
             // right, not the work (0.8.12): Lens.notWorker reads it on "ok" only
-            ...r.by === "suggestion" ? { by: "suggestion" } : {},
+            ...Lens.takenOver(by) ? { by } : {},
             ...r.blind === "ok" || r.blind === "fp" ? { blind: { v: r.blind, at: r.blindAt || r.at || "" } } : {}
           };
           (ops[s.id] = ops[s.id] || []).push([k, s.verdicts[k]]);
@@ -1214,7 +1217,7 @@ ${en.raw}`).join("\n\n\n");
           session: r.session,
           source: r.source || "external",
           verdict: v,
-          ...r.by === "suggestion" ? { by: "suggestion" } : {},
+          ...Lens.takenOver(by) ? { by } : {},
           ...r.blind === "ok" || r.blind === "fp" ? { blind: r.blind } : {}
         };
         if (known.has(extKey(row))) {
@@ -2526,6 +2529,7 @@ ${en.raw}`).join("\n\n\n");
       md: T("md_limits", { list: l.windows.map(part).join(", "), p: l.plan || "?" })
     };
   }
+  var when = (t) => String(t || "").slice(0, 16).replace("T", " ");
   function renderReview() {
     const s = curS();
     $("#review-empty").hidden = !!s;
@@ -2570,7 +2574,6 @@ ${en.raw}`).join("\n\n\n");
     $("#ai-status").textContent = s.ai_at ? T("ai_last", { at: s.ai_at.slice(0, 16).replace("T", " ") }) + (s.ai_truncated ? T("ai_truncated") : "") + (s.ai_partial ? " · " + s.ai_partial : "") + (s.ai_verify_error ? " · " + s.ai_verify_error : "") : "";
     $("#ai-verify-again").hidden = !s.ai_verify_error;
     $("#sg-row").hidden = !s.findings.length;
-    const when = (t) => String(t || "").slice(0, 16).replace("T", " ");
     const keys = new Set([...s.findings || [], ...s.calibHidden || []].map(fkey));
     const covered = (by) => Object.entries(s.suggest && s.suggest.items || {}).filter(([k, it]) => keys.has(k) && (it.variants || []).some((v2) => by ? v2.by === by : !v2.by)).length;
     $("#sg-status").textContent = s.suggest ? [
@@ -2635,11 +2638,12 @@ ${en.raw}`).join("\n\n\n");
     }[Lens.profileInfo(s.profile, piDeps(s.profile)).engine.kind];
     const tagLabel = (src, f) => src === "lint" && engine ? /^ruff\//.test(f.rule || "") ? "ruff" : engine : srcLabel(src);
     const precision = calibStatsBySource();
+    const prior = priorOf(s);
     const fl = $("#findings");
     fl.innerHTML = visible.length ? visible.map((f) => {
       const k = fkey(f), vd = s.verdicts[k] || {};
       const ai = f.source === "ai", sp = f.source === "spec", src = f.source || "formal", at = stepOf(s, f);
-      return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}${precTag(precision, f)}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${sgHtml(s, f, vd)}
+      return `<div class="f ${esc(f.severity)} ${Lens.decided(vd) ? "done" : ""} ${ai ? "ai" : ""} ${sp ? "spec" : ""}" data-k="${esc(k)}"><div class="sev ${esc(f.severity)}">${esc(SEV[f.severity] || f.severity)} <span class="srctag ${esc(src)}">${esc(tagLabel(src, f))}</span>${f.demoted ? ` <span class="demoted">${T("demoted")}</span>` : ""}${f.trial ? ` <span class="demoted" title="${esc(T("trial_hint"))}">${T("trial")}</span>` : ""}${precTag(precision, f)}</div><div class="msg">${esc(f.message)}</div>${f.evidence ? `<div class="chk">«${escVis(f.evidence)}»</div>` : ""}${f.code ? `<details class="snip-d"><summary>${T("code_toggle")}</summary><pre class="snip">${escVis(f.code)}</pre></details>` : ""}<div class="chk">${ai ? esc(LABEL[f.check] || f.check) : esc(f.check)}${at >= 0 ? ` · <a href="#e${esc(at)}">seq ${esc(at)}</a>` : ""}</div>${priorHtml(s, f, vd, prior[k])}${sgHtml(s, f, vd)}
         <div class="vb"><button class="btn tiny ghost v-ok ${kindOf(vd) === "ok" ? "on" : ""}">${T("btn_ok")}</button><button class="btn tiny ghost v-nw ${kindOf(vd) === "nw" ? "on nw" : ""}" title="${esc(T("btn_nw_hint"))}">${T("btn_nw")}</button><button class="btn tiny ghost v-fp ${vd.v === "fp" ? "on fp" : ""}">${T("btn_fp")}</button><button class="btn tiny ghost v-later ${vd.v === "later" ? "on later" : ""}" title="${esc(T("btn_later_hint"))}">${T("btn_later")}</button><textarea class="note" rows="1" placeholder="${T("ph_note")}">${esc(vd.note || "")}</textarea></div></div>`;
     }).join("") : `<div class="empty">${s.findings.length ? T("empty_filter") : T("empty_findings")}</div>`;
     fl.querySelectorAll(".f").forEach((d) => {
@@ -2661,6 +2665,12 @@ ${en.raw}`).join("\n\n\n");
           note.blur();
         }
       });
+      const pr = d.querySelector(".pr-use");
+      if (pr)
+        pr.addEventListener("click", () => {
+          const p = prior[k];
+          setVerdict(k, kindOf(p), note.value.trim() || p.note, { previous: p.session });
+        });
       const sg = LensSuggest.itemFor(s, k);
       d.querySelectorAll(".sg-v").forEach((v2) => {
         v2.querySelector(".sg-use").addEventListener("click", () => {
@@ -2669,7 +2679,7 @@ ${en.raw}`).join("\n\n\n");
             v2.dataset.i
           ), x = sg.variants[i], vd = s.verdicts[k];
           const typed = note.value.trim();
-          const own = typed && !(vd && vd.by === "suggestion");
+          const own = typed && !(vd && Lens.takenOver(vd.by));
           setVerdict(k, x.v, own ? typed : x.note, {
             variant: LensSuggest.sourceIndex(sg, i),
             model: x.by === "orchestrator" ? "orchestrator" : s.suggest && s.suggest.model || ""
@@ -2817,12 +2827,39 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
   var blindShare = () => Lens.BLIND_SHARES.includes(state.settings.blindShare) ? state.settings.blindShare : Lens.BLIND_SHARE;
   var blindLabel = (p) => p > 0 ? T("blind_one_in", { n: Math.round(100 / p) }) : T("blind_off");
   var blindHidden = (s, f, vd) => !isDemo(s) && !Lens.decided(vd) && !(vd && (vd.blind || vd.by)) && Lens.blindPick(s.id, f, blindShare());
+  function priorOf(s) {
+    const own = state.index[s.id];
+    if (!own || !own.log || isDemo(s)) return {};
+    const before = metas().filter((m) => m.id !== s.id && m.log === own.log && String(m.created) < String(s.created) && m.verdictsCount > 0).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, 5);
+    const sig = before.map((m) => m.id + ":" + m.rev).join(" ");
+    const r = state.rounds[s.id] || (state.rounds[s.id] = { sig: "", list: [], key: "", map: {} });
+    if (r.sig !== sig) {
+      r.sig = sig;
+      Promise.all(before.map((m) => sessionStore.get(m.id).catch(() => null))).then((got) => {
+        if (r.sig !== sig) return;
+        r.list = got.filter((x) => x && x.session).map((x) => x.session);
+        r.key = "";
+        if (state.current === s.id && r.list.length) renderReview();
+      }).catch(() => {
+      });
+    }
+    const key = r.list.length ? [...s.findings || [], ...s.calibHidden || []].map(fkey).join("\n") : "";
+    if (r.key !== key) [r.key, r.map] = [key, key ? Lens.priorVerdicts(s, r.list) : {}];
+    return r.map;
+  }
+  function priorHtml(s, f, vd, p) {
+    if (!p || Lens.decided(vd) && vd.by !== "previous") return "";
+    if (blindHidden(s, f, vd)) return LensSuggest.itemFor(s, fkey(f)) ? "" : blindHtml(T("pr_label"));
+    const used = vd.by === "previous";
+    const b = p.notWorker ? T("btn_nw") : p.v === "ok" ? T("btn_ok") : T("btn_fp");
+    return `<div class="sg pr"><div class="sg-l" title="${esc(T("pr_hint"))}">${esc(T("pr_from", { name: p.name, at: when(p.at) }))}</div><div class="pr-v${used ? " used" : ""}"><div class="sg-h"><b class="sg-verdict ${esc(p.v)}">${esc(b)}</b><button class="btn tiny pr-use" title="${esc(T("pr_use_hint"))}">${used ? T("sg_used") : T("sg_use")}</button></div>${p.note ? `<div class="sg-note"><span class="muted">${T("sg_note")}:</span> ${esc(p.note)}</div>` : ""}</div></div>`;
+  }
+  var blindHtml = (label) => `<div class="sg sg-blind"><div class="sg-l" title="${esc(T("sg_blind_hint", { n: blindLabel(blindShare()) }))}">${label}</div><div class="muted">${esc(T("sg_blind", { n: blindLabel(blindShare()) }))}</div></div>`;
   function sgHtml(s, f, vd) {
     const k = fkey(f);
     const sg = LensSuggest.itemFor(s, k);
     if (!sg) return "";
-    if (blindHidden(s, f, vd))
-      return `<div class="sg sg-blind"><div class="sg-l" title="${esc(T("sg_blind_hint", { n: blindLabel(blindShare()) }))}">${T("sg_label")}</div><div class="muted">${esc(T("sg_blind", { n: blindLabel(blindShare()) }))}</div></div>`;
+    if (blindHidden(s, f, vd)) return blindHtml(T("sg_label"));
     const b = sgButtons();
     const taken = LensSuggest.variantIndex(sg, vd);
     const variants = sg.variants.map(
@@ -2831,12 +2868,12 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     return `<div class="sg"><div class="sg-l" title="${esc(T(sg.variants.some((x) => x.by === "orchestrator") ? "sg_label_hint_orch" : "sg_label_hint", { m: s.suggest.model || "?" }))}">${T("sg_label")}${Lens.blindOf(vd) ? ` <span class="muted">· ${esc(T("sg_blind_opened"))}</span>` : ""}</div>${variants}</div>`;
   }
   var kindOf = (vd) => Lens.notWorker(vd) ? "nw" : vd.v;
-  var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : null;
+  var fromOf = (vd) => vd && vd.by === "suggestion" ? { variant: vd.variant, model: vd.model } : vd && vd.by === "previous" ? { previous: vd.previous } : null;
   async function setVerdict(k, v, note, from) {
     const vd = Object.assign(
       v === "nw" ? { v: "ok", notWorker: true } : { v },
       { note: note || "", at: (/* @__PURE__ */ new Date()).toISOString() },
-      from ? { by: "suggestion", variant: from.variant, model: String(from.model || "") } : {}
+      !from ? {} : from.previous !== void 0 ? { by: "previous", previous: String(from.previous) } : { by: "suggestion", variant: from.variant, model: String(from.model || "") }
     );
     let before = null, f = null, blind = false;
     await updateSession(state.current, (s2) => {
@@ -2852,6 +2889,8 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     const s = curS();
     const sg = s && LensSuggest.itemFor(s, k);
     const suggested = sg ? sg.variants.map((x) => ({ from: x.by === "orchestrator" ? "orchestrator" : "model", v: x.v })) : void 0;
+    const p = s && priorOf(s)[k];
+    const previous = p ? p.notWorker ? "nw" : p.v : void 0;
     devLog("verdict", {
       session: state.current,
       name: s && s.name,
@@ -2860,6 +2899,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
       before,
       after: vd,
       ...suggested ? { suggested } : {},
+      ...previous ? { previous } : {},
       ...blind ? { blind: true } : {}
     });
     renderReview();
@@ -3300,7 +3340,7 @@ ${s.seg_raw}` : s.seg && s.seg.raw;
     for (const f of state.external) {
       const x = at(f.check, f.source || "external");
       x.total++;
-      const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && f.by !== "suggestion" ? f.verdict : null;
+      const v = f.blind === "ok" || f.blind === "fp" ? f.blind : (f.verdict === "ok" || f.verdict === "fp") && !Lens.takenOver(f.by) ? f.verdict : null;
       if (v) x[v]++;
     }
     return st;

@@ -306,11 +306,15 @@ var require_i18n = __commonJS({
           btn_later: "Later",
           btn_later_hint: 'Not decided yet: to look at again. It counts for nothing: not for calibration, rules or a skill, and the finding stays under "no verdict".',
           ph_note: "comment",
+          pr_label: "Previous round",
+          pr_from: "Your verdict in the previous round · {name} · {at}",
+          pr_hint: "You gave this verdict to the same finding in an earlier round of this log. The agent has worked on it since, so look again: the decision is yours.",
+          pr_use_hint: "Take this verdict again, and its note when you have written none. It counted for the precision of the checks in that round, so it does not count once more.",
           sg_label: "Suggested",
           sg_label_hint: "A model's variants of a verdict for this finding, the most likely first ({m}). Read the reason and the quote: the decision is yours.",
           sg_label_hint_orch: "Variants of a verdict for this finding: the orchestrator's first (the agent that gave the task), then a model's ({m}). Read the reason and the quote: the decision is yours.",
           sg_blind: "Hidden until your verdict: this finding is in the blind sample ({n}).",
-          sg_blind_hint: "Of the findings with no verdict yet, {n} hides its suggested verdicts, the model's and the orchestrator's, until you decide it, so that the precision of the checks is measured on verdicts given without a suggestion in sight. Later does not open them. The share is set under Check precision on the Calibration tab.",
+          sg_blind_hint: "Of the findings with no verdict yet, {n} hides its suggested verdicts, the model's and the orchestrator's, and your own of the previous round, until you decide it, so that the precision of the checks is measured on verdicts given without a suggestion in sight. Later does not open them. The share is set under Check precision on the Calibration tab.",
           sg_blind_opened: "opened after your verdict",
           sg_by_orch: "Orchestrator",
           sg_status_orch: "the orchestrator's for {n} of {total} {total|finding|findings} · {at}",
@@ -9200,6 +9204,40 @@ var require_lens = __commonJS({
         }
         return out;
       }
+      function logKey(s) {
+        const ev = s && Array.isArray(s.events) && s.events || [];
+        const at = ev.filter((e) => e && typeof e.ts === "string" && e.ts).slice(0, 3);
+        if (!at.length) return "";
+        const said = ev.find((e) => e && e.text && ["user", "message"].includes(e.kind));
+        return textHash(at.map((e) => e.ts).join("|")) + textHash(String(said && said.text || "").slice(0, 200));
+      }
+      function priorVerdicts(s, rounds) {
+        const all = (x) => [...Array.isArray(x.findings) ? x.findings : [], ...Array.isArray(x.calibHidden) ? x.calibHidden : []];
+        const words2 = (f) => f.check + "\n" + String(f.message || "").replace(/\d+/g, "#");
+        const text = (f) => f.check + "\n" + String(f.message || "");
+        const now = all(s);
+        const out = {};
+        for (const r of rounds) {
+          const was = all(r);
+          const verdicts = r.verdicts || {};
+          if (!was.some((f) => decided(verdicts[fkey(f)]))) continue;
+          const steps = stepMap(r.events, s.events);
+          for (const f of was) {
+            const vd = verdicts[fkey(f)];
+            if (!decided(vd)) continue;
+            const at = steps[f.seq];
+            let hits = at === void 0 ? [] : now.filter((x) => x.seq === at && words2(x) === words2(f));
+            if (hits.length > 1) hits = hits.filter((x) => text(x) === text(f));
+            if (!hits.length && was.filter((x) => text(x) === text(f)).length === 1) hits = now.filter((x) => text(x) === text(f));
+            if (new Set(hits.map(fkey)).size !== 1 || out[fkey(hits[0])]) continue;
+            out[fkey(hits[0])] = Object.assign(
+              { v: vd.v, note: String(vd.note || ""), at: vd.at || "", seq: f.seq, session: r.id, name: displayName(r) },
+              notWorker(vd) ? { notWorker: true } : {}
+            );
+          }
+        }
+        return out;
+      }
       function sessionStarted(events) {
         for (const e of Array.isArray(events) ? events : []) {
           const t = e && typeof e.ts === "string" && e.ts ? Date.parse(e.ts) : NaN;
@@ -9217,7 +9255,8 @@ var require_lens = __commonJS({
         return t.slice(0, k).replace(/[\s,;:.·/—–([{=-]+$/, "") + "…";
       }
       const decided = (vd) => !!vd && (vd.v === "ok" || vd.v === "fp");
-      const calibrates = (vd) => decided(vd) && vd.by !== "suggestion";
+      const takenOver = (by) => by === "suggestion" || by === "previous";
+      const calibrates = (vd) => decided(vd) && !takenOver(vd.by);
       const notWorker = (vd) => !!vd && vd.v === "ok" && vd.notWorker === true;
       const BLIND_SHARES = [0, 10, 20, 33];
       const BLIND_SHARE = 20;
@@ -9285,6 +9324,8 @@ ${String(f.message || "")}`;
           group: cleanGroup(s.group),
           folder: cleanProject(s.folder),
           // the project it came in with, when the host knows one (0.8.5)
+          log: logKey(s),
+          // the rounds of one log share it (0.9.1, summary schema 6)
           checkStats,
           sourceStats,
           blindStats,
@@ -9460,6 +9501,9 @@ ${String(f.message || "")}`;
         moveLegacyKeys,
         carryVerdicts,
         stepMap,
+        logKey,
+        priorVerdicts,
+        takenOver,
         snippet,
         analysisGen,
         ANALYSIS_VERSION,

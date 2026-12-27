@@ -450,6 +450,15 @@ Walk-through:
   it apart. `verdicts.json` keeps the mark both ways, and the CLI's `--verdicts` counts it as `ok`. In `get_report` it is
   a `note` with `person.notWorker`, `afterReview` leaves it out like a false one, and `counts.notWorker` says how many.
   Since 0.8.17 `get_report` also gives `person.blind`, the blind verdict (`Lens.blindOf`), and `counts.blind`.
+- **The verdict of the round before** (0.9.1). A worker's log grows with each round, and each round is a session of its own.
+  `Lens.logKey(s)` is what the rounds share (the times of the first three steps and the start of the first text, hashed; ""
+  for a transcript with no times, such as Cursor's), kept in the summary as `log` (summary schema 6). `priorOf(s)` in
+  `src/webview/review.js` reads at most five earlier sessions with that key and some verdicts, once, and
+  `Lens.priorVerdicts(s, rounds)` finds each finding's last decided verdict: the same check and text, its numbers aside, on
+  the same step (`stepMap`), or the only finding of its whole text in both rounds. The card shows it with **Use**; the
+  verdict is then `by: "previous"`, with the session's id in `previous`, and does not calibrate (`Lens.takenOver`): the same
+  decision would count twice. In the owner's 80 sessions of 31 logs, 78 of the 163 findings decided in a later round had one:
+  64 were decided the same way, 14 otherwise, so it is never put on by itself.
 - **A verdict taken from a suggestion does not calibrate** (`Lens.calibrates`, exp/verdict-suggest). A model's variants
   of a verdict for a finding are kept on the session as `s.suggest` (`media/suggest.js`: `fromAnswer`, `itemFor`); the
   finding's card shows each in a block of its own (reason, quote, note; a drop-down until 0.1.150), and its **Use** saves it as the person's verdict with `by: "suggestion"`, the
@@ -471,7 +480,7 @@ Walk-through:
   does not open the suggestions. `Lens.calibVerdict` counts `blindOf(vd)` in its place, even over a verdict taken from a
   suggestion afterwards; the summary's `blindStats` count the blind verdicts per check and source and how the model's
   suggestion did on them (`sg`, `first`, `any`; the orchestrator's left out), and the Calibration table's **blind**
-  column and the line under it show them (`blindStatsBySource()`). `verdicts.json` carries `blind` and `blindAt`, the
+  column and the line under it show them (`blindStatsBySource()`). Since 0.9.1 it also hides the verdict of the round before. `verdicts.json` carries `blind` and `blindAt`, the
   import puts them back, and the CLI's `--verdicts` counts `blind` over `by`. **Suggest verdicts** (`LensAI.suggest`, task `suggest`: its own route in Settings, its own row
   in Statistics, its instructions on the Prompts tab) sends `LensSuggest.materials(s, findings)`: the person's messages
   whole, the specification, one line per step, the files the agent wrote at the findings' steps and their last
