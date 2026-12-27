@@ -99,6 +99,26 @@
   // what the reports say of the session's files: the lines above, those there are
   const fileNotes = (s) => [uncheckedLine(s), profileLine(s), outdatedLine(s), unreadLine(s), stacksLine(s)].filter(Boolean);
 
+  /* "New tests: 12: 3 seen failing and passing, …" (0.9.1), or "": the tests the session added and what the log shows of each */
+  function newTestsLine(s) {
+    const list = s.newTests || [];
+    if (!list.length) return "";
+    const n = (red, green) => list.filter((x) => (x.failed != null) === red && (x.passed != null) === green).length;
+    const parts = [
+      ["nt_both", n(true, true)],
+      ["nt_green", n(false, true)],
+      ["nt_red", n(true, false)],
+      ["nt_unknown", n(false, false)],
+    ];
+    return I().t("nt_line", {
+      n: list.length,
+      list: parts
+        .filter(([, k]) => k)
+        .map(([key, k]) => I().t(String(key), { n: k }))
+        .join(", "),
+    });
+  }
+
   /* opts.context (the CLI's --ci): check names whose findings describe where the session ran, not how the agent worked.
      They leave findings for a list of their own, "context", and do not count in the verdict. */
   function json(s, opts = {}) {
@@ -117,6 +137,7 @@
       ...(s.outdated && s.outdated.length ? { outdatedFiles: s.outdated } : {}),
       ...(s.unread && s.unread.length ? { unreadFiles: s.unread } : {}),
       ...(s.stacks && s.stacks.length ? { stacks: s.stacks } : {}),
+      ...(s.newTests && s.newTests.length ? { newTests: s.newTests } : {}),
       findings: findings.map((f) => row(s, f)),
       ...(context ? { context: s.findings.filter((f) => context.has(f.check)).map((f) => row(s, f)) } : {}),
       hiddenByCalibration: hiddenRows(s),
@@ -124,5 +145,5 @@
     };
   }
 
-  return { json, checked, modelOf, outdatedLine, unreadLine, stacksLine, profileLine, uncheckedLine, verdictLabel, fileNotes };
+  return { json, checked, modelOf, outdatedLine, unreadLine, stacksLine, profileLine, uncheckedLine, verdictLabel, fileNotes, newTestsLine };
 });

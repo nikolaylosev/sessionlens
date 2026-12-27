@@ -421,6 +421,18 @@
       // a second stack (0.8.12): files of another language, checked with that profile's code checks
       stacks_files:
         "{n} code {n|file|files} of another language {n|was|were} checked with the code checks of {n|its|their} own profile as well, the process with {p}: {list}",
+      // the tests the session added, and what its log shows of each (0.9.1)
+      nt_line: "**New tests:** {n} ({list})",
+      nt_both: "{n} seen failing and passing",
+      nt_green: "{n} only passing",
+      nt_red: "{n} only failing",
+      nt_unknown: "{n} with no result in the log",
+      nt_sum: "New tests",
+      nt_hint:
+        "The tests this session added, with the last step that shows each one passing and the first that shows it failing. This is a reference, not a finding. A test only seen passing may be a good one, but nothing here shows that it can fail. “—” means that the log shows no such result, for example because the output was cut off.",
+      nt_test: "test",
+      nt_passed: "passed",
+      nt_failed: "failed",
       md_spec: "**Specification:** {n} {n|requirement|requirements}{unc}",
       md_unc: ", untested: {list}",
       md_none: "none",

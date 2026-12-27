@@ -14,7 +14,8 @@
   const R = () => (typeof LensRules !== "undefined" ? LensRules : require("./rules.js"));
 
   /* s: a session ({ profile, events, spec, findings, verdicts, task }). It gets findings, coverage, specParsed,
-     suppressed, calibHidden, metrics, outdated, stacks and unread (only when there are such files), task, lintNote / lintWhy / lintLog,
+     suppressed, calibHidden, metrics, outdated, stacks and unread (only when there are such files), newTests (when there are
+     any), task, lintNote / lintWhy / lintLog,
      and lintPending while a lint engine is still loading (not a final result). opts.settings: lint on or off and the
      engines' settings; opts.calibStats: verdict counts per check and source (Lens.calibrate); opts.overrides: the Rules
      tab's edits, as a rules.json gives them. */
@@ -88,6 +89,10 @@
     const unread = lens.unreadFiles(own.events, cfg).filter((g) => !stacks.some((x) => x.profile === g.profile));
     if (unread.length) s.unread = unread;
     else delete s.unread;
+    // the tests it added, and whether the log shows each green and red (0.9.1): a reference, no finding
+    const added = S().newTests(own.events, cfg);
+    if (added.length) s.newTests = added.slice(0, 1000);
+    else delete s.newTests;
     s.task = s.task || lens.taskId(s.events);
     return s;
   }

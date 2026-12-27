@@ -882,6 +882,10 @@ These messages don't change the exit code, but the report is incomplete:
   `profile` that reads them and the `files`. Since 0.8.12 it names only languages no single-stack profile reads (qa-generic);
   the files of another stack get `N code files of another language were checked with the code checks of their own
   profile as well` and the JSON's `stacks`.
+- `New tests: 12 (11 seen failing and passing, 1 only passing)` (0.9.1 and newer) is in the report when the session added
+  tests. It says what the log shows of each of them, and it doesn't change the verdict. The JSON report has the list in
+  `newTests`: the `test`, its `file`, and the steps where it first `failed` and last `passed`, or `null` when the log
+  doesn't show such a result.
 - `its tool calls are in a format SessionLens does not read` means that the review is based only on the messages. Check
   that the log was written in the right format, such as `stream-json` for Cursor.
 - `the model review did not run` means that the report has no model review, and it gives the reason, such as a missing key
