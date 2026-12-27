@@ -724,6 +724,7 @@ Key points:
   plan of Playwright's planner; no check reads them, the Specification section offers them (`LensSpec.offers`).
   `ts` is the step's time from the transcript (empty for a claude.ai export). `output_missing` (0.1.121) marks a
   test run whose output the transcript does not keep (a Cursor import): its result is unknown, not red.
+  `result_at` (0.9.1) is the step that read the output of a background run, when a later step did (below).
 - **Finding.** `check` is the one key of the rules system (RA §1). `source` says which track made it; calibration
   is per check and source. `kind` is set on regex findings of the checks an engine may replace (RA §6.3). A model
   finding has `evidence`, and `model` / `verifier` (`provider/model`, since 0.1.115); an engine finding has `rule`,
@@ -1015,6 +1016,13 @@ flowchart TD
   `cursorProjectSlug` in `cli.js`, the same rule as `Lens.cursorProjectSlug` and as Cursor's CLI: every character that
   is not a Latin letter or a digit becomes `-`, a run of them becomes one `-`, and none are left at either end
   (`/Users/me/my_app` becomes `Users-me-my-app`). Windows is not checked.
+- **A Claude Code test run in the background** (since 0.9.1, IMPORT_GEN 45; `BACKGROUND_ID`, `runOutputFiles`,
+  `joinLateResults`). Its `tool_result` is only a notice with the ID and the output file (`tasks/<ID>.output`). The step that
+  prints that file later, or the file the command's one test run writes to (`>`, `>>`, `| tee`), gives the run its `tests`,
+  `exit_code` and `text`, and `result_at` says which step it was. Of several readings the one with the most tests counts.
+  Not taken: a reading after a change of code (the checks go by the steps' order, and the result is of the code before), a
+  command that names the outputs of several commands or runs the tests itself, and two runs in one command. Such a run has no
+  `tests`, as before.
 - **Cursor Agent CLI log** (since 0.1.121; `agent -p --output-format stream-json`): `tool_call` lines, started and
   completed, each with `args` and `result` under `<kind>ToolCall`. `isCursorStreamJson` looks for such a line (Claude
   Code's own stream-json has `tool_use` blocks and an init with `tools`), and `fromCursorStreamJson` rewrites the calls

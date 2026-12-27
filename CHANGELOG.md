@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1
+
+### Fixed
+- **A test run in the background has its result.** Claude Code moves a long command to the background, or the agent starts it
+  there, and the agent reads the output later from a file. SessionLens showed such a run with no result, so a failure read
+  there was unknown to every check: an agent could read "2 failed" and change the test at once with no finding. Now the run
+  has the result the agent read, from Claude Code's output file or from the file the command writes to
+  (`npx playwright test > run.log`), and the checks count it from the step that read it. A session may show findings it did
+  not show before, such as `fix_after_fail_without_triage`, or a higher severity "right after a failing run". The run stays
+  without a result when code changed before the agent read it, or when one command prints the outputs of several runs.
+  **Import again** is shown on a session imported before that has such a run.
+
 ## 0.9.0
 
 The version goes from 0.8.x to 0.9.0: SessionLens now takes the specification of an OpenSpec change you started by itself. Your

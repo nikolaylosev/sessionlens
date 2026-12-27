@@ -4042,7 +4042,39 @@ var require_lens = __commonJS({
         }
         return ids;
       }
+      const BACKGROUND_ID = /^Command (?:running in background with ID: |(?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: )(\w{6,})/m;
+      const mayRunTests = (cmd, cfg) => isTestRun(cmd, cfg) || runsScript(cmd) || runsOther(cmd);
+      const REDIRECT = /(?:>>?|\btee(?:\s+-a)?)\s*("[^"]+"|'[^']+'|[^\s"'&|;()<>]+)/g;
+      const redirects = (text) => [...text.matchAll(REDIRECT)].map((m) => m[1].replace(/^(["'])(.*)\1$/, "$2"));
+      function runOutputFiles(cmd, cfg) {
+        const c = withOwnVars(cmd);
+        if (runParts(c).filter((p) => mayRunTests(p, cfg)).length !== 1) return [];
+        const bare = shellText(c);
+        const starts = [0, ...[...bare.matchAll(/&&|\|\||;|\n/g)].map((m) => m.index + m[0].length)];
+        const run = starts.map((at, i) => c.slice(at, starts[i + 1])).find((s) => mayRunTests(s, cfg));
+        return run ? redirects(run) : [];
+      }
+      function namedOutputs(cmd, files) {
+        const words2 = new Set(withOwnVars(cmd).split(/[\s"'=()<>;|&]+/));
+        return [...new Set([...words2].flatMap((w) => /(?:^|\/)\w{6,}\.output$/.test(w) ? [w.split("/").pop()] : files.includes(w) ? [w] : []))];
+      }
+      function joinLateResults(late, out, cfg) {
+        for (const w of late) {
+          let best = null;
+          for (const x of w.readings) {
+            const changed = (e) => ["write", "edit"].includes(e.kind) && isCode(e.file, cfg) || shellEdits(e.cmd || "", cfg, e.dir).length > 0;
+            if (out.some((e) => e.seq > w.r.seq && e.seq < x.r.seq && changed(e))) break;
+            const got = { kind: w.r.kind, cmd: w.r.cmd };
+            const tr = testResult(got, x.text, cfg);
+            const n = tr ? tr.passed + tr.failed + (tr.errors || 0) : 0;
+            if (n && (!best || n > best.n)) best = { n, got, x };
+          }
+          if (!best) continue;
+          Object.assign(w.r, best.got, { text: best.x.text.slice(0, 3e3), result_at: best.x.r.seq });
+        }
+      }
       function fromClaudeJsonl(text, cfg) {
+        const late = [];
         const files = {}, out = [], pending = {}, heredocsOf = {}, calls = {}, shellOf = {}, unforgotten = [], starts = [], thoughts = {};
         let seq = 0, headMoved = -1, cwd = "";
         const base = (f) => files[f] ?? null;
@@ -4283,6 +4315,19 @@ var require_lens = __commonJS({
               const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x && x.text || "").join("\n") : JSON.stringify(c || "");
               r.text = t.slice(0, 3e3);
               testResult(r, t, cfg);
+              const ran = r.tool === "Bash" ? String((shellOf[b.tool_use_id || ""] || {}).cmd || "") : "";
+              const bg = BACKGROUND_ID.exec(t);
+              if (late.length && ran) for (const g of redirects(withOwnVars(ran))) for (const w of late) w.files = w.files.filter((x) => x !== g);
+              if (bg && !r.tests && ran && mayRunTests(ran, cfg)) late.push({ r, id: bg[1] + ".output", files: runOutputFiles(ran, cfg), readings: [] });
+              else if (late.length && r.kind !== "run_tests" && (ran || r.tool === "Read")) {
+                const names = namedOutputs(
+                  ran || r.file,
+                  late.flatMap((w2) => w2.files)
+                );
+                const w = names.length === 1 && late.find((x) => x.id === names[0] || x.files.includes(names[0]));
+                const kept = outputs[b.tool_use_id || ""];
+                if (w) w.readings.push({ r, text: ran ? typeof kept === "string" ? kept : t : tur && tur.file && tur.file.content || "" });
+              }
               const persisted = tur && typeof tur === "object" && tur.persistedOutputPath || /^\s*<persisted-output>/.test(t);
               const whole = persisted ? outputs[b.tool_use_id || ""] : t;
               const uncut = typeof whole === "string" && !/\[\.\.\.?\s*\d+\s+(?:characters|lines)\s+truncated/i.test(whole);
@@ -4393,6 +4438,7 @@ var require_lens = __commonJS({
           const next = out.find((e) => e.seq >= x.seq && !e.agent);
           if (next) next.started = x.text;
         }
+        joinLateResults(late, out, cfg);
         return out;
       }
       function isCodexJsonl(text) {
@@ -5563,7 +5609,7 @@ var require_lens = __commonJS({
         if (!Array.isArray(events) || !events.length || events.some((e) => e.kind !== "user" && e.kind !== "message")) return false;
         return /"type"\s*:\s*"(?:tool_call|tool_use|function_call|tool-call)"|"tool_calls"\s*:\s*\[/.test(t.slice(0, 2e6));
       }
-      const IMPORT_GEN = 44;
+      const IMPORT_GEN = 45;
       const SHELL_EDIT = /(?:^|[;&|\n(]\s*)(?:sed\s+(?:-\S+\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)|\bpython3?\b[^\n]*(?:<<|-c)[\s\S]*?(?:open\([^)]*['"][wa]|write_text\()|\bnode\s+-e[\s\S]*?(?:writeFileSync|appendFileSync)/;
       function shellEditsBefore139(s) {
         if (!s || s.agent !== "claude-code") return false;
@@ -5639,6 +5685,19 @@ var require_lens = __commonJS({
           if (e.kind !== "run_tests" || !e.tests || !/^.*\b(?:Tests {2,}\d|Tests:\s+\d.* total)/m.test(text)) return false;
           const now = parseTests(text, !isTestRun(e.cmd || "", cfg) && !runsScript(e.cmd || "") && runsOther(e.cmd || "") ? { test_runner: "auto" } : cfg);
           return !!now && ["passed", "failed", "errors"].some((k) => now[k] !== (e.tests[k] || 0));
+        });
+      }
+      function lateResultUnkept(s) {
+        if (s.agent !== "claude-code") return false;
+        const cfg = profile(s.profile);
+        return s.events.some((e, i) => {
+          const bg = !e.tests && e.cmd ? BACKGROUND_ID.exec(e.text || "") : null;
+          if (!bg || !mayRunTests(e.cmd, cfg)) return false;
+          const files = runOutputFiles(e.cmd, cfg);
+          return s.events.slice(i + 1).some((x) => {
+            const names = x.kind === "run_tests" ? [] : namedOutputs(x.cmd || x.file || "", files);
+            return names.length === 1 && (names[0] === bg[1] + ".output" || files.includes(names[0]));
+          });
         });
       }
       function startedBefore0822(s) {
@@ -5809,6 +5868,7 @@ var require_lens = __commonJS({
         if ((s.importGen || 0) < 42 && totalsBefore0821(s)) return true;
         if ((s.importGen || 0) < 43 && startedBefore0822(s)) return true;
         if ((s.importGen || 0) < 44 && (ticksBefore0822(s) || appendsUnkept(s))) return true;
+        if ((s.importGen || 0) < 45 && lateResultUnkept(s)) return true;
         if ((s.importGen || 0) < 31 && s.events.some(
           (e) => e.kind === "run_tests" && typeof e.cmd === "string" && runBefore159(e.cmd, profile(s.profile)) && !isTestRun(e.cmd, profile(s.profile))
         ))
@@ -6925,7 +6985,7 @@ var require_lens = __commonJS({
             if (!claimsTests(t, pats)) continue;
             const near = ev.filter((x) => x.seq < e.seq && !QUIET_STEPS.has(x.kind)).slice(-cfg.pass_claim_lookback).filter((x) => x.kind === "run_tests");
             if (near.length && near[near.length - 1].output_missing) continue;
-            const runs = near.filter((x) => x.tests);
+            const runs = near.filter((x) => x.tests && !(x.result_at > e.seq));
             const last = near[near.length - 1];
             const line = last && !last.tests ? failedLine(last.text, failsAsExpected(ev, cfg)) : "";
             if (line) {
@@ -7166,7 +7226,7 @@ var require_lens = __commonJS({
               out.push(F("fix_after_fail_without_triage", severity, x.seq, T(key, { file: files[0], seq: e.seq }) + note));
             };
             for (const x of ev) {
-              if (x.seq <= e.seq) continue;
+              if (x.seq <= (e.result_at ?? e.seq)) continue;
               if (x.thought && (triageSaid(words2(x.thought), mk) || blamed(words2(x.thought)) || CAUSE.test(x.thought))) reasoned = true;
               if (x.kind === "message" && triageSaid(words2(x.text), mk)) break;
               if (x.kind === "message") {
@@ -8911,7 +8971,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.9.0";
+      const ANALYSIS_VERSION = "0.9.1";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
