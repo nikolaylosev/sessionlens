@@ -222,10 +222,14 @@ test("Delete everything in Settings takes what the window shows and keeps the ot
     const dlg = () => sb.document.querySelector(".sl-modal-box");
     for (const t = Date.now(); !dlg(); await new Promise((r) => setTimeout(r, 10))) assert.ok(Date.now() - t < 3000, "no question");
     const text = dlg().querySelector(".sl-modal-msg").textContent;
+    const status = sb.document.querySelector("#s-reset-status");
+    status.textContent = "";
     dlg()
       .querySelector(yes ? "button.btn:not(.ghost)" : "button.ghost")
       .click();
-    await new Promise((r) => setTimeout(r, 200));
+    // a deletion ends with its status line; a cancel leaves no sign, so it gets a moment to do what it should not
+    if (!yes) await new Promise((r) => setTimeout(r, 200));
+    else for (const t = Date.now(); !status.textContent; await new Promise((r) => setTimeout(r, 10))) assert.ok(Date.now() - t < 10000, "not deleted");
     return text;
   };
   assert.match(await click(false), /Delete the sessions this window shows \(shop: 2\)\? The sessions of other projects \(1\)/);
