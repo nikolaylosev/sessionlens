@@ -149,7 +149,7 @@ test("Import again is shown on a session imported before with such a run", () =>
   const s = old(script(RUN), sh(GO, RED));
   assert.equal(Lens.needsReimport(s), true);
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
-  assert.equal(Lens.needsReimport({ ...s, agent: "codex" }), false);
+  assert.equal(Lens.needsReimport({ ...s, agent: "cursor" }), false);
   assert.equal(
     Lens.needsReimport(old(call("Write", { file_path: "/tmp/pad/run.sh", content: RUN }, "created"), sh(GO, RED))),
     true,

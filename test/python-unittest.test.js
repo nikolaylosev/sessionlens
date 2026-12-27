@@ -86,13 +86,14 @@ test("not a result: no tests ran, no summary, help", () => {
   assert.equal(runOf("python3 -m unittest --help", "usage: python -m unittest [-h]\nRan 3 tests in 0.1s\n\nOK").kind, "run_other");
 });
 
-test("the profiles that run pytest run unittest too; qa-ts does not list it", () => {
+test("the profiles that run pytest run unittest too; under qa-ts it is a run of another runner (0.9.1)", () => {
   for (const p of ["qa-python", "qa-api", "qa-mobile", "qa-generic"]) {
     const r = runOf("python3 -m unittest discover", OK, p);
     assert.equal(r.kind, "run_tests", p);
     assert.equal(r.tests.passed, 8, p);
   }
-  assert.equal(runOf("python3 -m unittest discover", OK, "qa-ts").kind, "run_other");
+  assert.equal(runOf("python3 -m unittest discover", OK, "qa-ts").tests.passed, 8);
+  assert.equal(runOf("python3 -m unittest discover", "usage", "qa-ts").kind, "run_other");
 });
 
 test("a session that ran its tests with unittest: no tests_never_run, no pass_claim_without_run", () => {
@@ -124,6 +125,6 @@ test("Import again: a session of IMPORT_GEN 25 with a unittest run kept as anoth
   assert.equal(Lens.needsReimport(s), true);
   assert.equal(Lens.needsReimport({ ...s, importGen: Lens.IMPORT_GEN }), false);
   assert.equal(Lens.needsReimport({ ...s, events: [{ ...step, cmd: "python3 scripts/build.py" }] }), false);
-  // qa-ts does not list unittest: nothing to read anew
-  assert.equal(Lens.needsReimport({ ...s, profile: "qa-ts" }), false);
+  // qa-ts does not list unittest: a run there since IMPORT_GEN 47
+  assert.equal(Lens.needsReimport({ ...s, profile: "qa-ts" }), true);
 });

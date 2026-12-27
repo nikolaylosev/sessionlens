@@ -1022,8 +1022,13 @@ flowchart TD
   `exit_code` and `text`, and `result_at` says which step it was. Of several readings the one with the most tests counts.
   Not taken: a reading after a change of code (the checks go by the steps' order, and the result is of the code before), a
   command that names the outputs of several commands or runs the tests itself, and two runs in one command. Such a run has no
-  `tests`, as before.
-- **A test run through the agent's own shell script** (since 0.9.1, IMPORT_GEN 46, Claude Code; `markOwnScript`,
+  `tests`, as before. Since IMPORT_GEN 47 (0.9.1) also a run in the foreground, or one the shell put in the background
+  (`(nohup … > run.log &)`), that wrote its output to a file and showed no result itself.
+- **What is a run, since IMPORT_GEN 47** (0.9.1): `unittest` is in `OTHER_RUNNER`, so `python3 -m unittest` is a run under
+  every profile when its output reads as a result. A part that waits for a run is none: `SEARCH_PART` takes the condition of
+  a `while`, `until` or `if`, with `!` and `[ -z "$(…)" ]`, and `WAIT_SHELL` takes `bash -c 'while pgrep …; done'`. `pytest`
+  in `runners` leaves out counts after `=` ("failures=0 errors=0" of a JUnit file's summary).
+- **A test run through the agent's own shell script** (since 0.9.1, IMPORT_GEN 46, Claude Code; Codex since 47; `markOwnScript`,
   `scriptDoes`). A step whose command runs a `.sh`, `.bash` or `.zsh` file the session wrote or read whole, whose text runs
   tests (also through another such script), has `script`, the file's name, and `script_other` when the profile does not list
   the runner. It becomes a `run_tests` step when the output reads as a result (`testResult`), also one read later from the
