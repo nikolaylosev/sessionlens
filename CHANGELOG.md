@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2
+
+### Fixed
+- **A long session is analyzed much faster.** The time grew with the square of the log when the agent wrote many tests and ran
+  them many times: a made-up log of 6 MB took 20 seconds, and now takes 2. The list of new tests (0.9.1) and
+  `test_deleted` read the same commands, files and output lines again for each test. The findings are the same. This helps the
+  panel, the CLI and the MCP server, and most of all the Claude Code and Cursor plugins: their hook has a few seconds when the
+  agent stops, and it no longer works out the list of new tests, which it does not show.
+
 ## 0.9.1
 
 ### Added

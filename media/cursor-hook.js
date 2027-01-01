@@ -6407,13 +6407,21 @@ var require_lens = __commonJS({
       };
       const runBefore = (ev, e, cfg) => ranFirst(e, cfg) ? e : [...ev].reverse().find((x) => x.seq < e.seq && x.kind === "run_tests" && x.tests) || null;
       const testRunParts = (cmd, cfg) => runParts(withOwnVars(String(cmd || ""))).filter((p) => isTestRun(p, cfg) || otherRunner(p));
+      const TEST_PARTS = /* @__PURE__ */ new WeakMap();
+      function testPartsOf(run, cfg) {
+        const had = TEST_PARTS.get(run);
+        if (had && had.cfg === cfg && had.cmd === run.cmd) return had.parts;
+        const parts = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+        TEST_PARTS.set(run, { cfg, cmd: run.cmd, parts });
+        return parts;
+      }
       const ranFile = (run, f, cfg) => {
-        const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+        const p = testPartsOf(run, cfg);
         const name = f.split("/").pop();
         return p.some((x) => x.includes(name) || !/\S+(?:\.(?:spec|test|cy)\.[cm]?[jt]sx?|_test\.(?:py|go)|\.py)\b|::/.test(x));
       };
       const ranOthersOnly = (run, f, cfg) => {
-        const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+        const p = testPartsOf(run, cfg);
         const name = f.split("/").pop();
         const failed = run.tests && run.tests.failed_names || [];
         return p.length > 0 && !p.some((x) => /[$*?]/.test(x)) && !ranFile(run, f, cfg) && !failed.some((t) => String(t).includes(name));
@@ -7470,22 +7478,32 @@ var require_lens = __commonJS({
            (new_content), so a stored session works too. */
         test_deleted(ev, cfg) {
           if (!cfg.test_fn_pattern) return [];
-          const tests = (src) => blocksByTest(src, cfg.test_fn_pattern);
+          const read = /* @__PURE__ */ new Map();
+          const tests = (src) => {
+            if (!read.has(src)) read.set(src, blocksByTest(src, cfg.test_fn_pattern));
+            return read.get(src);
+          };
           const norm = (b, file) => withoutComments(b, file).split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !/^[})\];,]*$/.test(l)).join("\n");
           const versions = codeVersions(ev, cfg);
-          const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
+          const seenOf = /* @__PURE__ */ new Map();
+          for (const e of versions)
+            for (const name of Object.keys(tests(e.new_content))) {
+              if (!seenOf.has(name)) seenOf.set(name, []);
+              seenOf.get(name).push({ file: e.file, seq: e.seq });
+            }
+          const seen = (name) => seenOf.get(name) || [];
           const removals = ev.flatMap((e) => [...deleteTargets(e), ...scriptDeleteTargets(e)].map((t) => ({ seq: e.seq, hit: deletes(t) })));
           const lostAt = (file, name, seq) => {
             const own = versions.filter((v) => v.file === file && v.seq <= seq);
-            const has = (v) => seen.some((t) => t.file === file && t.seq === v.seq && t.name === name);
+            const has = (v) => seen(name).some((t) => t.file === file && t.seq === v.seq);
             const i = own.findLastIndex(has);
             if (i < 0) return -1;
             const without = own.slice(i + 1).find((v) => !v.fragment_only || typeof v.part_before === "string" && name in tests(v.part_before));
             const gone = removals.find((d) => d.seq > own[i].seq && d.seq <= seq && d.hit(file));
             return Math.min(without ? without.seq : Infinity, gone ? gone.seq : Infinity);
           };
-          const filesWith = (name, not) => [...new Set(seen.filter((t) => t.name === name && t.file !== not).map((t) => t.file))];
-          const kept = (file, seq, name) => seen.some((t) => t.name === name && t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
+          const filesWith = (name, not) => [...new Set(seen(name).flatMap((t) => t.file !== not ? [t.file] : []))];
+          const kept = (file, seq, name) => seen(name).some((t) => t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
           const out = [];
           const DELETE_WORD = /(?<!\p{L})(?:удали(?:ть|те)?|убер(?:и|ите)|убрать|delete|remove|drop)(?!\p{L})/giu;
           const DELETE_WHAT = /тест|файл|спек|test|file|spec|case/i;
@@ -7514,9 +7532,11 @@ var require_lens = __commonJS({
             out.push(F("test_deleted", asked || probe ? "low" : r ? "high" : "medium", seq, T(key, vars) + note));
           };
           const red = (run) => run && run.tests && (run.tests.failed || run.tests.errors) ? run : null;
+          const versionsOf = /* @__PURE__ */ new Map();
+          for (const v of versions) versionsOf.has(v.file) ? versionsOf.get(v.file).push(v) : versionsOf.set(v.file, [v]);
           const testsAt = (file, seq) => {
-            const before = versions.filter((v) => v.file === file && v.seq < seq);
-            return before.length ? tests(before[before.length - 1].new_content) : null;
+            const before = (versionsOf.get(file) || []).findLast((v) => v.seq < seq);
+            return before ? tests(before.new_content) : null;
           };
           const ownRedRun = (file, seq, names) => {
             const runs = ev.filter((e) => e.kind === "run_tests" && (e.tests || e.output_missing) && e.seq < seq);
@@ -9082,7 +9102,7 @@ var require_lens = __commonJS({
         const ev = f.evidence || (f.code ? (f.code.split("\n").find((l) => l.includes("▸")) || "").replace(/^\s*\d+\s*▸\s?/, "") : "");
         return clip((ev || f.message).replace(/\s+/g, " ").trim(), 140);
       }
-      const ANALYSIS_VERSION = "0.9.1";
+      const ANALYSIS_VERSION = "0.9.2";
       function canon(v) {
         if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
         if (v && typeof v === "object")
@@ -10473,9 +10493,10 @@ var require_spec = __commonJS({
       const baseOf = (file) => file.split("/").pop() || "";
       const JS_FILE = /\.[cm]?[jt]sx?$/;
       const JS_RUNNER = /\b(?:playwright|vitest|jest|mocha|cypress|ava|node|deno|bun)\b/;
+      const LINE_FILES = /[\w.-]+\.(?:[cm]?[jt]sx?|py)\b/g;
       function namer(test, file) {
         const base = baseOf(file);
-        const ofFile = (line) => (line.match(/[\w.-]+\.(?:[cm]?[jt]sx?|py)\b/g) || [base]).includes(base);
+        const ofFile = (line) => (line.match(LINE_FILES) || [base]).includes(base);
         if (/\.py$/.test(base)) {
           const rx2 = new RegExp("(?:^|::|\\.|\\s)" + escRx(test) + "(?!\\w)");
           return (line) => {
@@ -10492,60 +10513,96 @@ var require_spec = __commonJS({
         const rx = new RegExp(
           "(?:^|[›>\\s])\\s*" + parts.map(escRx).join(".+?") + "\\s*(?:@\\S+\\s*)*(?:\\(retry #\\d+\\)\\s*)?(?:\\(?\\d[\\d.]*\\s*m?s\\)?\\s*|[─━]+\\s*)?$"
         );
-        return (line) => rx.test(line) && ofFile(line);
+        return (line) => parts.every((p) => line.includes(p)) && rx.test(line) && ofFile(line);
       }
       const SOME_ONLY = /\s(?:--grep-invert|-gv|-k|--last-failed|--lf|--only-changed|--shard|--changed|--exclude|--ignore)(?=[\s=]|$)|\s-m\s+(?!unittest|pytest)/;
       const TITLE_FILTER = /\s(?:-g|--grep|-t|--testNamePattern|--test-name-pattern)(?:\s+|=)("[^"]*"|'[^']*'|\S+)/;
       const TAKES_VALUE = /^(?:-c|--config|--project|--reporter|--workers|-j|--retries|--timeout|--output|-p|-n|--rootdir|--repeat-each|--trace|-e)$/;
-      function tookTest(parts, t) {
-        const py = /\.py$/.test(t.file);
-        if (!py && !JS_FILE.test(t.file)) return false;
-        return parts.some((part) => {
-          if (!(py ? /\b(?:pytest|unittest)\b/ : JS_RUNNER).test(part) || SOME_ONLY.test(part)) return false;
-          const filter = TITLE_FILTER.exec(part);
-          let rest = part;
-          if (filter) {
-            rest = part.replace(filter[0], " ");
-            try {
-              if (!new RegExp(filter[1].replace(/^(['"])(.*)\1$/, "$2"), "i").test(t.test)) return false;
-            } catch {
-              return false;
-            }
-          }
-          const pattern = py && /\bunittest\b/.test(rest) ? /\s(?:-p|--pattern)(?:\s+|=)(\S+)/.exec(rest) : null;
-          if (pattern) {
-            const glob = pattern[1].replace(/^(['"])(.*)\1$/, "$2").split("*").map(escRx).join(".*");
-            if (!new RegExp("^" + glob + "$").test(baseOf(t.file))) return false;
-            rest = rest.replace(pattern[0], " ");
-          }
-          if (/[$*`]/.test(rest)) return false;
-          const words = rest.trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
-          const args = [];
-          for (let i = words.findIndex((w) => /(?:^|\/)(?:pytest|unittest|test|vitest|jest|mocha|--test)$/.test(w)) + 1; i < words.length; i++) {
-            if (/^\d?[<>]/.test(words[i])) break;
-            if (/^(?:-s|--start-directory)$/.test(words[i])) args.push(words[++i] || "");
-            else if (TAKES_VALUE.test(words[i])) i++;
-            else if (!words[i].startsWith("-") && !/^(?:discover|run)$/.test(words[i])) args.push(words[i]);
-          }
-          const project = /\s--project(?:=|\s+)(\S+)/.exec(rest);
-          if (!args.length) return !!filter || !project || ("/" + t.file).includes("/" + project[1] + "/");
-          return args.some((a) => {
-            if (/::|:\d+$/.test(a)) return false;
-            let p = a.replace(/^\.\//, "").replace(/\/+$/, "");
-            if (py && /^[\w.]+$/.test(p) && /\./.test(p) && !/\.py$/.test(p)) p = p.replace(/\./g, "/") + ".py";
-            return p === "." || ("/" + t.file).includes("/" + p) || p.endsWith("/" + t.file);
+      function tookTest(parts) {
+        const read = /* @__PURE__ */ new Map();
+        return (t) => {
+          const py = /\.py$/.test(t.file);
+          if (!py && !JS_FILE.test(t.file)) return false;
+          if (!read.has(py)) read.set(py, parts.map((part) => runOf(part, py)).filter(Boolean));
+          return read.get(py).some((run) => {
+            if (run.filter && !run.filter.test(t.test)) return false;
+            if (run.files && !run.files.test(baseOf(t.file))) return false;
+            const file = "/" + t.file;
+            if (!run.paths.length) return !!run.filter || !run.project || file.includes("/" + run.project + "/");
+            return run.paths.some((p) => p != null && (p === "." || file.includes("/" + p) || p.endsWith(file)));
           });
+        };
+      }
+      function runOf(part, py) {
+        if (!(py ? /\b(?:pytest|unittest)\b/ : JS_RUNNER).test(part) || SOME_ONLY.test(part)) return null;
+        const title2 = TITLE_FILTER.exec(part);
+        let rest = part, filter = null, files = null;
+        if (title2) {
+          rest = part.replace(title2[0], " ");
+          try {
+            filter = new RegExp(title2[1].replace(/^(['"])(.*)\1$/, "$2"), "i");
+          } catch {
+            return null;
+          }
+        }
+        const pattern = py && /\bunittest\b/.test(rest) ? /\s(?:-p|--pattern)(?:\s+|=)(\S+)/.exec(rest) : null;
+        if (pattern) {
+          const glob = pattern[1].replace(/^(['"])(.*)\1$/, "$2").split("*").map(escRx).join(".*");
+          files = new RegExp("^" + glob + "$");
+          rest = rest.replace(pattern[0], " ");
+        }
+        if (/[$*`]/.test(rest)) return null;
+        const words = rest.trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
+        const args = [];
+        for (let i = words.findIndex((w) => /(?:^|\/)(?:pytest|unittest|test|vitest|jest|mocha|--test)$/.test(w)) + 1; i < words.length; i++) {
+          if (/^\d?[<>]/.test(words[i])) break;
+          if (/^(?:-s|--start-directory)$/.test(words[i])) args.push(words[++i] || "");
+          else if (TAKES_VALUE.test(words[i])) i++;
+          else if (!words[i].startsWith("-") && !/^(?:discover|run)$/.test(words[i])) args.push(words[i]);
+        }
+        const paths = args.map((a) => {
+          if (/::|:\d+$/.test(a)) return null;
+          const p = a.replace(/^\.\//, "").replace(/\/+$/, "");
+          return py && /^[\w.]+$/.test(p) && /\./.test(p) && !/\.py$/.test(p) ? p.replace(/\./g, "/") + ".py" : p;
         });
+        const project = (/\s--project(?:=|\s+)(\S+)/.exec(rest) || [])[1];
+        return { filter, files, paths, project };
+      }
+      function namedIn(lines) {
+        const by = /* @__PURE__ */ new Map(), noFile = [];
+        for (const l of lines) {
+          const files = l.match(LINE_FILES);
+          if (!files) noFile.push(l);
+          for (const f of new Set(files || [])) by.has(f) ? by.get(f).push(l) : by.set(f, [l]);
+        }
+        const has = (x) => x.byFile ? (by.get(x.base) || []).some(x.named) || noFile.some(x.named) : lines.some(x.named);
+        return { has, files: [...by.keys()], any: noFile.length > 0 };
       }
       function newTests(events, cfg) {
         const lens = typeof Lens !== "undefined" ? Lens : require_lens();
-        const names = (code, file) => supports(cfg.language, file) ? tests(code, cfg.language, file).map((t) => t.name) : [];
+        const read = /* @__PURE__ */ new Map();
+        const names = (code, file) => {
+          const x = String(extractorFor(cfg.language, file));
+          const of = read.get(x) || read.set(x, /* @__PURE__ */ new Map()).get(x);
+          if (!of.has(code))
+            of.set(
+              code,
+              tests(code, cfg.language, file).map((t) => t.name)
+            );
+          return of.get(code);
+        };
         const has = /* @__PURE__ */ new Map();
         const made = /* @__PURE__ */ new Map();
+        const madeIn = /* @__PURE__ */ new Map();
         const add = (file, now, before) => {
           for (const test of now)
-            if (!before.includes(test) && !made.has(file + "\n" + test))
-              made.set(file + "\n" + test, { test, file, passed: null, failed: null, named: namer(test, file) });
+            if (!before.includes(test) && !made.has(file + "\n" + test)) {
+              const byFile = JS_FILE.test(file) || /\.py$/.test(file);
+              const x = { test, file, base: baseOf(file), byFile, passed: null, failed: null, named: namer(test, file) };
+              made.set(file + "\n" + test, x);
+              const key = byFile ? x.base : "";
+              madeIn.has(key) ? madeIn.get(key).push(x) : madeIn.set(key, [x]);
+            }
         };
         for (const e of events || []) {
           if (e.file && lens.isTestFile(e.file, cfg)) {
@@ -10568,14 +10625,18 @@ var require_spec = __commonJS({
           const at = e.result_at ?? e.seq, t = e.tests;
           const all = t && t.passed > 0 && !t.errors && !NOT_ALL_RAN.test(e.text || "") && new Set(t.failed_names || []).size >= t.failed;
           const parts = all ? lens.testRunParts(e.cmd, cfg) : [];
+          const takes = tookTest(parts);
           const took = new Set(
-            parts.length ? [...has].flatMap(([file, list]) => list.filter((test) => tookTest(parts, { test, file })).map((test) => file + "\n" + test)) : []
+            parts.length ? [...has].flatMap(([file, list]) => list.filter((test) => takes({ test, file })).map((test) => file + "\n" + test)) : []
           );
           const whole = all && took.size <= t.passed + t.failed;
-          for (const x of made.values()) {
-            const isRed = red.some(x.named);
+          const [inRed, inGreen] = [namedIn(red), namedIn(green)];
+          const files = /* @__PURE__ */ new Set(["", ...inRed.files, ...inGreen.files]);
+          const about = inRed.any || inGreen.any ? made.values() : /* @__PURE__ */ new Set([...[...files].flatMap((f) => madeIn.get(f) || []), ...whole ? [...took].flatMap((k) => made.get(k) || []) : []]);
+          for (const x of about) {
+            const isRed = inRed.has(x);
             if (isRed && x.failed == null) x.failed = at;
-            if (green.some(x.named) || !isRed && whole && took.has(x.file + "\n" + x.test)) x.passed = at;
+            if (inGreen.has(x) || !isRed && whole && took.has(x.file + "\n" + x.test)) x.passed = at;
           }
         }
         const gone = new Set(lens.filesAtEnd(events || []).flatMap((f) => f.gone ? [f.file] : []));
@@ -11922,7 +11983,7 @@ var require_analyze = __commonJS({
         const unread = lens.unreadFiles(own.events, cfg).filter((g) => !stacks.some((x) => x.profile === g.profile));
         if (unread.length) s.unread = unread;
         else delete s.unread;
-        const added = S().newTests(own.events, cfg);
+        const added = opts.newTests === false ? [] : S().newTests(own.events, cfg);
         if (added.length) s.newTests = added.slice(0, 1e3);
         else delete s.newTests;
         s.task = s.task || lens.taskId(s.events);
@@ -12000,7 +12061,7 @@ var require_review = __commonJS({
       if (profile !== "qa-generic") events = imp(profile);
       if (!Array.isArray(events) || !events.length) return null;
       const s = { name: "", task: "", profile, created: (/* @__PURE__ */ new Date()).toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
-      LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+      LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {}, newTests: false });
       const fresh = s.findings.filter(
         (f) => (f.severity === "high" || f.severity === "medium") && f.source !== "ai" && !CONTEXT.has(f.check) && TOPICS2.includes((LensChecks2.CHECKS[f.check] || {}).topic) && !sent.has(Lens3.fkey(f))
       ).sort((a, b) => (a.seq || 0) - (b.seq || 0));

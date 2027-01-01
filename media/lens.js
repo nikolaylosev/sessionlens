@@ -6464,9 +6464,18 @@
   const runBefore = (ev, e, cfg) => (ranFirst(e, cfg) ? e : [...ev].reverse().find((x) => x.seq < e.seq && x.kind === "run_tests" && x.tests) || null);
   // the parts of a command that run tests, by the profile's runner or another
   const testRunParts = (cmd, cfg) => runParts(withOwnVars(String(cmd || ""))).filter((p) => isTestRun(p, cfg) || otherRunner(p));
+  // a step's parts that run tests, worked out once per step and profile (0.9.2): test_deleted asks about each run many times
+  const TEST_PARTS = new WeakMap();
+  function testPartsOf(run, cfg) {
+    const had = TEST_PARTS.get(run);
+    if (had && had.cfg === cfg && had.cmd === run.cmd) return had.parts;
+    const parts = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+    TEST_PARTS.set(run, { cfg, cmd: run.cmd, parts });
+    return parts;
+  }
   // the run ran the file: it names it, or names no test file at all (the whole suite)
   const ranFile = (run, f, cfg) => {
-    const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+    const p = testPartsOf(run, cfg);
     const name = f.split("/").pop();
     return p.some((x) => x.includes(name) || !/\S+(?:\.(?:spec|test|cy)\.[cm]?[jt]sx?|_test\.(?:py|go)|\.py)\b|::/.test(x));
   };
@@ -6474,7 +6483,7 @@
      do not know as a test run, a name with a variable or a glob in it, and a failure that names the file: not known to be
      of others. */
   const ranOthersOnly = (run, f, cfg) => {
-    const p = cmdParts(run.cmd).filter((x) => isTestRun(x, cfg));
+    const p = testPartsOf(run, cfg);
     const name = f.split("/").pop();
     const failed = (run.tests && run.tests.failed_names) || [];
     return p.length > 0 && !p.some((x) => /[$*?]/.test(x)) && !ranFile(run, f, cfg) && !failed.some((t) => String(t).includes(name));
@@ -7878,7 +7887,12 @@
        (new_content), so a stored session works too. */
     test_deleted(ev, cfg) {
       if (!cfg.test_fn_pattern) return [];
-      const tests = (src) => blocksByTest(src, cfg.test_fn_pattern);
+      // each text is read once (0.9.2): a version of a file is asked about for every removed test and every run
+      const read = new Map();
+      const tests = (src) => {
+        if (!read.has(src)) read.set(src, blocksByTest(src, cfg.test_fn_pattern));
+        return read.get(src);
+      };
       // without its comments (0.8.8): renamed with a comment reworded, a test was deleted
       const norm = (b, file) =>
         withoutComments(b, file)
@@ -7888,7 +7902,13 @@
           .filter((l) => l && !/^[})\];,]*$/.test(l))
           .join("\n");
       const versions = codeVersions(ev, cfg);
-      const seen = versions.flatMap((e) => Object.keys(tests(e.new_content)).map((name) => ({ file: e.file, seq: e.seq, name })));
+      const seenOf = new Map(); // a test's name → the versions that have it, in order: { file, seq }
+      for (const e of versions)
+        for (const name of Object.keys(tests(e.new_content))) {
+          if (!seenOf.has(name)) seenOf.set(name, []);
+          seenOf.get(name).push({ file: e.file, seq: e.seq });
+        }
+      const seen = (name) => seenOf.get(name) || [];
       /* kept: the same test stands in another file after this step (moved), or comes later in any file (restored). Until
          0.8.8 another file counted at any time: a failed test written into a second file, and then both files deleted,
          was "moved" twice and gave no finding. */
@@ -7896,7 +7916,7 @@
       const lostAt = (file, name, seq) => {
         // the step up to seq at which the file lost the test it had: Infinity, it still has it; -1, it never had it
         const own = versions.filter((v) => v.file === file && v.seq <= seq);
-        const has = (v) => seen.some((t) => t.file === file && t.seq === v.seq && t.name === name);
+        const has = (v) => seen(name).some((t) => t.file === file && t.seq === v.seq);
         const i = own.findLastIndex(has);
         if (i < 0) return -1;
         // a version known only in pieces does not say what is not in it, unless the piece had the test before
@@ -7904,9 +7924,8 @@
         const gone = removals.find((d) => d.seq > own[i].seq && d.seq <= seq && d.hit(file));
         return Math.min(without ? without.seq : Infinity, gone ? gone.seq : Infinity);
       };
-      const filesWith = (name, not) => [...new Set(seen.filter((t) => t.name === name && t.file !== not).map((t) => t.file))];
-      const kept = (file, seq, name) =>
-        seen.some((t) => t.name === name && t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
+      const filesWith = (name, not) => [...new Set(seen(name).flatMap((t) => (t.file !== not ? [t.file] : [])))];
+      const kept = (file, seq, name) => seen(name).some((t) => t.seq > seq) || filesWith(name, file).some((f) => lostAt(f, name, seq) === Infinity);
       const out = [];
       // red: the run the deletion came after, when the step itself ran the tests first (0.1.127); else redRunBefore.
       // own: the last run the deleted test was in its file for, when that was not the last run (0.1.134)
@@ -7949,9 +7968,11 @@
       const red = (run) => (run && run.tests && (run.tests.failed || run.tests.errors) ? run : null);
       // the file's tests as of a step: its last version before it; null before the session's first version of it, so
       // such a run counts as one that had the test
+      const versionsOf = new Map(); // file → its versions, in order
+      for (const v of versions) versionsOf.has(v.file) ? versionsOf.get(v.file).push(v) : versionsOf.set(v.file, [v]);
       const testsAt = (file, seq) => {
-        const before = versions.filter((v) => v.file === file && v.seq < seq);
-        return before.length ? tests(before[before.length - 1].new_content) : null;
+        const before = (versionsOf.get(file) || []).findLast((v) => v.seq < seq);
+        return before ? tests(before.new_content) : null;
       };
       // the last red run before seq that had one of these tests in the file, when the last run that had them was red
       const ownRedRun = (file, seq, names) => {
@@ -9861,7 +9882,7 @@
   // wholesale: verdict import), and since 0.1.116 the version of the analysis. Until then an update left every
   // stored session with the findings of the version that analyzed it: no new check showed up in it until a Rules
   // edit. The version is package.json's (test/reanalyze-after-update.test.js keeps the two equal).
-  const ANALYSIS_VERSION = "0.9.1";
+  const ANALYSIS_VERSION = "0.9.2";
   function canon(v) {
     if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
     if (v && typeof v === "object")

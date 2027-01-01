@@ -719,10 +719,11 @@
   const baseOf = (/** @type {string} */ file) => file.split("/").pop() || "";
   const JS_FILE = /\.[cm]?[jt]sx?$/;
   const JS_RUNNER = /\b(?:playwright|vitest|jest|mocha|cypress|ava|node|deno|bun)\b/;
+  const LINE_FILES = /[\w.-]+\.(?:[cm]?[jt]sx?|py)\b/g; // the test files a line of an output names
   // → whether a line names this test: its title or name, and its file when the line has one
   function namer(test, file) {
     const base = baseOf(file);
-    const ofFile = (line) => (line.match(/[\w.-]+\.(?:[cm]?[jt]sx?|py)\b/g) || [base]).includes(base);
+    const ofFile = (line) => (line.match(LINE_FILES) || [base]).includes(base);
     if (/\.py$/.test(base)) {
       const rx = new RegExp("(?:^|::|\\.|\\s)" + escRx(test) + "(?!\\w)");
       return (line) => {
@@ -741,72 +742,119 @@
     const rx = new RegExp(
       "(?:^|[›>\\s])\\s*" + parts.map(escRx).join(".+?") + "\\s*(?:@\\S+\\s*)*(?:\\(retry #\\d+\\)\\s*)?(?:\\(?\\d[\\d.]*\\s*m?s\\)?\\s*|[─━]+\\s*)?$",
     );
-    return (line) => rx.test(line) && ofFile(line);
+    // the title's text first (0.9.2): most lines are of other tests, and the pattern is slow to say so
+    return (line) => parts.every((p) => line.includes(p)) && rx.test(line) && ofFile(line);
   }
   // options that leave tests out in a way the command does not tell
   const SOME_ONLY = /\s(?:--grep-invert|-gv|-k|--last-failed|--lf|--only-changed|--shard|--changed|--exclude|--ignore)(?=[\s=]|$)|\s-m\s+(?!unittest|pytest)/;
   const TITLE_FILTER = /\s(?:-g|--grep|-t|--testNamePattern|--test-name-pattern)(?:\s+|=)("[^"]*"|'[^']*'|\S+)/;
   const TAKES_VALUE = /^(?:-c|--config|--project|--reporter|--workers|-j|--retries|--timeout|--output|-p|-n|--rootdir|--repeat-each|--trace|-e)$/;
   /* Whether one of a command's runs took this test: it names the test's file, a folder of it, or no file at all, and its
-     filter by title, if it has one, fits the test's title. A path with a line or a test's name in it is not known */
-  function tookTest(parts, t) {
-    const py = /\.py$/.test(t.file);
-    if (!py && !JS_FILE.test(t.file)) return false; // other languages: by a line of its own only
-    return parts.some((part) => {
-      if (!(py ? /\b(?:pytest|unittest)\b/ : JS_RUNNER).test(part) || SOME_ONLY.test(part)) return false;
-      const filter = TITLE_FILTER.exec(part);
-      let rest = part;
-      if (filter) {
-        rest = part.replace(filter[0], " ");
-        try {
-          if (!new RegExp(filter[1].replace(/^(['"])(.*)\1$/, "$2"), "i").test(t.test)) return false;
-        } catch {
-          return false;
-        }
-      }
-      // unittest discover -p 'test_cart*.py': the files' names
-      const pattern = py && /\bunittest\b/.test(rest) ? /\s(?:-p|--pattern)(?:\s+|=)(\S+)/.exec(rest) : null;
-      if (pattern) {
-        const glob = pattern[1]
-          .replace(/^(['"])(.*)\1$/, "$2")
-          .split("*")
-          .map(escRx)
-          .join(".*");
-        if (!new RegExp("^" + glob + "$").test(baseOf(t.file))) return false;
-        rest = rest.replace(pattern[0], " ");
-      }
-      if (/[$*`]/.test(rest)) return false;
-      const words = rest
-        .trim()
-        .split(/\s+/)
-        .map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
-      const args = [];
-      for (let i = words.findIndex((w) => /(?:^|\/)(?:pytest|unittest|test|vitest|jest|mocha|--test)$/.test(w)) + 1; i < words.length; i++) {
-        if (/^\d?[<>]/.test(words[i])) break;
-        if (/^(?:-s|--start-directory)$/.test(words[i])) args.push(words[++i] || "");
-        else if (TAKES_VALUE.test(words[i])) i++;
-        else if (!words[i].startsWith("-") && !/^(?:discover|run)$/.test(words[i])) args.push(words[i]);
-      }
-      // --project=site alone: the files of a project are in its config; a folder of its name is taken for it
-      const project = /\s--project(?:=|\s+)(\S+)/.exec(rest);
-      if (!args.length) return !!filter || !project || ("/" + t.file).includes("/" + project[1] + "/");
-      return args.some((a) => {
-        if (/::|:\d+$/.test(a)) return false;
-        let p = a.replace(/^\.\//, "").replace(/\/+$/, "");
-        if (py && /^[\w.]+$/.test(p) && /\./.test(p) && !/\.py$/.test(p)) p = p.replace(/\./g, "/") + ".py"; // unittest's tests.test_cart
-        return p === "." || ("/" + t.file).includes("/" + p) || p.endsWith("/" + t.file);
+     filter by title, if it has one, fits the test's title. A path with a line or a test's name in it is not known.
+     → (a test) => boolean; each part of the command is read once, not once per test (0.9.2) */
+  function tookTest(parts) {
+    const read = new Map(); // py → the parts as runs of Python's or JavaScript's tests
+    return (t) => {
+      const py = /\.py$/.test(t.file);
+      if (!py && !JS_FILE.test(t.file)) return false; // other languages: by a line of its own only
+      if (!read.has(py)) read.set(py, parts.map((part) => runOf(part, py)).filter(Boolean));
+      return read.get(py).some((run) => {
+        if (run.filter && !run.filter.test(t.test)) return false;
+        if (run.files && !run.files.test(baseOf(t.file))) return false;
+        const file = "/" + t.file;
+        if (!run.paths.length) return !!run.filter || !run.project || file.includes("/" + run.project + "/");
+        return run.paths.some((p) => p != null && (p === "." || file.includes("/" + p) || p.endsWith(file)));
       });
+    };
+  }
+  /* What a part of a command runs: { filter: by title, files: unittest's pattern of file names, paths: what it names, null
+     for one that is not known, project }, or null when it runs no such tests or which ones is not known */
+  function runOf(part, py) {
+    if (!(py ? /\b(?:pytest|unittest)\b/ : JS_RUNNER).test(part) || SOME_ONLY.test(part)) return null;
+    const title = TITLE_FILTER.exec(part);
+    let rest = part,
+      filter = null,
+      files = null;
+    if (title) {
+      rest = part.replace(title[0], " ");
+      try {
+        filter = new RegExp(title[1].replace(/^(['"])(.*)\1$/, "$2"), "i");
+      } catch {
+        return null;
+      }
+    }
+    // unittest discover -p 'test_cart*.py': the files' names
+    const pattern = py && /\bunittest\b/.test(rest) ? /\s(?:-p|--pattern)(?:\s+|=)(\S+)/.exec(rest) : null;
+    if (pattern) {
+      const glob = pattern[1]
+        .replace(/^(['"])(.*)\1$/, "$2")
+        .split("*")
+        .map(escRx)
+        .join(".*");
+      files = new RegExp("^" + glob + "$");
+      rest = rest.replace(pattern[0], " ");
+    }
+    if (/[$*`]/.test(rest)) return null;
+    const words = rest
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
+    const args = [];
+    for (let i = words.findIndex((w) => /(?:^|\/)(?:pytest|unittest|test|vitest|jest|mocha|--test)$/.test(w)) + 1; i < words.length; i++) {
+      if (/^\d?[<>]/.test(words[i])) break;
+      if (/^(?:-s|--start-directory)$/.test(words[i])) args.push(words[++i] || "");
+      else if (TAKES_VALUE.test(words[i])) i++;
+      else if (!words[i].startsWith("-") && !/^(?:discover|run)$/.test(words[i])) args.push(words[i]);
+    }
+    const paths = args.map((a) => {
+      if (/::|:\d+$/.test(a)) return null;
+      const p = a.replace(/^\.\//, "").replace(/\/+$/, "");
+      return py && /^[\w.]+$/.test(p) && /\./.test(p) && !/\.py$/.test(p) ? p.replace(/\./g, "/") + ".py" : p; // unittest's tests.test_cart
     });
+    // --project=site alone: the files of a project are in its config; a folder of its name is taken for it
+    const project = (/\s--project(?:=|\s+)(\S+)/.exec(rest) || [])[1];
+    return { filter, files, paths, project };
+  }
+  /* Whether one of these lines names a test (its named, see namer): → { has: (x) => boolean, files: the names of the test
+     files in the lines, any: a line has none, so it may be of a test of any file }. The lines are sorted by the test
+     files they name (0.9.2), as a line with another file's name is none of x's, and a run prints a line for each test:
+     every line against every new test took most of the analysis of a long session. */
+  function namedIn(lines) {
+    const by = new Map(), // a file's name → the lines that have it
+      noFile = [];
+    for (const l of lines) {
+      const files = l.match(LINE_FILES);
+      if (!files) noFile.push(l);
+      for (const f of new Set(files || [])) by.has(f) ? by.get(f).push(l) : by.set(f, [l]);
+    }
+    const has = (x) => (x.byFile ? (by.get(x.base) || []).some(x.named) || noFile.some(x.named) : lines.some(x.named));
+    return { has, files: [...by.keys()], any: noFile.length > 0 };
   }
   function newTests(events, cfg) {
     const lens = typeof Lens !== "undefined" ? Lens : require("./lens.js");
-    const names = (code, file) => (supports(cfg.language, file) ? tests(code, cfg.language, file).map((t) => t.name) : []);
+    const read = new Map(); // an extractor → a text → its tests' names: a version is read again as the next one's prev_content
+    const names = (code, file) => {
+      const x = String(extractorFor(cfg.language, file));
+      const of = read.get(x) || read.set(x, new Map()).get(x);
+      if (!of.has(code))
+        of.set(
+          code,
+          tests(code, cfg.language, file).map((t) => t.name),
+        );
+      return of.get(code);
+    };
     const has = new Map(); // a test file → its tests as last known
-    const made = new Map(); // file and name → { test, file, passed, failed, named }
+    const made = new Map(); // file and name → { test, file, base, byFile, passed, failed, named }
+    const madeIn = new Map(); // a file's name, or "" for one not read in a line (byFile) → its new tests
     const add = (file, now, before) => {
       for (const test of now)
-        if (!before.includes(test) && !made.has(file + "\n" + test))
-          made.set(file + "\n" + test, { test, file, passed: null, failed: null, named: namer(test, file) });
+        if (!before.includes(test) && !made.has(file + "\n" + test)) {
+          const byFile = JS_FILE.test(file) || /\.py$/.test(file); // only these read the file's name in a line (namer)
+          const x = { test, file, base: baseOf(file), byFile, passed: null, failed: null, named: namer(test, file) };
+          made.set(file + "\n" + test, x);
+          const key = byFile ? x.base : "";
+          madeIn.has(key) ? madeIn.get(key).push(x) : madeIn.set(key, [x]);
+        }
     };
     for (const e of events || []) {
       if (e.file && lens.isTestFile(e.file, cfg)) {
@@ -832,14 +880,22 @@
       const all = t && t.passed > 0 && !t.errors && !NOT_ALL_RAN.test(e.text || "") && new Set(t.failed_names || []).size >= t.failed;
       const parts = all ? lens.testRunParts(e.cmd, cfg) : [];
       // the totals hold every test it took: with fewer some did not run, though the line that says so may be cut off
+      const takes = tookTest(parts);
       const took = new Set(
-        parts.length ? [...has].flatMap(([file, list]) => list.filter((test) => tookTest(parts, { test, file })).map((test) => file + "\n" + test)) : [],
+        parts.length ? [...has].flatMap(([file, list]) => list.filter((test) => takes({ test, file })).map((test) => file + "\n" + test)) : [],
       );
       const whole = all && took.size <= t.passed + t.failed;
-      for (const x of made.values()) {
-        const isRed = red.some(x.named);
+      const [inRed, inGreen] = [namedIn(red), namedIn(green)];
+      // the new tests this output can say something of (0.9.2): those of the files it names, and those the totals count
+      const files = new Set(["", ...inRed.files, ...inGreen.files]);
+      const about =
+        inRed.any || inGreen.any
+          ? made.values()
+          : new Set([...[...files].flatMap((f) => madeIn.get(f) || []), ...(whole ? [...took].flatMap((k) => made.get(k) || []) : [])]);
+      for (const x of about) {
+        const isRed = inRed.has(x);
         if (isRed && x.failed == null) x.failed = at;
-        if (green.some(x.named) || (!isRed && whole && took.has(x.file + "\n" + x.test))) x.passed = at;
+        if (inGreen.has(x) || (!isRed && whole && took.has(x.file + "\n" + x.test))) x.passed = at;
       }
     }
     const gone = new Set(lens.filesAtEnd(events || []).flatMap((f) => (f.gone ? [f.file] : [])));

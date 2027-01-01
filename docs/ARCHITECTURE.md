@@ -1252,7 +1252,8 @@ with its `seq`, linked from the findings), the coverage matrix and the new tests
 **New tests** (since 0.9.1, `LensSpec.newTests`, `s.newTests`): the tests the session added to its test files and that are
 still there at the end, each with `passed`, the last step whose output shows it green, and `failed`, the first that shows it
 red, or null. A reference, no finding: `LensReport.newTestsLine` gives the reports' line, and the Report .json has the list.
-The MCP server does not give it, so that an orchestrator does not take "never seen failing" for a fault. A result comes from
+The agents' hooks do not work it out (`opts.newTests: false`, 0.9.2), as they do not show it. The MCP server does not give
+it, so that an orchestrator does not take "never seen failing" for a fault. A result comes from
 - a line of the runner's that names the test, in the output of any command (a printed log, a script's run on mutants), or a
   name in `tests.failed_names`;
 - the totals of a run that took the test (`tookTest`: by the files, folders, title filter and project its command names),

@@ -18,7 +18,8 @@
      any), task, lintNote / lintWhy / lintLog,
      and lintPending while a lint engine is still loading (not a final result). opts.settings: lint on or off and the
      engines' settings; opts.calibStats: verdict counts per check and source (Lens.calibrate); opts.overrides: the Rules
-     tab's edits, as a rules.json gives them. */
+     tab's edits, as a rules.json gives them; opts.newTests: false leaves the list of new tests out (0.9.2), for the
+     agents' hooks, which do not show it. */
   function analyze(s, opts = {}) {
     const lens = L();
     const settings = opts.settings || {};
@@ -90,7 +91,7 @@
     if (unread.length) s.unread = unread;
     else delete s.unread;
     // the tests it added, and whether the log shows each green and red (0.9.1): a reference, no finding
-    const added = S().newTests(own.events, cfg);
+    const added = opts.newTests === false ? [] : S().newTests(own.events, cfg);
     if (added.length) s.newTests = added.slice(0, 1000);
     else delete s.newTests;
     s.task = s.task || lens.taskId(s.events);
