@@ -1,6 +1,6 @@
 "use strict";
 /* Phase 4 measurements (4.0 and the acceptance criteria). One checkout, one size per process:
-     node --max-old-space-size=3000 perf/run.js [--root <checkout>] [--n 200] [--kb 1024] [--runs 5] [--json]
+     node --max-old-space-size=3000 perf/run.js [--root <checkout>] [--n 200] [--kb 1024] [--runs 5] [--long-kb 6144] [--json]
    The same fixture (perf/fixtures.js) is migrated or loaded, then, through the real panel in jsdom wired to the real
    extension host (test/host-panel.js):
      boot       sidebar: scripts start → last reply of its start-up messages; then the Calibration render
@@ -10,11 +10,13 @@
                 shows the change; analyze() calls in the sidebar and in the tab
      analyze    time of one analyze() of one session (median of the calls seen)
      storeOpen  (phase 4 only) store.open() + list() over the migrated folder
+     long       one analysis of one long session, half of --long-kb and all of it (longTranscript in perf/fixtures.js), lint
+                off, in Node with the checkout's media/: twice the log should take about twice the time
    Medians of --runs repetitions where a measurement repeats; the rest are single values. */
 const fs = require("fs");
 const path = require("path");
 const { bootHost, openPage } = require("../test/host-panel");
-const { makeFixture } = require("./fixtures");
+const { makeFixture, longTranscript } = require("./fixtures");
 
 const args = process.argv.slice(2);
 const arg = (k, d) => {
@@ -25,6 +27,7 @@ const ROOT = path.resolve(arg("root", path.join(__dirname, "..")));
 const N = +arg("n", 20),
   KB = +arg("kb", 1024),
   RUNS = +arg("runs", 5),
+  LONG_KB = +arg("long-kb", 6144),
   JSON_OUT = args.includes("--json");
 const median = (a) => {
   const s = [...a].sort((x, y) => x - y);
@@ -32,16 +35,32 @@ const median = (a) => {
 };
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const PHASE4 = fs.existsSync(path.join(ROOT, "store.js"));
-const timeAnalyze = (src) =>
-  src
-    .replace(
-      "function renderReview() {",
-      "function renderReview() { const __t = performance.now(); try { return __renderReview(); } finally { (window.__rt = window.__rt || []).push(performance.now() - __t); } }\n  function __renderReview() {",
-    )
-    .replace(
-      "function analyze(s) {",
-      "function analyze(s) { const __t = performance.now(); try { return __analyze(s); } finally { (window.__at = window.__at || []).push(performance.now() - __t); } }\n  function __analyze(s) {",
-    );
+// times the calls of a function of app.js in window[list]; its arguments may change, its name may not (until 0.9.2 the
+// script looked for "function analyze(s) {", analyze() got a second argument, and nothing was timed)
+function timed(src, name, list) {
+  const rx = new RegExp("function " + name + "\\(([^)]*)\\) \\{");
+  if (!rx.test(src)) throw new Error(`perf/run.js: app.js has no function ${name}()`);
+  return src.replace(
+    rx,
+    (all, params) =>
+      `function ${name}(...a) { const t = performance.now(); try { return __${name}(...a); } finally { (window.${list} = window.${list} || []).push(performance.now() - t); } }\n  function __${name}(${params}) {`,
+  );
+}
+const timeAnalyze = (src) => timed(timed(src, "renderReview", "__rt"), "analyze", "__at");
+// one analysis of a long session of about kb, lint off: the median of RUNS
+function timeLong(kb) {
+  const Lens = require(path.join(ROOT, "media", "lens.js"));
+  const { analyze } = require(path.join(ROOT, "media", "analyze.js"));
+  const text = longTranscript({ bytes: kb * 1024 });
+  const times = [];
+  for (let r = 0; r < RUNS; r++) {
+    const events = Lens.importAny(text, Lens.profile("qa-ts"), {}); // anew: the checks keep what they worked out per step
+    const t = now();
+    analyze({ profile: "qa-ts", events, findings: [], verdicts: {} }, { settings: { lint: false } });
+    times.push(now() - t);
+  }
+  return +median(times).toFixed(0);
+}
 const click = (p, sel) => p.document.querySelector(sel).dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
 async function until(fn, ms = 120000) {
   const t = Date.now();
@@ -170,6 +189,8 @@ async function until(fn, ms = 120000) {
   res.analyzeMsMedian = +median(at).toFixed(1);
   res.rules.tabRenderMs = (tab.window.__rt || []).length ? +tab.window.__rt[tab.window.__rt.length - 1].toFixed(0) : null;
   res.rules.tabAnalyzeMs = (tab.window.__at || []).length > tabA0 ? +tab.window.__at[tab.window.__at.length - 1].toFixed(0) : null;
+  process.stderr.write("step: one long session\n");
+  res.long = { kb: LONG_KB, halfMs: timeLong(LONG_KB / 2), ms: timeLong(LONG_KB) };
   res.errors = [...tab.errors, ...sb.errors].slice(0, 3);
   sb.close();
   tab.close();

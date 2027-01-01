@@ -85,6 +85,43 @@ function transcript(profile, r, bytes) {
   return L.join("\n");
 }
 
+/* A long qa-ts session (0.9.2): `files` test files of 12 tests, each written again and again with other titles and run
+   after each write, its lines listed by the runner, until the log has about `bytes`. Many new tests, many removed ones and
+   many runs: what made one analysis grow with the square of the log until 0.9.2. → the log's text */
+function longTranscript({ bytes = 3 * 1024 * 1024, files = 40 } = {}) {
+  const L = [];
+  let size = 0,
+    n = 0;
+  const push = (o) => {
+    const l = JSON.stringify(o);
+    L.push(l);
+    size += l.length + 1;
+  };
+  const tool = (name, input, result) => {
+    const id = "tu" + L.length;
+    push({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
+    push({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: result }] } });
+  };
+  push({ type: "user", message: { role: "user", content: "Write the cart tests" } });
+  const cases = Array.from({ length: 12 }, (_, k) => k);
+  while (size < bytes) {
+    n++;
+    const file = `tests/cart${n % files}.spec.ts`;
+    const content =
+      "import { test, expect } from '@playwright/test';\n" +
+      cases
+        .map(
+          (k) =>
+            `test('cart ${n} case ${k}', async ({ page }) => {\n  await page.goto('/cart/${n}');\n  await expect(page.getByTestId('total-${k}')).toHaveText('${n * k}');\n});\n`,
+        )
+        .join("\n");
+    tool("Write", { file_path: file, content }, "File written");
+    const lines = cases.map((k) => `  ✓  ${k + 1} [chromium] › ${file}:${k * 5 + 3}:5 › cart ${n} case ${k} (1.${k}s)`);
+    tool("Bash", { command: `npx playwright test ${file}` }, `Running 12 tests using 4 workers\n${lines.join("\n")}\n\n  12 passed (4.2s)\n`);
+  }
+  return L.join("\n");
+}
+
 // analyze() of app.js with ESLint off, for one session
 function analyzeNode(ctx, s, overrides, calib) {
   const { Lens, LensRules, LensSpec } = ctx;
@@ -152,4 +189,4 @@ function makeFixture({ n = 20, bytes = 100 * 1024, seed = 1 } = {}) {
   return { sessions, storage };
 }
 
-module.exports = { makeFixture, analyzeNode, rng };
+module.exports = { makeFixture, longTranscript, analyzeNode, rng };
