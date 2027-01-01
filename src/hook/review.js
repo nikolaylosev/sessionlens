@@ -76,7 +76,8 @@ function sentKeys(file) {
    steps.
    imp(profile) → the session's events as that profile imports them; root: the project's folder, for its manifests;
    sent: the keys named before. The profile: SESSIONLENS_PROFILE, else the session's signs and the project's manifests
-   (Lens.profileHint), else qa-generic. No lint engine: the hook has a few seconds, and lint is style, not its topics. */
+   (Lens.profileHint), else qa-generic. No lint engine: the hook has a few seconds, and lint is style, not its topics.
+   No list of new tests either (0.9.2): the hook does not show it. */
 function analyzeSession(imp, { env, root, sent }) {
   let events = imp("qa-generic");
   const asked = str(env.SESSIONLENS_PROFILE).trim();
@@ -88,7 +89,7 @@ function analyzeSession(imp, { env, root, sent }) {
   if (profile !== "qa-generic") events = imp(profile);
   if (!Array.isArray(events) || !events.length) return null;
   const s = { name: "", task: "", profile, created: new Date().toISOString(), events, findings: [], verdicts: {}, spec: "", dropped: [] };
-  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {} });
+  LensAnalyze.analyze(s, { settings: { lint: false }, overrides: {}, newTests: false });
   const fresh = s.findings
     .filter(
       (f) =>

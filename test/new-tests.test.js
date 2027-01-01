@@ -208,6 +208,28 @@ test("the reports: one line, the list in the Report .json, and no finding", () =
   assert.equal(LensAnalyze.analyze({ ...none, newTests: s.newTests }, {}).newTests, undefined);
 });
 
+test("an analysis for an agent's hook leaves the list out, with the same findings (0.9.2)", () => {
+  const s = { id: "n1", name: "n1", profile: "qa-ts", created: "2026-12-27", findings: [], verdicts: {} };
+  const hook = LensAnalyze.analyze({ ...s, events: events(STEPS), newTests: [] }, { newTests: false });
+  assert.ok(!("newTests" in hook));
+  assert.deepEqual(hook.findings, analyzed(STEPS).findings);
+});
+
+test("a line with another file's name says nothing of a test with the same title; one with no file's name does (0.9.2)", () => {
+  const two = [WRITE, { write: ["tests/pay.spec.ts", tsFile("R1 total")] }];
+  const line = (mark, file) => ["cat old.log", `  ${mark}  1 [chromium] › ${file}:2:5 › R1 total (1.2s)\n`];
+  assert.deepEqual(added([...two, line("✘", "tests/pay.spec.ts"), line("✓", "tests/cart.spec.ts")]), [
+    "R1 total: passed 4, failed ?",
+    "R2 empty cart: passed ?, failed ?",
+    "R1 total: passed ?, failed 3",
+  ]);
+  assert.deepEqual(added([...two, ["cat old.log", "  ✓ R1 total (3 ms)\n"]]), [
+    "R1 total: passed 3, failed ?",
+    "R2 empty cart: passed ?, failed ?",
+    "R1 total: passed 3, failed ?",
+  ]);
+});
+
 test("the CLI prints the line in the text and in the Markdown", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sl-new-tests-"));
   try {
